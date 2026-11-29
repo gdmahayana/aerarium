@@ -114,7 +114,7 @@ fn format_angka(v: f64) -> String {
 
 pub fn export_kertas_kerja(
     conn: &Connection,
-    dokumen_id: i64,
+    anggaran_id: i64,
     output_path: &str,
 ) -> Result<(), String> {
     let sql = "
@@ -132,23 +132,23 @@ pub fn export_kertas_kerja(
             ri.koef3, ri.satuan3,
             ri.koef4, ri.satuan4,
             ri.harga, ri.ppn
-        FROM dokumen_sub_kegiatan dsk
+        FROM anggaran_sub_kegiatan dsk
         JOIN master_sub_kegiatan msk ON msk.id = dsk.master_sub_kegiatan_id
         JOIN master_kegiatan mk ON mk.id = msk.master_kegiatan_id
         JOIN master_program mp ON mp.id = mk.master_program_id
-        JOIN rincian_rekening rrek ON rrek.dokumen_sub_kegiatan_id = dsk.id
+        JOIN rincian_rekening rrek ON rrek.anggaran_sub_kegiatan_id = dsk.id
         JOIN rekening r ON r.id = rrek.rekening_id
         JOIN rincian_pengelompokan rp ON rp.rincian_rekening_id = rrek.id
         JOIN rincian_keterangan rk ON rk.rincian_pengelompokan_id = rp.id
         JOIN rincian_item ri ON ri.rincian_keterangan_id = rk.id
-        WHERE dsk.dokumen_id = ?1
+        WHERE dsk.anggaran_id = ?1
         ORDER BY mp.kode, mk.kode, msk.kode, dsk.id,
                  rrek.urutan, rp.urutan, rk.urutan, ri.urutan
     ";
 
     let mut stmt = conn.prepare(sql).map_err(|e| e.to_string())?;
     let rows: Vec<ExportRow> = stmt
-        .query_map(rusqlite::params![dokumen_id], |row| {
+        .query_map(rusqlite::params![anggaran_id], |row| {
             Ok(ExportRow {
                 program_kode:     row.get(0)?,
                 program_uraian:   row.get(1)?,

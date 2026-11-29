@@ -3,7 +3,7 @@ use crate::models::kegiatan::{
     MasterProgram, TambahMasterProgramInput,
     MasterKegiatan, TambahMasterKegiatanInput,
     MasterSubKegiatan, TambahMasterSubKegiatanInput,
-    DokumenSubKegiatan, TambahDokumenSubKegiatanInput,
+    AnggaranSubKegiatan, TambahAnggaranSubKegiatanInput,
 };
 
 // =====================
@@ -161,15 +161,15 @@ pub fn hapus_master_sub_kegiatan(conn: &Connection, id: i64) -> Result<(), Strin
 // Dokumen Sub Kegiatan
 // =====================
 
-pub fn get_dokumen_sub_kegiatan(conn: &Connection, dokumen_id: i64) -> Result<Vec<DokumenSubKegiatan>, String> {
+pub fn get_anggaran_sub_kegiatan(conn: &Connection, anggaran_id: i64) -> Result<Vec<AnggaranSubKegiatan>, String> {
     let mut stmt = conn.prepare(
-        "SELECT id, dokumen_id, master_sub_kegiatan_id, pagu, sumber_dana_id, lokasi, waktu_pelaksanaan, keluaran, target_keluaran, bebas_shs, created_at
-         FROM dokumen_sub_kegiatan WHERE dokumen_id = ?1 ORDER BY id"
+        "SELECT id, anggaran_id, master_sub_kegiatan_id, pagu, sumber_dana_id, lokasi, waktu_pelaksanaan, keluaran, target_keluaran, bebas_shs, created_at
+         FROM anggaran_sub_kegiatan WHERE anggaran_id = ?1 ORDER BY id"
     ).map_err(|e| e.to_string())?;
-    let rows = stmt.query_map(params![dokumen_id], |row| {
-        Ok(DokumenSubKegiatan {
+    let rows = stmt.query_map(params![anggaran_id], |row| {
+        Ok(AnggaranSubKegiatan {
             id: row.get(0)?,
-            dokumen_id: row.get(1)?,
+            anggaran_id: row.get(1)?,
             master_sub_kegiatan_id: row.get(2)?,
             pagu: row.get(3)?,
             sumber_dana_id: row.get(4)?,
@@ -184,13 +184,13 @@ pub fn get_dokumen_sub_kegiatan(conn: &Connection, dokumen_id: i64) -> Result<Ve
     rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
 }
 
-pub fn tambah_dokumen_sub_kegiatan(conn: &Connection, input: TambahDokumenSubKegiatanInput) -> Result<i64, String> {
+pub fn tambah_anggaran_sub_kegiatan(conn: &Connection, input: TambahAnggaranSubKegiatanInput) -> Result<i64, String> {
     conn.execute(
-        "INSERT INTO dokumen_sub_kegiatan
-            (dokumen_id, master_sub_kegiatan_id, pagu, sumber_dana_id, lokasi, waktu_pelaksanaan, keluaran, target_keluaran, bebas_shs)
+        "INSERT INTO anggaran_sub_kegiatan
+            (anggaran_id, master_sub_kegiatan_id, pagu, sumber_dana_id, lokasi, waktu_pelaksanaan, keluaran, target_keluaran, bebas_shs)
          VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
         params![
-            input.dokumen_id,
+            input.anggaran_id,
             input.master_sub_kegiatan_id,
             input.pagu.unwrap_or(0.0),
             input.sumber_dana_id,
@@ -204,17 +204,17 @@ pub fn tambah_dokumen_sub_kegiatan(conn: &Connection, input: TambahDokumenSubKeg
     Ok(conn.last_insert_rowid())
 }
 
-pub fn update_dokumen_sub_kegiatan(conn: &Connection, id: i64, pagu: f64, sumber_dana_id: Option<i64>, lokasi: Option<String>, waktu_pelaksanaan: Option<String>, keluaran: Option<String>, target_keluaran: Option<String>) -> Result<(), String> {
+pub fn update_anggaran_sub_kegiatan(conn: &Connection, id: i64, pagu: f64, sumber_dana_id: Option<i64>, lokasi: Option<String>, waktu_pelaksanaan: Option<String>, keluaran: Option<String>, target_keluaran: Option<String>) -> Result<(), String> {
     conn.execute(
-        "UPDATE dokumen_sub_kegiatan SET pagu=?1, sumber_dana_id=?2, lokasi=?3, waktu_pelaksanaan=?4, keluaran=?5, target_keluaran=?6 WHERE id=?7",
+        "UPDATE anggaran_sub_kegiatan SET pagu=?1, sumber_dana_id=?2, lokasi=?3, waktu_pelaksanaan=?4, keluaran=?5, target_keluaran=?6 WHERE id=?7",
         params![pagu, sumber_dana_id, lokasi, waktu_pelaksanaan, keluaran, target_keluaran, id],
     ).map_err(|e| e.to_string())?;
     Ok(())
 }
 
-pub fn hapus_dokumen_sub_kegiatan(conn: &Connection, id: i64) -> Result<(), String> {
+pub fn hapus_anggaran_sub_kegiatan(conn: &Connection, id: i64) -> Result<(), String> {
     conn.execute(
-        "DELETE FROM dokumen_sub_kegiatan WHERE id = ?1",
+        "DELETE FROM anggaran_sub_kegiatan WHERE id = ?1",
         params![id],
     ).map_err(|e| e.to_string())?;
     Ok(())

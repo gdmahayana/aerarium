@@ -18,35 +18,43 @@ pub fn create_tables(conn: &Connection) -> Result<()> {
             created_at TEXT DEFAULT CURRENT_TIMESTAMP
         );
 
-        CREATE TABLE IF NOT EXISTS dokumen (
+        -- SATU anggaran per tahun per OPD
+        -- tahap = perjalanan, bukan entitas berbeda
+        CREATE TABLE IF NOT EXISTS anggaran (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            tahun_anggaran_id INTEGER NOT NULL,
-            jenis TEXT NOT NULL CHECK(jenis IN (
-                'Kertas Kerja','Pagu Indikatif','RKA-SKPD','DPA-SKPD','RKA-SKPD Perubahan','DPPA-SKPD'
-            )),
-            versi INTEGER NOT NULL DEFAULT 1,
-            nomor_se TEXT,
-            tanggal_se TEXT,
-            status TEXT NOT NULL CHECK(status IN (
-                'draft','konsep','ditetapkan','dikunci','diarsipkan'
-            )) DEFAULT 'draft',
-            asal_id INTEGER,
-            asal_keterangan TEXT,
+            tahun_anggaran_id INTEGER NOT NULL UNIQUE,
+            tahap TEXT NOT NULL DEFAULT 'bebas'
+                CHECK(tahap IN ('bebas','ppas','rka','perubahan')),
             catatan TEXT,
-            ditetapkan_at TEXT,
             created_at TEXT DEFAULT CURRENT_TIMESTAMP,
-            FOREIGN KEY (tahun_anggaran_id) REFERENCES tahun_anggaran(id),
-            FOREIGN KEY (asal_id) REFERENCES dokumen(id)
+            FOREIGN KEY (tahun_anggaran_id) REFERENCES tahun_anggaran(id)
         );
 
-        CREATE TABLE IF NOT EXISTS salinan_final (
+        -- TAG: Surat Edaran sebagai referensi plafon (bukan pemicu versi)
+        CREATE TABLE IF NOT EXISTS surat_edaran (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            dokumen_id INTEGER NOT NULL UNIQUE,
-            label TEXT NOT NULL,
+            anggaran_id INTEGER NOT NULL,
+            jenis TEXT NOT NULL DEFAULT 'normal'
+                CHECK(jenis IN ('normal','perubahan')),
+            nomor TEXT NOT NULL,
+            tanggal TEXT NOT NULL,
             catatan TEXT,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (anggaran_id) REFERENCES anggaran(id)
+        );
+
+        -- TAG: Penetapan resmi (DPA/DPPA) = snapshot permanen saat APBD ditetapkan
+        CREATE TABLE IF NOT EXISTS penetapan (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            anggaran_id INTEGER NOT NULL,
+            jenis TEXT NOT NULL CHECK(jenis IN ('DPA','DPPA')),
+            nomor TEXT,
+            tanggal TEXT,
+            surat_edaran_id INTEGER,
             data_json TEXT NOT NULL,
             created_at TEXT DEFAULT CURRENT_TIMESTAMP,
-            FOREIGN KEY (dokumen_id) REFERENCES dokumen(id)
+            FOREIGN KEY (anggaran_id) REFERENCES anggaran(id),
+            FOREIGN KEY (surat_edaran_id) REFERENCES surat_edaran(id)
         );
 
         CREATE TABLE IF NOT EXISTS shs (
@@ -67,6 +75,26 @@ pub fn create_tables(conn: &Connection) -> Result<()> {
             FOREIGN KEY (tahun_anggaran_id) REFERENCES tahun_anggaran(id)
         );
 
+        CREATE TABLE IF NOT EXISTS kode_barang (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            kode TEXT NOT NULL UNIQUE,
+            uraian TEXT NOT NULL,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_kode_barang_kode ON kode_barang(kode);
+
+        CREATE TABLE IF NOT EXISTS shs_rekening (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            shs_id INTEGER NOT NULL,
+            kode_rekening TEXT NOT NULL,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (shs_id) REFERENCES shs(id) ON DELETE CASCADE
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_shs_rekening_shs ON shs_rekening(shs_id);
+        CREATE INDEX IF NOT EXISTS idx_shs_rekening_kode ON shs_rekening(kode_rekening);
+
         CREATE TABLE IF NOT EXISTS rekening (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             kode TEXT NOT NULL UNIQUE,
@@ -81,29 +109,6 @@ pub fn create_tables(conn: &Connection) -> Result<()> {
             nama TEXT NOT NULL,
             created_at TEXT DEFAULT CURRENT_TIMESTAMP,
             FOREIGN KEY (tahun_anggaran_id) REFERENCES tahun_anggaran(id)
-        );
-
-        CREATE TABLE IF NOT EXISTS jejak_rekam (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            dokumen_id INTEGER NOT NULL,
-            entitas TEXT NOT NULL,
-            entitas_id INTEGER NOT NULL,
-            aksi TEXT NOT NULL,
-            nilai_lama TEXT,
-            nilai_baru TEXT,
-            pesan TEXT,
-            tingkat TEXT NOT NULL DEFAULT 'info' CHECK(tingkat IN ('info','warning','critical')),
-            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
-            FOREIGN KEY (dokumen_id) REFERENCES dokumen(id)
-        );
-
-        CREATE TABLE IF NOT EXISTS rencana_sementara (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            dokumen_id INTEGER NOT NULL,
-            label TEXT,
-            data_json TEXT NOT NULL,
-            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
-            FOREIGN KEY (dokumen_id) REFERENCES dokumen(id)
         );
 
         CREATE TABLE IF NOT EXISTS master_program (
@@ -134,9 +139,10 @@ pub fn create_tables(conn: &Connection) -> Result<()> {
             FOREIGN KEY (master_kegiatan_id) REFERENCES master_kegiatan(id)
         );
 
-        CREATE TABLE IF NOT EXISTS dokumen_sub_kegiatan (
+        -- Sub kegiatan dalam anggaran (bukan per dokumen)
+        CREATE TABLE IF NOT EXISTS anggaran_sub_kegiatan (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            dokumen_id INTEGER NOT NULL,
+            anggaran_id INTEGER NOT NULL,
             master_sub_kegiatan_id INTEGER NOT NULL,
             pagu REAL NOT NULL DEFAULT 0,
             sumber_dana_id INTEGER,
@@ -146,18 +152,19 @@ pub fn create_tables(conn: &Connection) -> Result<()> {
             target_keluaran TEXT,
             bebas_shs INTEGER NOT NULL DEFAULT 0,
             created_at TEXT DEFAULT CURRENT_TIMESTAMP,
-            FOREIGN KEY (dokumen_id) REFERENCES dokumen(id),
+            UNIQUE(anggaran_id, master_sub_kegiatan_id),
+            FOREIGN KEY (anggaran_id) REFERENCES anggaran(id),
             FOREIGN KEY (master_sub_kegiatan_id) REFERENCES master_sub_kegiatan(id),
             FOREIGN KEY (sumber_dana_id) REFERENCES sumber_dana(id)
         );
 
         CREATE TABLE IF NOT EXISTS rincian_rekening (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
-            dokumen_sub_kegiatan_id INTEGER NOT NULL,
+            anggaran_sub_kegiatan_id INTEGER NOT NULL,
             rekening_id INTEGER NOT NULL,
             urutan INTEGER NOT NULL DEFAULT 0,
             created_at TEXT DEFAULT CURRENT_TIMESTAMP,
-            FOREIGN KEY (dokumen_sub_kegiatan_id) REFERENCES dokumen_sub_kegiatan(id),
+            FOREIGN KEY (anggaran_sub_kegiatan_id) REFERENCES anggaran_sub_kegiatan(id),
             FOREIGN KEY (rekening_id) REFERENCES rekening(id)
         );
 
@@ -165,7 +172,8 @@ pub fn create_tables(conn: &Connection) -> Result<()> {
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             rincian_rekening_id INTEGER NOT NULL,
             label TEXT NOT NULL,
-            jenis TEXT NOT NULL DEFAULT 'pengelompokan' CHECK(jenis IN ('pengelompokan','pemaketan')),
+            jenis TEXT NOT NULL DEFAULT 'pengelompokan'
+                CHECK(jenis IN ('pengelompokan','pemaketan')),
             sumber_dana_id INTEGER,
             urutan INTEGER NOT NULL DEFAULT 0,
             created_at TEXT DEFAULT CURRENT_TIMESTAMP,
@@ -181,38 +189,6 @@ pub fn create_tables(conn: &Connection) -> Result<()> {
             created_at TEXT DEFAULT CURRENT_TIMESTAMP,
             FOREIGN KEY (rincian_pengelompokan_id) REFERENCES rincian_pengelompokan(id)
         );
-
-        CREATE TABLE IF NOT EXISTS pagu_indikatif (
-            id              INTEGER PRIMARY KEY AUTOINCREMENT,
-            dokumen_id      INTEGER NOT NULL,
-            kode_rekening   TEXT,
-            uraian          TEXT NOT NULL,
-            pagu            REAL NOT NULL DEFAULT 0,
-            created_at      TEXT DEFAULT CURRENT_TIMESTAMP,
-            FOREIGN KEY (dokumen_id) REFERENCES dokumen(id) ON DELETE CASCADE
-        );
-
-        CREATE INDEX IF NOT EXISTS idx_pagu_indikatif_dokumen ON pagu_indikatif(dokumen_id);
-
-        CREATE TABLE IF NOT EXISTS kode_barang (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            kode TEXT NOT NULL UNIQUE,
-            uraian TEXT NOT NULL,
-            created_at TEXT DEFAULT CURRENT_TIMESTAMP
-        );
-
-        CREATE INDEX IF NOT EXISTS idx_kode_barang_kode ON kode_barang(kode);
-
-        CREATE TABLE IF NOT EXISTS shs_rekening (
-            id INTEGER PRIMARY KEY AUTOINCREMENT,
-            shs_id INTEGER NOT NULL,
-            kode_rekening TEXT NOT NULL,
-            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
-            FOREIGN KEY (shs_id) REFERENCES shs(id) ON DELETE CASCADE
-        );
-
-        CREATE INDEX IF NOT EXISTS idx_shs_rekening_shs ON shs_rekening(shs_id);
-        CREATE INDEX IF NOT EXISTS idx_shs_rekening_kode ON shs_rekening(kode_rekening);
 
         CREATE TABLE IF NOT EXISTS rincian_item (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -234,17 +210,37 @@ pub fn create_tables(conn: &Connection) -> Result<()> {
             dikunci INTEGER NOT NULL DEFAULT 0,
             urutan INTEGER NOT NULL DEFAULT 0,
             created_at TEXT DEFAULT CURRENT_TIMESTAMP,
-            pagu_indikatif_id INTEGER,
             FOREIGN KEY (rincian_keterangan_id) REFERENCES rincian_keterangan(id),
-            FOREIGN KEY (shs_id) REFERENCES shs(id),
-            FOREIGN KEY (pagu_indikatif_id) REFERENCES pagu_indikatif(id) ON DELETE SET NULL
+            FOREIGN KEY (shs_id) REFERENCES shs(id)
         );
 
-        INSERT OR IGNORE INTO migrasi (versi, deskripsi) VALUES (1, 'Initial schema');
-        INSERT OR IGNORE INTO migrasi (versi, deskripsi) VALUES (2, 'Rename ssh to shs, tambah jenis SHS, tambah asal_keterangan dokumen');
-        INSERT OR IGNORE INTO migrasi (versi, deskripsi) VALUES (3, 'Tambah sumber_dana, rincian_rekening, rincian_pengelompokan, rincian_keterangan, rincian_item');
-        INSERT OR IGNORE INTO migrasi (versi, deskripsi) VALUES (4, 'Refactor ke master data: master_program, master_kegiatan, master_sub_kegiatan, dokumen_sub_kegiatan');
-        INSERT OR IGNORE INTO migrasi (versi, deskripsi) VALUES (5, 'Tambah pagu_indikatif dan pagu_indikatif_id di rincian_item');
+        -- Audit trail: setiap perubahan rincian tercatat
+        CREATE TABLE IF NOT EXISTS jejak_rekam (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            anggaran_id INTEGER NOT NULL,
+            entitas TEXT NOT NULL,
+            entitas_id INTEGER NOT NULL,
+            aksi TEXT NOT NULL,
+            nilai_lama TEXT,
+            nilai_baru TEXT,
+            pesan TEXT,
+            tingkat TEXT NOT NULL DEFAULT 'info'
+                CHECK(tingkat IN ('info','warning','critical')),
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (anggaran_id) REFERENCES anggaran(id)
+        );
+
+        INSERT OR IGNORE INTO migrasi (versi, deskripsi) VALUES
+            (1,  'Initial schema'),
+            (2,  'Rename ssh to shs, tambah jenis SHS, tambah asal_keterangan dokumen'),
+            (3,  'Tambah sumber_dana, rincian_rekening, rincian_pengelompokan, rincian_keterangan, rincian_item'),
+            (4,  'Refactor ke master data'),
+            (5,  'Tambah pagu_indikatif dan pagu_indikatif_id di rincian_item'),
+            (6,  'Tambah Perubahan DPA-SKPD dan Perubahan DPPA-SKPD ke jenis dokumen'),
+            (7,  'Hapus jenis Perubahan DPA-SKPD dan Perubahan DPPA-SKPD'),
+            (8,  'Tambah tabel kode_barang dan shs_rekening'),
+            (9,  'Rekening populate via import SHS'),
+            (10, 'Refactor arsitektur: anggaran, surat_edaran, penetapan — hapus dokumen/salinan_final/rencana_sementara/pagu_indikatif');
     "#)?;
 
     Ok(())

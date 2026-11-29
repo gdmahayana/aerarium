@@ -21,7 +21,7 @@ pub struct TambahSumberDanaInput {
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct RincianRekening {
     pub id: i64,
-    pub dokumen_sub_kegiatan_id: i64,
+    pub anggaran_sub_kegiatan_id: i64,
     pub rekening_id: i64,
     pub rekening_kode: Option<String>,
     pub rekening_uraian: Option<String>,
@@ -31,7 +31,7 @@ pub struct RincianRekening {
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct TambahRincianRekeningInput {
-    pub dokumen_sub_kegiatan_id: i64,
+    pub anggaran_sub_kegiatan_id: i64,
     pub rekening_id: i64,
     pub urutan: Option<i32>,
 }
@@ -97,8 +97,7 @@ pub struct RincianItem {
     pub dikunci: bool,
     pub urutan: i32,
     pub created_at: String,
-    pub pagu_indikatif_id: Option<i64>,
-    pub shs_kode: Option<String>,
+        pub shs_kode: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -118,5 +117,4 @@ pub struct TambahRincianItemInput {
     pub harga: f64,
     pub ppn: Option<f64>,
     pub urutan: Option<i32>,
-    pub pagu_indikatif_id: Option<i64>,
-}
+    }
