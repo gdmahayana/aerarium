@@ -138,7 +138,7 @@
     if (n >= 1_000_000) return "Rp " + (n/1_000_000).toFixed(1) + " jt";
     return new Intl.NumberFormat("id-ID", { style:"currency", currency:"IDR", minimumFractionDigits:0 }).format(n);
   }
-<\/script>
+</script>
 
 <div class="page-header">
   <h2>Anggaran</h2>

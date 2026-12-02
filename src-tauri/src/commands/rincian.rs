@@ -366,10 +366,3 @@ pub fn terapkan_pemetaan_shs(
     Ok(total_updated)
 }
 
-pub fn set_pagu_indikatif_item(conn: &Connection, item_id: i64, pagu_indikatif_id: Option<i64>) -> Result<(), String> {
-    conn.execute(
-        "UPDATE rincian_item SET pagu_indikatif_id = ?1 WHERE id = ?2",
-        rusqlite::params![pagu_indikatif_id, item_id],
-    ).map_err(|e| e.to_string())?;
-    Ok(())
-}
