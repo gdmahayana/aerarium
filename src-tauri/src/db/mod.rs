@@ -243,11 +243,8 @@ pub fn run_migrations(conn: &Connection) -> Result<()> {
             );
 
             INSERT INTO rincian_rekening_new (id, anggaran_sub_kegiatan_id, rekening_id, urutan, created_at)
-            SELECT rr.id, ask.id, rr.rekening_id, rr.urutan, rr.created_at
-            FROM rincian_rekening rr
-            JOIN dokumen_sub_kegiatan dsk ON dsk.id = rr.dokumen_sub_kegiatan_id
-            JOIN anggaran_sub_kegiatan ask
-                ON ask.master_sub_kegiatan_id = dsk.master_sub_kegiatan_id;
+            SELECT rr.id, rr.dokumen_sub_kegiatan_id, rr.rekening_id, rr.urutan, rr.created_at
+            FROM rincian_rekening rr;
 
             DROP TABLE rincian_rekening;
             ALTER TABLE rincian_rekening_new RENAME TO rincian_rekening;
