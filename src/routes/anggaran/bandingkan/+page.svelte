@@ -126,10 +126,10 @@
   </div>
 
   {#if hasil}
+      {@const sel = hasil.total_pagu_b - hasil.total_pagu_a}
     <div style="display:grid; grid-template-columns:repeat(4,1fr); gap:12px; margin-bottom:16px;">
       <div class="card" style="padding:12px;"><div style="font-size:11px; color:var(--text-3);">Pagu A</div><div style="font-size:14px; font-weight:700;">{formatRp(hasil.total_pagu_a)}</div></div>
       <div class="card" style="padding:12px;"><div style="font-size:11px; color:var(--text-3);">Pagu B</div><div style="font-size:14px; font-weight:700;">{formatRp(hasil.total_pagu_b)}</div></div>
-      {@const sel = hasil.total_pagu_b - hasil.total_pagu_a}
       <div class="card" style="padding:12px;"><div style="font-size:11px; color:var(--text-3);">Selisih</div><div style="font-size:14px; font-weight:700; color:{sel>0?'#16a34a':sel<0?'#dc2626':'var(--text)'}">{formatSelisih(sel)}</div></div>
       <div class="card" style="padding:12px;"><div style="font-size:11px; color:var(--text-3);">Berubah</div><div style="font-size:14px; font-weight:700;">{hasil.sub_kegiatan.filter(s=>s.status!=='sama').length} / {hasil.sub_kegiatan.length}</div></div>
     </div>
