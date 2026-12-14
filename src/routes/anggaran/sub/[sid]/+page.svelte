@@ -107,6 +107,9 @@
   let tahunAktifId = $state(0);
   let bebasShs = $state(false);
   let tahapAnggaran = $state("");
+  let adaPenetapan = $state(false);
+  // Realisasi berjalan sejak DPA ditetapkan, bukan baru di tahap perubahan
+  let realisasiAktif = $derived(adaPenetapan || tahapAnggaran === "perubahan");
   let fItem = $state({
     uraian: "", spesifikasi: "",
     volume: "1", satuan: "",
@@ -210,6 +213,8 @@
           const askList = await invoke<any[]>("get_anggaran_sub_kegiatan", { anggaranId: ang.id });
           const thisAsk = askList.find((a: any) => a.id === subId);
           if (thisAsk) bebasShs = thisAsk.bebas_shs;
+          const penetapan = await invoke<any[]>("get_penetapan", { anggaranId: ang.id });
+          adaPenetapan = penetapan.length > 0;
         }
       }
     } catch(e) { toast.error(String(e)); }
@@ -634,7 +639,7 @@
             </label>
           </div>
         </div>
-        {#if (tahapAnggaran === "perubahan") && editItemRealisasi > 0}
+        {#if realisasiAktif && editItemRealisasi > 0}
           {@const anggaranBaru = (parseFloat(fEdit.volume) || 1) * (parseFloat(fEdit.koef2) || 1) * (parseFloat(fEdit.koef3) || 1) * (parseFloat(fEdit.koef4) || 1) * (parseFloat(fEdit.harga) || 0) * (fEdit.ppn ? 1.11 : 1)}
           <div style="padding:10px 14px; border-radius:6px; background:{anggaranBaru < editItemRealisasi ? '#2d1f00' : '#052e16'}; border:1px solid {anggaranBaru < editItemRealisasi ? '#4a3200' : '#14532d'};">
             <div style="font-size:11px; font-weight:600; color:{anggaranBaru < editItemRealisasi ? '#fbbf24' : '#4ade80'}; margin-bottom:2px;">
@@ -668,7 +673,7 @@
         <div style="font-size:13px; font-weight:600; color:var(--text-2);">{formatRp(totalSemua())}</div>
       </div>
     {/if}
-    {#if (tahapAnggaran === "perubahan") && totalRealisasiSemua() > 0}
+    {#if realisasiAktif && totalRealisasiSemua() > 0}
       <div style="text-align:right;">
         <div style="font-size:11px; color:var(--text-3); margin-bottom:1px;">Realisasi</div>
         <div style="font-size:13px; font-weight:600; color:#4ade80;">{formatRp(totalRealisasiSemua())} <span style="font-size:11px; font-weight:400;">({persen(totalRealisasiSemua(), totalSemua())}%)</span></div>
@@ -823,7 +828,7 @@
               <div style="display:flex; align-items:center; gap:8px;">
                 <span style="font-size:13px; font-weight:600; color:var(--text); font-variant-numeric:tabular-nums;">{formatRp(totalItemCalc(item))}</span>
                 <!-- Realisasi — hanya DPA/DPPA -->
-                {#if tahapAnggaran === "perubahan"}
+                {#if realisasiAktif}
                 {#if editRealisasiId === item.id}
                   <input
                     class="input" type="number"

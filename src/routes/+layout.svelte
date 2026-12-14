@@ -4,10 +4,43 @@
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
   import { page } from "$app/stores";
   import { onMount } from "svelte";
+  import { invoke } from "@tauri-apps/api/core";
 
   let { children } = $props();
 
   let theme = $state<"dark"|"light">("dark");
+
+  interface TahunAnggaran { id: number; tahun: number; aktif: boolean; }
+  let tahunList = $state<TahunAnggaran[]>([]);
+  let tahunAktifId = $state<number | null>(null);
+  let gantiTahun = $state(false);
+
+  async function muatTahun() {
+    try {
+      tahunList = await invoke<TahunAnggaran[]>("get_tahun_anggaran");
+      tahunAktifId = tahunList.find(t => t.aktif)?.id ?? null;
+    } catch(e) { console.error(e); }
+  }
+
+  // Daftar tahun dimuat ulang tiap pindah halaman (mis. setelah tambah tahun)
+  $effect(() => { $page.url.pathname; muatTahun(); });
+
+  async function pilihTahun(e: Event) {
+    const id = Number((e.target as HTMLSelectElement).value);
+    if (!id || id === tahunAktifId) return;
+    gantiTahun = true;
+    try {
+      await invoke("set_tahun_anggaran_aktif", { id });
+      // Halaman memuat tahun aktif saat dibuka, jadi muat ulang penuh.
+      // Rincian sub kegiatan milik tahun lama → kembali ke daftar sub kegiatan.
+      const path = $page.url.pathname;
+      const tujuan = path.startsWith("/anggaran/sub/") ? "/anggaran/sub" : path;
+      window.location.assign(tujuan);
+    } catch(err) {
+      gantiTahun = false;
+      console.error(err);
+    }
+  }
 
   onMount(() => {
     const saved = localStorage.getItem("aerarium-theme") || "dark";
@@ -43,6 +76,27 @@
         <div style="font-size:16px; font-weight:700; letter-spacing:-0.02em;">Aerarium</div>
         <div class="subtitle" style="font-size:11px; margin-top:2px; font-weight:500;">Budget Workspace</div>
       </div>
+    </div>
+
+    <div style="padding:12px 16px; border-bottom:1px solid var(--border);">
+      <label for="pilih-tahun" class="sidebar-label" style="display:block; font-size:11px; font-weight:500; margin-bottom:6px;">Tahun anggaran aktif</label>
+      {#if tahunList.length > 0}
+        <select
+          id="pilih-tahun"
+          class="input sidebar-tahun"
+          style="width:100%; font-size:13px; font-weight:600;"
+          value={tahunAktifId ?? ""}
+          onchange={pilihTahun}
+          disabled={gantiTahun}
+        >
+          {#if tahunAktifId === null}<option value="">Pilih tahun...</option>{/if}
+          {#each tahunList as t}
+            <option value={t.id}>{t.tahun}</option>
+          {/each}
+        </select>
+      {:else}
+        <a href="/tahun-anggaran" style="font-size:12px; color:var(--accent);">+ Buat tahun anggaran</a>
+      {/if}
     </div>
 
     <nav style="flex:1; padding:12px 8px; overflow-y:auto;">

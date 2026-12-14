@@ -97,6 +97,14 @@
     color: #f1f5f9;
   }
 
+  .sidebar-label { color: var(--text-3); }
+  [data-theme="light"] .sidebar-label { color: #94a3b8; }
+  [data-theme="light"] .sidebar .sidebar-tahun {
+    background: #293548;
+    border-color: #334155;
+    color: #f1f5f9;
+  }
+
   [data-theme="light"] .btn-primary {
     color: #ffffff;
   }

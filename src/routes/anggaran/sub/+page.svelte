@@ -11,8 +11,11 @@
     anggaran_id: number;
     master_sub_kegiatan_id: number;
     pagu: number;
+    sumber_dana_id: number | null;
     lokasi: string | null;
+    waktu_pelaksanaan: string | null;
     keluaran: string | null;
+    target_keluaran: string | null;
     bebas_shs: boolean;
   }
   interface MasterSubKegiatan {
@@ -71,6 +74,37 @@
       formMskId = null; formPagu = ""; showForm = false;
       await muat();
       toast.success("Sub kegiatan berhasil ditambahkan");
+    } catch(e) { toast.error(String(e)); }
+    finally { submitting = false; }
+  }
+
+  // Edit pagu inline
+  let editPaguId = $state<number | null>(null);
+  let editPaguNilai = $state("");
+
+  function mulaiEditPagu(ask: AnggaranSubKegiatan) {
+    editPaguId = ask.id;
+    editPaguNilai = String(ask.pagu);
+  }
+
+  async function simpanPagu(ask: AnggaranSubKegiatan) {
+    const pagu = parseFloat(editPaguNilai);
+    if (isNaN(pagu) || pagu < 0) { toast.error("Pagu tidak valid"); return; }
+    submitting = true;
+    try {
+      // Command meng-update semua kolom, jadi kirim ulang nilai yang sudah ada
+      await invoke("update_anggaran_sub_kegiatan", {
+        id: ask.id,
+        pagu,
+        sumberDanaId: ask.sumber_dana_id,
+        lokasi: ask.lokasi,
+        waktuPelaksanaan: ask.waktu_pelaksanaan,
+        keluaran: ask.keluaran,
+        targetKeluaran: ask.target_keluaran,
+      });
+      editPaguId = null;
+      await muat();
+      toast.success("Pagu diperbarui");
     } catch(e) { toast.error(String(e)); }
     finally { submitting = false; }
   }
@@ -156,10 +190,26 @@
             <div style="font-size:13px; font-weight:600; color:var(--text);">{msk?.uraian || '—'}</div>
             {#if ask.keluaran}<div style="font-size:11px; color:var(--text-3); margin-top:2px;">{ask.keluaran}</div>{/if}
           </div>
-          <div style="text-align:right;">
-            <div style="font-size:14px; font-weight:700;">{formatRp(ask.pagu)}</div>
-            <div style="font-size:11px; color:var(--text-3);">pagu</div>
-          </div>
+          {#if editPaguId === ask.id}
+            <div style="display:flex; gap:6px; align-items:center;">
+              <input
+                class="input" type="number" style="width:170px; text-align:right;"
+                bind:value={editPaguNilai}
+                onkeydown={(e) => { if (e.key === 'Enter') simpanPagu(ask); if (e.key === 'Escape') editPaguId = null; }}
+              />
+              <button onclick={() => simpanPagu(ask)} disabled={submitting} class="btn btn-primary" style="font-size:11px;">Simpan</button>
+              <button onclick={() => editPaguId = null} class="btn btn-ghost" style="font-size:11px;">Batal</button>
+            </div>
+          {:else}
+            <button
+              onclick={() => mulaiEditPagu(ask)}
+              title="Klik untuk ubah pagu"
+              style="text-align:right; background:none; border:none; padding:0; cursor:pointer; font-family:inherit; color:inherit;"
+            >
+              <div style="font-size:14px; font-weight:700;">{formatRp(ask.pagu)}</div>
+              <div style="font-size:11px; color:var(--text-3);">pagu · ubah ✎</div>
+            </button>
+          {/if}
           <div style="display:flex; gap:6px;">
             <a href="/anggaran/sub/{ask.id}" class="btn btn-primary" style="font-size:11px;">Rincian →</a>
             <button onclick={() => hapus(ask.id)} class="btn btn-ghost" style="font-size:11px; color:var(--text-3);">Hapus</button>
