@@ -294,24 +294,143 @@ pub fn run_migrations(conn: &Connection) -> Result<()> {
 }
 
 
+/// Versi skema terbaru. Naikkan setiap kali menambah blok migrasi baru
+/// di `run_migrations`.
+pub const VERSI_TERBARU: i64 = 10;
+
+fn tabel_ada(conn: &Connection, nama: &str) -> Result<bool> {
+    conn.query_row(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'table' AND name = ?1",
+        [nama],
+        |row| row.get::<_, i64>(0),
+    )
+    .map(|n| n > 0)
+}
+
+/// DB baru dibuat langsung dengan skema terkini, jadi semua migrasi
+/// dianggap sudah diterapkan.
+fn tandai_db_baru(conn: &Connection) -> Result<()> {
+    for versi in 5..=VERSI_TERBARU {
+        conn.execute(
+            "INSERT OR IGNORE INTO migrasi (versi, deskripsi) VALUES (?1, 'Skema awal (instalasi baru)')",
+            [versi],
+        )?;
+    }
+    Ok(())
+}
+
+/// Salin file DB sebelum migrasi, mis. aerarium.db.bak-v9-1765720000
+fn backup_sebelum_migrasi(db_path: &std::path::Path, versi_lama: i64) -> std::io::Result<PathBuf> {
+    let detik = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+    let mut nama = db_path.file_name().unwrap_or_default().to_os_string();
+    nama.push(format!(".bak-v{}-{}", versi_lama, detik));
+    let tujuan = db_path.with_file_name(nama);
+    std::fs::copy(db_path, &tujuan)?;
+    Ok(tujuan)
+}
+
+/// Siapkan koneksi: tabel, penanda DB baru, backup, dan migrasi.
+/// Dipisah dari `init_db` supaya bisa dites dengan DB sementara.
+pub fn siapkan(conn: &Connection, db_path: Option<&std::path::Path>) -> Result<()> {
+    conn.busy_timeout(std::time::Duration::from_secs(5))?;
+    conn.execute_batch("PRAGMA foreign_keys = ON;")?;
+
+    // DB baru = tabel migrasi belum ada sama sekali
+    let db_baru = !tabel_ada(conn, "migrasi")?;
+
+    if !db_baru {
+        let versi_lama: i64 = conn.query_row(
+            "SELECT COALESCE(MAX(versi), 0) FROM migrasi",
+            [],
+            |row| row.get(0),
+        )?;
+        if versi_lama < VERSI_TERBARU {
+            if let Some(path) = db_path {
+                backup_sebelum_migrasi(path, versi_lama).map_err(|e| {
+                    rusqlite::Error::ToSqlConversionFailure(
+                        format!("Gagal membuat backup sebelum migrasi: {}", e).into(),
+                    )
+                })?;
+            }
+        }
+    }
+
+    schema::create_tables(conn)?;
+
+    if db_baru {
+        tandai_db_baru(conn)?;
+    }
+
+    run_migrations(conn)
+}
+
 pub fn init_db() -> Result<Connection> {
     let db_path = get_db_path();
-    
+
     // Buat folder jika belum ada
     if let Some(parent) = db_path.parent() {
         std::fs::create_dir_all(parent).ok();
     }
-    
-    let conn = Connection::open(&db_path)?;
-    
-    // Aktifkan foreign keys
-    conn.execute_batch("PRAGMA foreign_keys = ON;")?;
-    
-    // Buat tabel
-    schema::create_tables(&conn)?;
 
-    // Jalankan migrasi inkremental
-    run_migrations(&conn)?;
-    
+    let conn = Connection::open(&db_path)?;
+    siapkan(&conn, Some(&db_path))?;
     Ok(conn)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn max_versi(conn: &Connection) -> i64 {
+        conn.query_row("SELECT MAX(versi) FROM migrasi", [], |r| r.get(0)).unwrap()
+    }
+
+    #[test]
+    fn db_baru_langsung_versi_terbaru() {
+        let conn = Connection::open_in_memory().unwrap();
+        siapkan(&conn, None).unwrap();
+        assert_eq!(max_versi(&conn), VERSI_TERBARU);
+        // Dipanggil ulang (seperti tiap command) tetap aman
+        siapkan(&conn, None).unwrap();
+        assert_eq!(max_versi(&conn), VERSI_TERBARU);
+    }
+
+    #[test]
+    fn db_lama_tidak_dilompati_seed() {
+        // DB lama: tabel migrasi ada, versi tertinggi 9
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE migrasi (id INTEGER PRIMARY KEY AUTOINCREMENT, versi INTEGER NOT NULL UNIQUE, deskripsi TEXT NOT NULL, diterapkan_at TEXT DEFAULT CURRENT_TIMESTAMP);
+             INSERT INTO migrasi (versi, deskripsi) VALUES (9, 'lama');",
+        )
+        .unwrap();
+        // Sebelum perbaikan, create_tables langsung menandai versi 10.
+        schema::create_tables(&conn).unwrap();
+        let versi: i64 = conn
+            .query_row("SELECT MAX(versi) FROM migrasi", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(versi, 9, "create_tables tidak boleh menandai migrasi >= 5");
+    }
+
+    #[test]
+    fn backup_dibuat_sebelum_migrasi() {
+        let dir = std::env::temp_dir().join(format!("aerarium-test-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("aerarium.db");
+        {
+            let conn = Connection::open(&path).unwrap();
+            conn.execute_batch(
+                "CREATE TABLE migrasi (id INTEGER PRIMARY KEY AUTOINCREMENT, versi INTEGER NOT NULL UNIQUE, deskripsi TEXT NOT NULL, diterapkan_at TEXT DEFAULT CURRENT_TIMESTAMP);
+                 INSERT INTO migrasi (versi, deskripsi) VALUES (9, 'lama');",
+            )
+            .unwrap();
+        }
+        let p = backup_sebelum_migrasi(&path, 9).unwrap();
+        assert!(p.exists());
+        assert!(p.file_name().unwrap().to_string_lossy().starts_with("aerarium.db.bak-v9-"));
+        std::fs::remove_dir_all(&dir).ok();
+    }
 }

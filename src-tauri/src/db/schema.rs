@@ -234,13 +234,10 @@ pub fn create_tables(conn: &Connection) -> Result<()> {
             (1,  'Initial schema'),
             (2,  'Rename ssh to shs, tambah jenis SHS, tambah asal_keterangan dokumen'),
             (3,  'Tambah sumber_dana, rincian_rekening, rincian_pengelompokan, rincian_keterangan, rincian_item'),
-            (4,  'Refactor ke master data'),
-            (5,  'Tambah pagu_indikatif dan pagu_indikatif_id di rincian_item'),
-            (6,  'Tambah Perubahan DPA-SKPD dan Perubahan DPPA-SKPD ke jenis dokumen'),
-            (7,  'Hapus jenis Perubahan DPA-SKPD dan Perubahan DPPA-SKPD'),
-            (8,  'Tambah tabel kode_barang dan shs_rekening'),
-            (9,  'Rekening populate via import SHS'),
-            (10, 'Refactor arsitektur: anggaran, surat_edaran, penetapan — hapus dokumen/salinan_final/rencana_sementara/pagu_indikatif');
+            (4,  'Refactor ke master data');
+        -- Versi 5 ke atas TIDAK di-seed di sini. Versi itu punya blok migrasi
+        -- di db/mod.rs; seed di sini membuat migrasi dilewati pada DB lama.
+        -- DB baru ditandai lewat db::tandai_db_baru().
     "#)?;
 
     Ok(())

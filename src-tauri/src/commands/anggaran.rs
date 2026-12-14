@@ -69,18 +69,23 @@ pub fn update_catatan(conn: &Connection, id: i64, catatan: Option<String>) -> Re
 pub fn get_dashboard_summary(conn: &Connection, tahun_anggaran_id: i64) -> Result<(f64, f64, i64), String> {
     let anggaran = get_by_tahun(conn, tahun_anggaran_id)?;
     conn.query_row(
+        // Total rincian dihitung per sub kegiatan di subquery agar pagu
+        // tidak terjumlah berulang kali (satu kali per item).
         "SELECT
             COALESCE(SUM(ask.pagu), 0.0),
-            COALESCE(SUM(
-                ri.volume * COALESCE(ri.koef2,1.0) * COALESCE(ri.koef3,1.0)
-                * COALESCE(ri.koef4,1.0) * ri.harga * (1.0 + ri.ppn/100.0)
-            ), 0.0),
-            COUNT(DISTINCT ask.id)
+            COALESCE(SUM(COALESCE((
+                SELECT SUM(
+                    ri.volume * COALESCE(ri.koef2,1.0) * COALESCE(ri.koef3,1.0)
+                    * COALESCE(ri.koef4,1.0) * ri.harga * (1.0 + ri.ppn/100.0)
+                )
+                FROM rincian_rekening rrek
+                JOIN rincian_pengelompokan rp ON rp.rincian_rekening_id = rrek.id
+                JOIN rincian_keterangan rk ON rk.rincian_pengelompokan_id = rp.id
+                JOIN rincian_item ri ON ri.rincian_keterangan_id = rk.id
+                WHERE rrek.anggaran_sub_kegiatan_id = ask.id
+            ), 0.0)), 0.0),
+            COUNT(ask.id)
          FROM anggaran_sub_kegiatan ask
-         LEFT JOIN rincian_rekening rrek ON rrek.anggaran_sub_kegiatan_id = ask.id
-         LEFT JOIN rincian_pengelompokan rp ON rp.rincian_rekening_id = rrek.id
-         LEFT JOIN rincian_keterangan rk ON rk.rincian_pengelompokan_id = rp.id
-         LEFT JOIN rincian_item ri ON ri.rincian_keterangan_id = rk.id
          WHERE ask.anggaran_id = ?1",
         rusqlite::params![anggaran.id],
         |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
@@ -311,4 +316,44 @@ fn get_penetapan_by_id(conn: &Connection, id: i64) -> Result<Penetapan, String> 
 fn get_penetapan_json(conn: &Connection, id: i64) -> Result<String, String> {
     conn.query_row("SELECT data_json FROM penetapan WHERE id = ?1",
         rusqlite::params![id], |row| row.get(0)).map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn db_uji() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        crate::db::siapkan(&conn, None).unwrap();
+        conn
+    }
+
+    #[test]
+    fn dashboard_pagu_tidak_berlipat() {
+        let conn = db_uji();
+        conn.execute_batch(
+            "INSERT INTO tahun_anggaran (tahun) VALUES (2027);
+             INSERT INTO master_program (kode, uraian) VALUES ('1', 'P');
+             INSERT INTO master_kegiatan (master_program_id, kode, uraian) VALUES (1, '1.1', 'K');
+             INSERT INTO master_sub_kegiatan (master_kegiatan_id, kode, uraian)
+                VALUES (1, '1.1.1', 'S1'), (1, '1.1.2', 'S2');
+             INSERT INTO rekening (kode, uraian, level) VALUES ('5.1.02', 'Belanja', 3);",
+        ).unwrap();
+        let ang = get_or_create(&conn, 1).unwrap();
+        conn.execute_batch(&format!(
+            "INSERT INTO anggaran_sub_kegiatan (anggaran_id, master_sub_kegiatan_id, pagu)
+                VALUES ({0}, 1, 1000000), ({0}, 2, 500000);
+             INSERT INTO rincian_rekening (anggaran_sub_kegiatan_id, rekening_id) VALUES (1, 1);
+             INSERT INTO rincian_pengelompokan (rincian_rekening_id, label) VALUES (1, 'a');
+             INSERT INTO rincian_keterangan (rincian_pengelompokan_id, label) VALUES (1, 'k');
+             INSERT INTO rincian_item (rincian_keterangan_id, uraian, volume, satuan, harga, ppn)
+                VALUES (1, 'i1', 1, 'u', 100, 0), (1, 'i2', 2, 'u', 100, 0), (1, 'i3', 1, 'u', 100, 11);",
+            ang.id
+        )).unwrap();
+
+        let (pagu, rincian, jumlah) = get_dashboard_summary(&conn, 1).unwrap();
+        assert_eq!(pagu, 1_500_000.0);
+        assert!((rincian - 411.0).abs() < 1e-6, "rincian = {}", rincian);
+        assert_eq!(jumlah, 2);
+    }
 }

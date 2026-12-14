@@ -106,7 +106,6 @@
   let selectedShsId = $state<number | null>(null);
   let tahunAktifId = $state(0);
   let bebasShs = $state(false);
-  let jenisDokumen = $state("");
   let tahapAnggaran = $state("");
   let fItem = $state({
     uraian: "", spesifikasi: "",
@@ -176,7 +175,7 @@
 
   async function muat() {
     try {
-      const rekList = await invoke<any[]>("get_rincian_rekening", { dokumenSubKegiatanId: subId });
+      const rekList = await invoke<any[]>("get_rincian_rekening", { anggaranSubKegiatanId: subId });
       const result: RincianRekening[] = [];
       for (const rek of rekList) {
         const pgList = await invoke<any[]>("get_rincian_pengelompokan", { rincianRekeningId: rek.id });
@@ -205,14 +204,15 @@
       const ta = tahunList.find((t: any) => t.aktif);
       if (ta) {
         tahunAktifId = ta.id;
-        // SHS dimuat via search server-side, tidak perlu load semua
-        const thisDsk = dskList.find((d: any) => d.id === subId);
-        if (thisDsk) bebasShs = thisDsk.bebas_shs;
-        // Load jenis dokumen dan pagu indikatif
         const ang = await invoke<any>("get_anggaran", { tahunAnggaranId: ta.id });
-        if (ang) tahapAnggaran = ang.tahap;
+        if (ang) {
+          tahapAnggaran = ang.tahap;
+          const askList = await invoke<any[]>("get_anggaran_sub_kegiatan", { anggaranId: ang.id });
+          const thisAsk = askList.find((a: any) => a.id === subId);
+          if (thisAsk) bebasShs = thisAsk.bebas_shs;
+        }
       }
-    } catch(e) {}
+    } catch(e) { toast.error(String(e)); }
   });
 
 
@@ -562,11 +562,6 @@
           </div>
         </div>
 
-            </div>
-          </div>
-        {/if}
-
-
         <div style="display:flex; gap:10px; padding-top:4px;">
           <button onclick={simpanItem} disabled={submitting || !fItem.uraian || !fItem.satuan || !fItem.harga} class="btn btn-primary">
             {submitting ? "Menyimpan..." : "Simpan"}
@@ -640,9 +635,13 @@
           </div>
         </div>
         {#if (tahapAnggaran === "perubahan") && editItemRealisasi > 0}
-          {@const anggaranBaru = (parseFloat(fEdit.volume) || 1) * (parseFloat(fEdit.koef2) || 1) * (parseFloat(fEdit.koef3) || 1) * (parseFloat(fEdit.koef4) || 1) * (parseFloat(fEdit.harga) || 0)}
+          {@const anggaranBaru = (parseFloat(fEdit.volume) || 1) * (parseFloat(fEdit.koef2) || 1) * (parseFloat(fEdit.koef3) || 1) * (parseFloat(fEdit.koef4) || 1) * (parseFloat(fEdit.harga) || 0) * (fEdit.ppn ? 1.11 : 1)}
           <div style="padding:10px 14px; border-radius:6px; background:{anggaranBaru < editItemRealisasi ? '#2d1f00' : '#052e16'}; border:1px solid {anggaranBaru < editItemRealisasi ? '#4a3200' : '#14532d'};">
             <div style="font-size:11px; font-weight:600; color:{anggaranBaru < editItemRealisasi ? '#fbbf24' : '#4ade80'}; margin-bottom:2px;">
+              {anggaranBaru < editItemRealisasi ? '⚠ Anggaran baru di bawah realisasi!' : '✓ Anggaran mencukupi realisasi'}
+            </div>
+            <div style="font-size:11px; color:var(--text-3);">Realisasi: {formatRp(editItemRealisasi)}</div>
+          </div>
         {/if}
 
         <div style="display:flex; gap:10px; padding-top:4px;">

@@ -48,24 +48,88 @@ pub fn set_aktif(conn: &Connection, id: i64) -> Result<(), String> {
 }
 
 pub fn hapus(conn: &Connection, id: i64) -> Result<(), String> {
-    // Cek apakah ada dokumen yang terkait
-    let count: i64 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM dokumen WHERE tahun_anggaran_id = ?1",
-            rusqlite::params![id],
-            |row| row.get(0),
-        )
-        .map_err(|e| e.to_string())?;
+    let hitung = |sql: &str| -> Result<i64, String> {
+        conn.query_row(sql, rusqlite::params![id], |row| row.get(0))
+            .map_err(|e| e.to_string())
+    };
 
-    if count > 0 {
-        return Err("Tahun anggaran tidak bisa dihapus karena sudah memiliki dokumen".to_string());
+    let sub_kegiatan = hitung(
+        "SELECT COUNT(*) FROM anggaran_sub_kegiatan ask
+         JOIN anggaran a ON a.id = ask.anggaran_id
+         WHERE a.tahun_anggaran_id = ?1",
+    )?;
+    let surat_edaran = hitung(
+        "SELECT COUNT(*) FROM surat_edaran se
+         JOIN anggaran a ON a.id = se.anggaran_id
+         WHERE a.tahun_anggaran_id = ?1",
+    )?;
+    let penetapan = hitung(
+        "SELECT COUNT(*) FROM penetapan p
+         JOIN anggaran a ON a.id = p.anggaran_id
+         WHERE a.tahun_anggaran_id = ?1",
+    )?;
+    let shs = hitung("SELECT COUNT(*) FROM shs WHERE tahun_anggaran_id = ?1")?;
+    let sumber_dana = hitung("SELECT COUNT(*) FROM sumber_dana WHERE tahun_anggaran_id = ?1")?;
+
+    let mut isi = Vec::new();
+    if sub_kegiatan > 0 { isi.push(format!("{} sub kegiatan", sub_kegiatan)); }
+    if surat_edaran > 0 { isi.push(format!("{} surat edaran", surat_edaran)); }
+    if penetapan > 0 { isi.push(format!("{} penetapan", penetapan)); }
+    if shs > 0 { isi.push(format!("{} item SHS", shs)); }
+    if sumber_dana > 0 { isi.push(format!("{} sumber dana", sumber_dana)); }
+    if !isi.is_empty() {
+        return Err(format!(
+            "Tahun anggaran tidak bisa dihapus karena masih berisi {}",
+            isi.join(", ")
+        ));
     }
 
-    conn.execute(
-        "DELETE FROM tahun_anggaran WHERE id = ?1",
+    // Baris anggaran kosong dibuat otomatis oleh get_or_create — ikut dihapus.
+    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    tx.execute(
+        "DELETE FROM jejak_rekam WHERE anggaran_id IN
+            (SELECT id FROM anggaran WHERE tahun_anggaran_id = ?1)",
         rusqlite::params![id],
-    )
-    .map_err(|e| e.to_string())?;
+    ).map_err(|e| e.to_string())?;
+    tx.execute("DELETE FROM anggaran WHERE tahun_anggaran_id = ?1", rusqlite::params![id])
+        .map_err(|e| e.to_string())?;
+    tx.execute("DELETE FROM tahun_anggaran WHERE id = ?1", rusqlite::params![id])
+        .map_err(|e| e.to_string())?;
+    tx.commit().map_err(|e| e.to_string())?;
 
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn db_uji() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        crate::db::siapkan(&conn, None).unwrap();
+        conn
+    }
+
+    #[test]
+    fn hapus_tahun_kosong_berhasil() {
+        let conn = db_uji();
+        conn.execute("INSERT INTO tahun_anggaran (tahun) VALUES (2028)", []).unwrap();
+        // get_or_create membuat baris anggaran kosong saat halaman dibuka
+        crate::commands::anggaran::get_or_create(&conn, 1).unwrap();
+        hapus(&conn, 1).unwrap();
+        let n: i64 = conn.query_row("SELECT COUNT(*) FROM tahun_anggaran", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 0);
+    }
+
+    #[test]
+    fn hapus_tahun_berisi_ditolak() {
+        let conn = db_uji();
+        conn.execute_batch(
+            "INSERT INTO tahun_anggaran (tahun) VALUES (2028);
+             INSERT INTO shs (tahun_anggaran_id, sumber, kode, uraian, satuan, harga)
+                VALUES (1, 'resmi', 'X', 'Kertas', 'rim', 50000);",
+        ).unwrap();
+        let err = hapus(&conn, 1).unwrap_err();
+        assert!(err.contains("1 item SHS"), "{}", err);
+    }
 }
