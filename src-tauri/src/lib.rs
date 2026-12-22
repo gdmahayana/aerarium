@@ -169,9 +169,9 @@ fn tambah_shs(tahun_anggaran_id: i64, jenis: String, sumber: String, kode: Strin
 }
 
 #[tauri::command]
-fn hapus_shs(id: i64) -> Result<usize, String> {
+fn hapus_shs(ids: Vec<i64>) -> Result<usize, String> {
     let conn = db::init_db().map_err(|e| e.to_string())?;
-    commands::tautan_shs::hapus_shs(&conn, id)
+    commands::tautan_shs::hapus_shs(&conn, &ids)
 }
 
 #[tauri::command]

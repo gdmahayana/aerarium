@@ -275,6 +275,8 @@ pub fn create_tables(conn: &Connection) -> Result<()> {
             FOREIGN KEY (shs_id) REFERENCES shs(id)
         );
 
+        CREATE INDEX IF NOT EXISTS idx_rincian_item_shs ON rincian_item(shs_id);
+
         -- Audit trail: setiap perubahan rincian tercatat
         CREATE TABLE IF NOT EXISTS jejak_rekam (
             id INTEGER PRIMARY KEY AUTOINCREMENT,

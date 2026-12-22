@@ -92,6 +92,11 @@
     shsFiltered.slice((halaman - 1) * perHalaman, halaman * perHalaman)
   );
 
+  // Hasil impor lama yang kolomnya bergeser: uraian berisi kode dan harganya 0
+  let jenisBergeser = $derived(
+    [...new Set(shsList.filter(s => s.sumber === "resmi" && s.harga === 0 && /^\d+(\.\d+)+$/.test(s.uraian)).map(s => s.jenis))]
+  );
+
   let totalHalaman = $derived(Math.ceil(shsFiltered.length / perHalaman));
 
 
@@ -136,7 +141,7 @@
   async function hapus(id: number, uraian: string) {
     if (!(await tanya(`Hapus SHS "${uraian}"? Item rincian yang memakainya tetap ada, tetapi tidak lagi terhubung ke SHS ini.`))) return;
     try {
-      await invoke("hapus_shs", { id });
+      await invoke("hapus_shs", { ids: [id] });
       await selisihShs?.muat();
       shsList = shsList.filter(s => s.id !== id);
     } catch(e) { toast.error(String(e)); }
@@ -185,7 +190,7 @@
         filters: [{ name: "Excel", extensions: ["xlsx", "xls"] }],
       });
       if (!filePath) return;
-      const result = await invoke<{inserted:number, updated:number, skipped:number, kode_barang_inserted:number, rekening_inserted:number, item_tertaut:number}>("import_shs", {
+      const result = await invoke<{inserted:number, updated:number, skipped:number, kode_barang_inserted:number, rekening_inserted:number, item_tertaut:number, rusak_dibersihkan:number, tidak_di_file:number[], tahun_file:number|null}>("import_shs", {
         filePath: filePath as string,
         tahunAnggaranId: tahunAktif.id,
         jenis: importJenis,
@@ -198,17 +203,31 @@
         importJenis + " Resmi selesai! " +
         result.inserted + " baru · " + result.updated + " diperbarui · " + result.skipped + " dilewati | " +
         result.kode_barang_inserted + " kode barang · " + result.rekening_inserted + " relasi rekening | " +
-        result.item_tertaut + " item rincian baru terhubung ke SHS",
+        result.item_tertaut + " item rincian baru terhubung ke SHS" +
+        (result.rusak_dibersihkan > 0 ? " | " + result.rusak_dibersihkan + " baris salah dari impor lama diganti" : ""),
         8000
       );
-    } catch(e) { toast.error(String(e)); }
+      if (result.tahun_file && result.tahun_file !== tahunAktif.tahun) {
+        toast.warning(`File ini untuk tahun ${result.tahun_file}, tetapi masuk ke tahun ${tahunAktif.tahun}.`, 12000);
+      }
+      const lama = result.tidak_di_file;
+      if (lama.length > 0 && await tanya(
+        `${lama.length} ${importJenis} dari impor sebelumnya tidak ada di file ini. Hapus supaya harga hanya dibandingkan dengan file yang baru? Item rincian dan harganya tidak berubah.`,
+        { title: `${importJenis} lama` }
+      )) {
+        await invoke("hapus_shs", { ids: lama });
+        shsList = await invoke<Shs[]>("get_shs", { tahunAnggaranId: tahunAktif.id });
+        await selisihShs?.muat();
+        toast.success(`${lama.length} ${importJenis} lama dihapus`);
+      }
+    } catch(e) { toast.error(String(e), 12000); }
     finally { importing = false; }
   }
 </script>
 
 <!-- Modal pilih jenis sebelum import -->
 <Modal open={showModalImport} judul="Import SHS Resmi" lebar={420} onclose={() => showModalImport = false}>
-      <p style="font-size:12px; color:var(--text-3); margin:0 0 20px;">Pilih jenis SHS sesuai file Excel yang akan diimport. Format kolom mengikuti export SIPD.</p>
+      <p style="font-size:12px; color:var(--text-3); margin:0 0 20px;">Pilih jenis SHS sesuai file Excel yang akan diimport. Kolom dibaca dari judulnya, jadi format SIPD lama dan 2027 sama-sama bisa.</p>
 
       <div class="label" style="margin-bottom:10px;">Jenis SHS</div>
       <div style="display:flex; flex-direction:column; gap:8px; margin-bottom:20px;">
@@ -251,6 +270,13 @@
   </div>
 {:else}
   {#if anggaranId}<SelisihShs bind:this={selisihShs} {anggaranId} />{/if}
+
+  {#if jenisBergeser.length > 0}
+    <div class="card" style="padding:12px 16px; margin-bottom:16px; font-size:13px; border-color:#b45309;">
+      <strong>{jenisBergeser.join(", ")} perlu diimpor ulang.</strong>
+      Impor sebelumnya membaca kolomnya bergeser. Impor lagi file Excel yang sama, dan baris yang salah akan diganti.
+    </div>
+  {/if}
 
   <!-- Tab -->
   <div style="display:flex; gap:0; margin-bottom:20px; border-bottom:1px solid var(--border);">
