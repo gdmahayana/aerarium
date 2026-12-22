@@ -183,6 +183,23 @@ fn angka(n: f64) -> String {
     if neg && out != "0" { format!("-{}", out) } else { out }
 }
 
+/// Isi item yang hanya ada di satu sisi, mis. "volume 0 → 30 Buah" dan "harga 106.300".
+fn isi_item(v: &Value, baru: bool) -> Vec<String> {
+    let koef: Vec<String> = [("volume", "satuan"), ("koef2", "satuan2"), ("koef3", "satuan3"), ("koef4", "satuan4")]
+        .iter()
+        .filter_map(|(k, s)| Some(format!("{} {}", angka(v[*k].as_f64()?), teks(v, s)).trim().to_string()))
+        .collect();
+    let volume = koef.join(" x ");
+    let mut out = vec![
+        if baru { format!("volume 0 → {volume}") } else { format!("volume {volume} → 0") },
+        format!("harga {}", angka(v["harga"].as_f64().unwrap_or(0.0))),
+    ];
+    if let Some(ppn) = v["ppn"].as_f64().filter(|p| *p > 0.0) {
+        out.push(format!("PPN {}%", angka(ppn)));
+    }
+    out
+}
+
 /// Daftar perubahan isian item, mis. "harga 50.000 → 55.000".
 fn perubahan_item(a: &Value, b: &Value) -> Vec<String> {
     let mut out = Vec::new();
@@ -361,9 +378,10 @@ fn simpul(
 
     let mut perubahan = Vec::new();
     if tingkat == 4 {
-        if let (Some(a), Some(b)) = (va, vb) {
-            perubahan = perubahan_item(a, b);
-        }
+        perubahan = match (va, vb) {
+            (Some(a), Some(b)) => perubahan_item(a, b),
+            _ => isi_item(wakil, va.is_none()),
+        };
     }
     if tingkat == 0 {
         if let (Some(a), Some(b)) = (va, vb) {
@@ -538,8 +556,12 @@ mod tests {
         let kertas = cari(s1, "Kertas A4").unwrap();
         assert_eq!(kertas["status"], "ubah");
         assert_eq!(kertas["perubahan"][0], "harga 50.000 → 55.000");
-        assert_eq!(cari(s1, "Pena").unwrap()["status"], "hapus");
-        assert_eq!(cari(s1, "Stapler").unwrap()["status"], "tambah");
+        let pena = cari(s1, "Pena").unwrap();
+        assert_eq!(pena["status"], "hapus");
+        assert_eq!(pena["perubahan"], json!(["volume 12 buah → 0", "harga 3.000"]));
+        let stapler = cari(s1, "Stapler").unwrap();
+        assert_eq!(stapler["status"], "tambah");
+        assert_eq!(stapler["perubahan"], json!(["volume 0 → 2 buah", "harga 25.000"]));
         assert_eq!(cari(s1, "Map").unwrap()["status"], "sama");
         // Sub kegiatan tanpa perubahan
         assert_eq!(h.sub_kegiatan[1]["status"], "sama");

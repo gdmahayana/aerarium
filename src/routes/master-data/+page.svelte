@@ -661,7 +661,7 @@
         <tbody>
           {#each rekeningFiltered as rek, i}
             <tr style="border-bottom:{i < rekeningFiltered.length - 1 ? '1px solid var(--border)' : 'none'};">
-              <td style="padding:10px 16px; font-family:monospace; color:var(--text-3); font-weight:600;">{rek.kode}</td>
+              <td style="padding:10px 16px; font-family:monospace; color:var(--text-3); font-weight:600;"><a href="/kode?kode={rek.kode}" title="Lihat kode barang dan SHS terkait">{rek.kode}</a></td>
               <td style="padding:10px 16px; color:var(--text);">
                 {#if editRekeningId === rek.id}
                   <input class="input" style="font-size:12px;" bind:value={editRekeningUraian}

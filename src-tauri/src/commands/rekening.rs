@@ -82,6 +82,19 @@ impl Kamus {
         Ok(Kamus(nama))
     }
 
+    /// Seperti `muat`, ditambah nama kode barang.
+    pub fn muat_semua(conn: &Connection) -> rusqlite::Result<Self> {
+        let mut kamus = Self::muat(conn)?;
+        let mut stmt = conn.prepare("SELECT kode, uraian FROM kode_barang")?;
+        for b in stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
+            let (kode, uraian) = b?;
+            if !belum_bernama(&kode, &uraian) {
+                kamus.0.entry(kunci_kode(&kode)).or_insert(uraian);
+            }
+        }
+        Ok(kamus)
+    }
+
     /// Peta kode (tanpa nol di depan) ke nama
     pub fn semua(self) -> HashMap<String, String> {
         self.0

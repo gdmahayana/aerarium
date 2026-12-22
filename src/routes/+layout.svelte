@@ -83,6 +83,7 @@
     {
       label: "Data Referensi",
       items: [
+        { href: "/kode", label: "Rujukan Kode", ikon: "⌕" },
         { href: "/ssh", label: "Database SHS", ikon: "◈" },
         { href: "/kode-barang", label: "Kode Barang BMD", ikon: "#" },
         { href: "/master-data", label: "Master Data", ikon: "▤" },
