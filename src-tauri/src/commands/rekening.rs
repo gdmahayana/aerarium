@@ -56,6 +56,14 @@ pub fn belum_bernama(kode: &str, uraian: &str) -> bool {
     uraian.is_empty() || sisa == kode.trim() || (!kode.contains('.') && uraian == "Belanja")
 }
 
+/// Untuk ditampilkan di sebelah kodenya, supaya kode tidak muncul dua kali.
+pub fn uraian_tampil(kode: &str, uraian: String) -> String {
+    if belum_bernama(kode, &uraian) {
+        return nama_bawaan(kode).unwrap_or("(nama belum ada)").to_string();
+    }
+    uraian
+}
+
 /// Nama rekening dari master data, dilengkapi katalog bawaan.
 pub struct Kamus(HashMap<String, String>);
 
@@ -72,6 +80,11 @@ impl Kamus {
             }
         }
         Ok(Kamus(nama))
+    }
+
+    /// Peta kode (tanpa nol di depan) ke nama
+    pub fn semua(self) -> HashMap<String, String> {
+        self.0
     }
 
     pub fn nama(&self, kode: &str) -> Option<&str> {
@@ -188,6 +201,9 @@ mod tests {
         let j = Kamus::muat(&db()).unwrap().jenjang("5.1.02.01.001.99999");
         assert_eq!(j[4].uraian.as_deref(), Some("Belanja Barang Pakai Habis"));
         assert_eq!(j[5].uraian, None);
+        let k = "5.1.02.01.001.99999";
+        assert_eq!(uraian_tampil(k, k.into()), "(nama belum ada)");
+        assert_eq!(uraian_tampil(k, "Belanja Uji".into()), "Belanja Uji");
     }
 
     #[test]

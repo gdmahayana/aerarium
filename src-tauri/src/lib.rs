@@ -288,6 +288,12 @@ fn get_semua_rekening() -> Result<Vec<RekeningItem>, String> {
 }
 
 #[tauri::command]
+fn get_nama_rekening() -> Result<std::collections::HashMap<String, String>, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::rekening::Kamus::muat(&conn).map(|k| k.semua()).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn import_rekening_bulk(data: Vec<(String, String)>) -> Result<usize, String> {
     let conn = db::init_db().map_err(|e| e.to_string())?;
     let mut count = 0;
@@ -730,6 +736,7 @@ pub fn run() {
             // Rekening
             get_semua_rekening,
             import_rekening_bulk,
+            get_nama_rekening,
             hapus_rekening,
             update_rekening_uraian,
             cari_rekening,

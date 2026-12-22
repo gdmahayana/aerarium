@@ -34,6 +34,8 @@
         )
   );
 
+  let namaKode = $derived(new Map(list.map(k => [k.kode, k.uraian])));
+
   // Kelompokkan berdasarkan 4 segmen pertama: 1.1.xx.xx
   let grouped = $derived(() => {
     const map = new Map<string, { label: string; items: KodeBarang[] }>();
@@ -133,6 +135,7 @@
         <div class="card" style="overflow:hidden;">
           <div style="padding:10px 16px; background:var(--surface-2); border-bottom:1px solid var(--border); display:flex; align-items:center; gap:10px;">
             <span style="font-family:monospace; font-size:11px; font-weight:700; color:var(--accent);">{groupKey}</span>
+            {#if namaKode.has(groupKey)}<span style="font-size:12px; font-weight:600; color:var(--text);">{namaKode.get(groupKey)}</span>{/if}
             {#if group.items[0]}
               {@const klas = klasifikasi(group.items[0].kode)}
               <span style="font-size:10px; font-weight:600; padding:2px 8px; border-radius:4px; background:{klas.warna}; color:#fff;">{klas.label}</span>
