@@ -176,7 +176,7 @@
 
   async function muat() {
     try {
-      const rekList = await invoke<any[]>("get_rincian_rekening", { dokumenSubKegiatanId: subId });
+      const rekList = await invoke<any[]>("get_rincian_rekening", { anggaranSubKegiatanId: subId });
       const result: RincianRekening[] = [];
       for (const rek of rekList) {
         const pgList = await invoke<any[]>("get_rincian_pengelompokan", { rincianRekeningId: rek.id });
@@ -205,21 +205,21 @@
       const ta = tahunList.find((t: any) => t.aktif);
       if (ta) {
         tahunAktifId = ta.id;
-        // SHS dimuat via search server-side, tidak perlu load semua
-        const thisDsk = dskList.find((d: any) => d.id === subId);
-        if (thisDsk) bebasShs = thisDsk.bebas_shs;
-        // Load jenis dokumen dan pagu indikatif
         const ang = await invoke<any>("get_anggaran", { tahunAnggaranId: ta.id });
-        if (ang) tahapAnggaran = ang.tahap;
+        tahapAnggaran = ang.tahap;
+        // SHS dimuat via search server-side, tidak perlu load semua
+        const askList = await invoke<any[]>("get_anggaran_sub_kegiatan", { anggaranId: ang.id });
+        const ask = askList.find((a: any) => a.id === subId);
+        if (ask) bebasShs = ask.bebas_shs;
       }
-    } catch(e) {}
+    } catch(e) { toast.error(String(e)); }
   });
 
 
 
   async function searchShs(query: string) {
-    if (query.length < 2) { shsResults = []; return; }
     if (searchTimer) clearTimeout(searchTimer);
+    if (query.length < 2) { shsResults = []; return; }
     searchTimer = setTimeout(async () => {
       try {
         const ta = await invoke<any[]>("get_tahun_anggaran");
@@ -443,18 +443,18 @@
             <div style="display:flex; gap:0; border:1px solid var(--border); border-radius:6px; overflow:hidden; font-size:11px;">
               <button
                 style="padding:4px 10px; background:{sumberShs === 'rencana' ? 'var(--accent)' : 'transparent'}; color:{sumberShs === 'rencana' ? 'white' : 'var(--text-3)'}; border:none; cursor:pointer;"
-                onclick={() => { sumberShs = 'rencana'; cariShs = ''; selectedShsId = null; }}
+                onclick={() => { sumberShs = 'rencana'; cariShs = ''; shsResults = []; selectedShsId = null; }}
               >Rencana</button>
               <button
                 style="padding:4px 10px; background:{sumberShs === 'resmi' ? 'var(--accent)' : 'transparent'}; color:{sumberShs === 'resmi' ? 'white' : 'var(--text-3)'}; border:none; cursor:pointer;"
-                onclick={() => { sumberShs = 'resmi'; cariShs = ''; selectedShsId = null; }}
+                onclick={() => { sumberShs = 'resmi'; cariShs = ''; shsResults = []; selectedShsId = null; }}
               >Resmi</button>
             </div>
           </div>
           <input
             class="input"
             bind:value={cariShs}
-            oninput={() => showShsResults = true}
+            oninput={() => { showShsResults = true; searchShs(cariShs); }}
             onfocus={() => showShsResults = cariShs.length >= 2}
             placeholder="Ketik nama barang untuk cari SHS..."
           />
@@ -562,10 +562,22 @@
           </div>
         </div>
 
+        <!-- Preview total -->
+        {#if fItem.harga}
+          <div style="background:var(--surface-2); border-radius:6px; padding:12px; display:flex; justify-content:space-between; align-items:center;">
+            <div style="font-size:12px; color:var(--text-3);">
+              {fItem.volume || 0} {fItem.satuan}
+              {#if fItem.koef2} × {fItem.koef2} {fItem.satuan2}{/if}
+              {#if fItem.koef3} × {fItem.koef3} {fItem.satuan3}{/if}
+              {#if fItem.koef4} × {fItem.koef4} {fItem.satuan4}{/if}
+              × {formatRp(parseFloat(fItem.harga) || 0)}
+              {#if fItem.ppn} + PPN{/if}
+            </div>
+            <div style="font-size:15px; font-weight:700; color:var(--text);">
+              {formatRp(totalItem())}
             </div>
           </div>
         {/if}
-
 
         <div style="display:flex; gap:10px; padding-top:4px;">
           <button onclick={simpanItem} disabled={submitting || !fItem.uraian || !fItem.satuan || !fItem.harga} class="btn btn-primary">
@@ -643,6 +655,10 @@
           {@const anggaranBaru = (parseFloat(fEdit.volume) || 1) * (parseFloat(fEdit.koef2) || 1) * (parseFloat(fEdit.koef3) || 1) * (parseFloat(fEdit.koef4) || 1) * (parseFloat(fEdit.harga) || 0)}
           <div style="padding:10px 14px; border-radius:6px; background:{anggaranBaru < editItemRealisasi ? '#2d1f00' : '#052e16'}; border:1px solid {anggaranBaru < editItemRealisasi ? '#4a3200' : '#14532d'};">
             <div style="font-size:11px; font-weight:600; color:{anggaranBaru < editItemRealisasi ? '#fbbf24' : '#4ade80'}; margin-bottom:2px;">
+              {anggaranBaru < editItemRealisasi ? '⚠ Anggaran baru di bawah realisasi!' : '✓ Anggaran mencukupi realisasi'}
+            </div>
+            <div style="font-size:11px; color:var(--text-3);">Realisasi: {formatRp(editItemRealisasi)}</div>
+          </div>
         {/if}
 
         <div style="display:flex; gap:10px; padding-top:4px;">

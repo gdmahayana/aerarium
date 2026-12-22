@@ -48,24 +48,39 @@ pub fn set_aktif(conn: &Connection, id: i64) -> Result<(), String> {
 }
 
 pub fn hapus(conn: &Connection, id: i64) -> Result<(), String> {
-    // Cek apakah ada dokumen yang terkait
-    let count: i64 = conn
-        .query_row(
-            "SELECT COUNT(*) FROM dokumen WHERE tahun_anggaran_id = ?1",
-            rusqlite::params![id],
-            |row| row.get(0),
-        )
-        .map_err(|e| e.to_string())?;
-
-    if count > 0 {
-        return Err("Tahun anggaran tidak bisa dihapus karena sudah memiliki dokumen".to_string());
+    // Hanya tahun yang masih kosong yang boleh dihapus. Baris `anggaran` sendiri
+    // tidak dihitung sebagai isi karena dibuat otomatis saat halaman dibuka.
+    let cek = [
+        ("sub kegiatan", "SELECT COUNT(*) FROM anggaran_sub_kegiatan t JOIN anggaran a ON a.id = t.anggaran_id WHERE a.tahun_anggaran_id = ?1"),
+        ("surat edaran", "SELECT COUNT(*) FROM surat_edaran t JOIN anggaran a ON a.id = t.anggaran_id WHERE a.tahun_anggaran_id = ?1"),
+        ("penetapan", "SELECT COUNT(*) FROM penetapan t JOIN anggaran a ON a.id = t.anggaran_id WHERE a.tahun_anggaran_id = ?1"),
+        ("arsip dokumen lama", "SELECT COUNT(*) FROM arsip_dokumen t JOIN anggaran a ON a.id = t.anggaran_id WHERE a.tahun_anggaran_id = ?1"),
+        ("SHS", "SELECT COUNT(*) FROM shs WHERE tahun_anggaran_id = ?1"),
+    ];
+    let mut isi = Vec::new();
+    for (nama, sql) in cek {
+        let jumlah: i64 = conn
+            .query_row(sql, rusqlite::params![id], |row| row.get(0))
+            .map_err(|e| e.to_string())?;
+        if jumlah > 0 {
+            isi.push(format!("{} {}", jumlah, nama));
+        }
+    }
+    if !isi.is_empty() {
+        return Err(format!(
+            "Tahun anggaran tidak bisa dihapus karena masih memiliki {}",
+            isi.join(", ")
+        ));
     }
 
-    conn.execute(
+    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    for sql in [
+        "DELETE FROM jejak_rekam WHERE anggaran_id IN (SELECT id FROM anggaran WHERE tahun_anggaran_id = ?1)",
+        "DELETE FROM anggaran WHERE tahun_anggaran_id = ?1",
+        "DELETE FROM sumber_dana WHERE tahun_anggaran_id = ?1",
         "DELETE FROM tahun_anggaran WHERE id = ?1",
-        rusqlite::params![id],
-    )
-    .map_err(|e| e.to_string())?;
-
-    Ok(())
+    ] {
+        tx.execute(sql, rusqlite::params![id]).map_err(|e| e.to_string())?;
+    }
+    tx.commit().map_err(|e| e.to_string())
 }

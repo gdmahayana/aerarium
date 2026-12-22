@@ -69,18 +69,21 @@ pub fn update_catatan(conn: &Connection, id: i64, catatan: Option<String>) -> Re
 pub fn get_dashboard_summary(conn: &Connection, tahun_anggaran_id: i64) -> Result<(f64, f64, i64), String> {
     let anggaran = get_by_tahun(conn, tahun_anggaran_id)?;
     conn.query_row(
+        // Rincian dihitung di subquery: JOIN langsung ke rincian_item akan
+        // menggandakan pagu sebanyak jumlah item.
         "SELECT
             COALESCE(SUM(ask.pagu), 0.0),
-            COALESCE(SUM(
-                ri.volume * COALESCE(ri.koef2,1.0) * COALESCE(ri.koef3,1.0)
-                * COALESCE(ri.koef4,1.0) * ri.harga * (1.0 + ri.ppn/100.0)
-            ), 0.0),
-            COUNT(DISTINCT ask.id)
+            COALESCE(SUM((
+                SELECT SUM(ri.volume * COALESCE(ri.koef2,1.0) * COALESCE(ri.koef3,1.0)
+                    * COALESCE(ri.koef4,1.0) * ri.harga * (1.0 + ri.ppn/100.0))
+                FROM rincian_rekening rrek
+                JOIN rincian_pengelompokan rp ON rp.rincian_rekening_id = rrek.id
+                JOIN rincian_keterangan rk ON rk.rincian_pengelompokan_id = rp.id
+                JOIN rincian_item ri ON ri.rincian_keterangan_id = rk.id
+                WHERE rrek.anggaran_sub_kegiatan_id = ask.id
+            )), 0.0),
+            COUNT(*)
          FROM anggaran_sub_kegiatan ask
-         LEFT JOIN rincian_rekening rrek ON rrek.anggaran_sub_kegiatan_id = ask.id
-         LEFT JOIN rincian_pengelompokan rp ON rp.rincian_rekening_id = rrek.id
-         LEFT JOIN rincian_keterangan rk ON rk.rincian_pengelompokan_id = rp.id
-         LEFT JOIN rincian_item ri ON ri.rincian_keterangan_id = rk.id
          WHERE ask.anggaran_id = ?1",
         rusqlite::params![anggaran.id],
         |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),

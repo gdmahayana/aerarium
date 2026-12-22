@@ -1,5 +1,7 @@
 use rusqlite::{Connection, Result};
 
+/// Skema versi terbaru. Tidak mencatat versi migrasi: itu tugas `db::siapkan`,
+/// supaya migrasi untuk database lama tidak terlewat.
 pub fn create_tables(conn: &Connection) -> Result<()> {
     conn.execute_batch(r#"
         PRAGMA foreign_keys = ON;
@@ -230,17 +232,19 @@ pub fn create_tables(conn: &Connection) -> Result<()> {
             FOREIGN KEY (anggaran_id) REFERENCES anggaran(id)
         );
 
-        INSERT OR IGNORE INTO migrasi (versi, deskripsi) VALUES
-            (1,  'Initial schema'),
-            (2,  'Rename ssh to shs, tambah jenis SHS, tambah asal_keterangan dokumen'),
-            (3,  'Tambah sumber_dana, rincian_rekening, rincian_pengelompokan, rincian_keterangan, rincian_item'),
-            (4,  'Refactor ke master data'),
-            (5,  'Tambah pagu_indikatif dan pagu_indikatif_id di rincian_item'),
-            (6,  'Tambah Perubahan DPA-SKPD dan Perubahan DPPA-SKPD ke jenis dokumen'),
-            (7,  'Hapus jenis Perubahan DPA-SKPD dan Perubahan DPPA-SKPD'),
-            (8,  'Tambah tabel kode_barang dan shs_rekening'),
-            (9,  'Rekening populate via import SHS'),
-            (10, 'Refactor arsitektur: anggaran, surat_edaran, penetapan — hapus dokumen/salinan_final/rencana_sementara/pagu_indikatif');
+        -- Salinan utuh dokumen dari model lama (v0.4.x), dibuat oleh migrasi 10.
+        -- Bukan penetapan resmi; hanya supaya tidak ada data lama yang hilang.
+        CREATE TABLE IF NOT EXISTS arsip_dokumen (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            anggaran_id INTEGER NOT NULL,
+            dokumen_id_lama INTEGER NOT NULL,
+            jenis TEXT NOT NULL,
+            versi INTEGER NOT NULL,
+            status TEXT NOT NULL,
+            data_json TEXT NOT NULL,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (anggaran_id) REFERENCES anggaran(id)
+        );
     "#)?;
 
     Ok(())

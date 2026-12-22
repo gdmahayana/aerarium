@@ -104,7 +104,7 @@
   let dokumenPembanding = $derived(
     semuaDokumen.find(d => d.id === bandingkanId) ?? null
   );
-<\/script>
+</script>
 
 <div class="page-header">
   <div style="display:flex; align-items:center; gap:8px;">
@@ -153,6 +153,7 @@
 </div>
 
 {#if hasil}
+  {@const sel = hasil.total_pagu_b - hasil.total_pagu_a}
   <!-- Summary -->
   <div style="display:grid; grid-template-columns:1fr 1fr 1fr 1fr; gap:12px; margin-bottom:20px;">
     <div class="card" style="padding:14px 16px;">
@@ -165,7 +166,6 @@
     </div>
     <div class="card" style="padding:14px 16px;">
       <div style="font-size:11px; color:var(--text-3); margin-bottom:4px;">Selisih Pagu</div>
-      {@const sel = hasil.total_pagu_b - hasil.total_pagu_a}
       <div style="font-size:14px; font-weight:700; color:{sel > 0 ? '#16a34a' : sel < 0 ? '#dc2626' : 'var(--text)'};">{formatSelisih(sel)}</div>
     </div>
     <div class="card" style="padding:14px 16px;">
