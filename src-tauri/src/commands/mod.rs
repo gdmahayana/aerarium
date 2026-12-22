@@ -6,6 +6,7 @@ pub mod export;
 pub mod import_ssh;
 pub mod nomenklatur;
 pub mod impor_pagu;
+pub mod impor_rincian;
 pub mod ruang_kerja;
 pub mod bandingkan;
 pub mod salin;

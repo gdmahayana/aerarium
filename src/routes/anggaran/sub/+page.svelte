@@ -159,6 +159,52 @@
     finally { submitting = false; }
   }
 
+  interface HasilImporRincian {
+    total_file: number; item_file: number;
+    sub_baru: number; sub_diisi: number; item_masuk: number;
+    sudah_berisi: string[]; terkunci: string[];
+    beda_pagu: { kode: string; pagu: number; rincian: number }[];
+    rekening_baru: string[]; sumber_dana_baru: string[];
+    item_tertaut_shs: number;
+    uji_coba: string | null;
+  }
+
+  let rincianPath = $state("");
+  let pratinjauRincian = $state<HasilImporRincian | null>(null);
+  let rincianTimpa = $state(false);
+
+  async function periksaRincian() {
+    if (!anggaran) return;
+    submitting = true;
+    try {
+      pratinjauRincian = await invoke<HasilImporRincian>("periksa_impor_rincian", { anggaranId: anggaran.id, filePath: rincianPath, timpa: rincianTimpa });
+    } catch(e) { pratinjauRincian = null; toast.error(String(e), 10000); }
+    finally { submitting = false; }
+  }
+
+  async function pilihFileRincian() {
+    try {
+      const { open } = await import("@tauri-apps/plugin-dialog");
+      const path = await open({ filters: [{ name: "CSV", extensions: ["csv"] }] });
+      if (typeof path !== "string") return;
+      rincianPath = path;
+      rincianTimpa = false;
+      await periksaRincian();
+    } catch(e) { toast.error(String(e), 10000); }
+  }
+
+  async function imporRincian() {
+    if (!anggaran) return;
+    submitting = true;
+    try {
+      const h = await invoke<HasilImporRincian>("impor_rincian", { anggaranId: anggaran.id, filePath: rincianPath, timpa: rincianTimpa });
+      pratinjauRincian = null;
+      await muat();
+      toast.success(`${h.sub_diisi} sub kegiatan · ${h.item_masuk} item masuk dan direkam`);
+    } catch(e) { toast.error(String(e), 10000); }
+    finally { submitting = false; }
+  }
+
   // ─── Edit pagu inline
   let editPaguId = $state<number | null>(null);
   let editPaguNilai = $state("");
@@ -328,6 +374,7 @@
         <button onclick={bukaSalin} class="btn btn-ghost" style="font-size:12px;">⎘ Salin dari tahun lain</button>
       {/if}
       <button onclick={pilihFilePagu} class="btn btn-ghost" style="font-size:12px;">Impor Pagu (CSV)</button>
+      <button onclick={pilihFileRincian} class="btn btn-ghost" style="font-size:12px;">Impor Rincian (CSV)</button>
       <button onclick={() => showForm = !showForm} class="btn btn-primary" style="font-size:12px;">+ Tambah Sub Kegiatan</button>
     </div>
   </div>
@@ -372,6 +419,36 @@
       <div style="display:flex; gap:8px;">
         <button class="btn btn-primary" disabled={submitting} onclick={imporPagu}>Impor</button>
         <button class="btn btn-ghost" onclick={() => pratinjauImpor = null}>Batal</button>
+      </div>
+    </div>
+  {/if}
+
+  {#if pratinjauRincian}
+    {@const p = pratinjauRincian}
+    <div class="card" style="padding:16px; margin-bottom:16px; border:1px solid var(--accent); font-size:13px;">
+      <div style="font-weight:600; margin-bottom:8px;">
+        Impor rincian ke {p.uji_coba ? `uji coba "${p.uji_coba}"` : `anggaran ${tahunAktif.tahun}`}, belum ada yang disimpan
+      </div>
+      <ul style="margin:0 0 12px; padding-left:18px; color:var(--text-2);">
+        <li>Isi file: <strong>{formatRp(p.total_file)}</strong> dalam {p.item_file} item</li>
+        <li>Akan diisi: {p.sub_diisi} sub kegiatan, {p.item_masuk} item ({p.sub_baru} sub kegiatan baru)</li>
+        <li>Item yang cocok dengan SHS: {p.item_tertaut_shs}</li>
+        {#if p.rekening_baru.length > 0}<li>Rekening baru di Master Data: {p.rekening_baru.length}</li>{/if}
+        {#if p.sumber_dana_baru.length > 0}<li>Sumber dana baru: {p.sumber_dana_baru.join(", ")}</li>{/if}
+        {#if p.terkunci.length > 0}<li>Sudah ada realisasi atau terkunci, tidak diubah: {p.terkunci.join(", ")}</li>{/if}
+        {#each p.beda_pagu as b}
+          <li>{b.kode}: pagu {formatRp(b.pagu)}, rincian {formatRp(b.rincian)}. Pagu tidak diubah.</li>
+        {/each}
+      </ul>
+      {#if p.sudah_berisi.length > 0}
+        <label style="display:flex; gap:8px; align-items:center; margin-bottom:12px; cursor:pointer;">
+          <input type="checkbox" bind:checked={rincianTimpa} disabled={submitting} onchange={periksaRincian} />
+          Ganti rincian {p.sudah_berisi.length} sub kegiatan yang sudah berisi
+        </label>
+      {/if}
+      <div style="display:flex; gap:8px;">
+        <button class="btn btn-primary" disabled={submitting || p.sub_diisi === 0} onclick={imporRincian}>Impor</button>
+        <button class="btn btn-ghost" onclick={() => pratinjauRincian = null}>Batal</button>
       </div>
     </div>
   {/if}
