@@ -23,8 +23,9 @@ pub fn init_db() -> Result<Connection> {
         std::fs::create_dir_all(parent).ok();
     }
 
-    let conn = Connection::open(&db_path)?;
+    let mut conn = Connection::open(&db_path)?;
     siapkan(&conn, Some(&db_path))?;
+    crate::commands::nomenklatur::pasang_katalog_bawaan(&mut conn)?;
     Ok(conn)
 }
 

@@ -98,6 +98,42 @@
     finally { submitting = false; }
   }
 
+  interface HasilImporPagu {
+    baru: number;
+    sama: number;
+    total_file: number;
+    perbedaan: { kode: string; kolom: string; lama: string; baru: string }[];
+    di_luar_file: string[];
+  }
+
+  let imporPath = $state("");
+  let pratinjau = $state<HasilImporPagu | null>(null);
+  let imporTimpa = $state(false);
+
+  async function pilihFilePagu() {
+    if (!anggaran) return;
+    try {
+      const { open } = await import("@tauri-apps/plugin-dialog");
+      const path = await open({ filters: [{ name: "CSV", extensions: ["csv"] }] });
+      if (typeof path !== "string") return;
+      pratinjau = await invoke<HasilImporPagu>("periksa_impor_pagu", { anggaranId: anggaran.id, filePath: path });
+      imporPath = path;
+      imporTimpa = false;
+    } catch(e) { toast.error(String(e), 10000); }
+  }
+
+  async function imporPagu() {
+    if (!anggaran) return;
+    submitting = true;
+    try {
+      const h = await invoke<HasilImporPagu>("impor_pagu", { anggaranId: anggaran.id, filePath: imporPath, timpa: imporTimpa });
+      pratinjau = null;
+      await muat();
+      toast.success(`Impor selesai: ${h.baru} sub kegiatan baru`);
+    } catch(e) { toast.error(String(e)); }
+    finally { submitting = false; }
+  }
+
   async function simpanPagu(ask: AnggaranSubKegiatan) {
     submitting = true;
     try {
@@ -145,8 +181,55 @@
 {:else}
   <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:16px;">
     <div style="font-size:13px; color:var(--text-3);">{askList.length} sub kegiatan · total pagu {formatRp(askList.reduce((s,a) => s+a.pagu, 0))}</div>
-    <button onclick={() => showForm = !showForm} class="btn btn-primary" style="font-size:12px;">+ Tambah Sub Kegiatan</button>
+    <div style="display:flex; gap:8px;">
+      <button onclick={pilihFilePagu} class="btn btn-ghost" style="font-size:12px;">Impor Pagu (CSV)</button>
+      <button onclick={() => showForm = !showForm} class="btn btn-primary" style="font-size:12px;">+ Tambah Sub Kegiatan</button>
+    </div>
   </div>
+
+  {#if pratinjau}
+    <div class="card" style="padding:16px; margin-bottom:16px; border:1px solid var(--accent); font-size:13px;">
+      <div style="font-weight:600; margin-bottom:8px;">Impor ke anggaran {tahunAktif.tahun}, belum ada yang disimpan</div>
+      <ul style="margin:0 0 12px; padding-left:18px; color:var(--text-2);">
+        <li>Total pagu di file: <strong>{formatRp(pratinjau.total_file)}</strong></li>
+        <li>Baru: {pratinjau.baru} sub kegiatan</li>
+        <li>Sudah sama: {pratinjau.sama} sub kegiatan</li>
+        <li>Pagu atau target yang berbeda dari file: {pratinjau.perbedaan.length}</li>
+        {#if pratinjau.di_luar_file.length > 0}
+          <li>Ada di anggaran tetapi tidak di file, dibiarkan: {pratinjau.di_luar_file.join(", ")}</li>
+        {/if}
+      </ul>
+      {#if pratinjau.perbedaan.length > 0}
+        <div style="max-height:240px; overflow:auto; border:1px solid var(--border); border-radius:6px; margin-bottom:12px;">
+          <table style="width:100%; border-collapse:collapse; font-size:12px;">
+            <thead>
+              <tr style="text-align:left; color:var(--text-3);">
+                <th style="padding:6px 10px;">Kode</th><th style="padding:6px 10px;">Kolom</th>
+                <th style="padding:6px 10px;">Di Aerarium</th><th style="padding:6px 10px;">Di file</th>
+              </tr>
+            </thead>
+            <tbody>
+              {#each pratinjau.perbedaan as p}
+                <tr style="border-top:1px solid var(--border);">
+                  <td style="padding:6px 10px;">{p.kode}</td><td style="padding:6px 10px;">{p.kolom}</td>
+                  <td style="padding:6px 10px;">{p.kolom === "pagu" ? formatRp(Number(p.lama)) : p.lama}</td>
+                  <td style="padding:6px 10px;">{p.kolom === "pagu" ? formatRp(Number(p.baru)) : p.baru}</td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+        <label style="display:flex; gap:8px; align-items:center; margin-bottom:12px; cursor:pointer;">
+          <input type="checkbox" bind:checked={imporTimpa} />
+          Ganti yang berbeda dengan isi file
+        </label>
+      {/if}
+      <div style="display:flex; gap:8px;">
+        <button class="btn btn-primary" disabled={submitting} onclick={imporPagu}>Impor</button>
+        <button class="btn btn-ghost" onclick={() => pratinjau = null}>Batal</button>
+      </div>
+    </div>
+  {/if}
 
   {#if showForm}
     <div class="card" style="padding:16px; margin-bottom:16px; border:1px solid var(--accent);">

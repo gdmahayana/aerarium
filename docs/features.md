@@ -32,10 +32,19 @@ Status: 🚧
 ### Import Nomenklatur
 Status: ✅
 
+- Katalog urusan 2.13 (Pemberdayaan Masyarakat dan Desa) terpasang otomatis satu kali,
+  tanpa menimpa isian yang sudah ada
 - Import program, kegiatan, dan sub kegiatan beserta kinerja, indikator, dan satuan
   dari CSV nomenklatur Kemendagri (Master Data → Impor Nomenklatur)
 - Katalog tidak terikat tahun; sub kegiatan tiap tahun dipilih di anggaran sesuai Renja
 - Hasil diperiksa dulu sebelum disimpan; isian yang berbeda hanya diganti bila diminta
+
+### Import Pagu Sub Kegiatan
+Status: ✅
+
+- Import sub kegiatan dan pagu ke anggaran tahun aktif dari CSV berkolom `kode`, `pagu`,
+  dan opsional `target` (Rincian Belanja → Impor Pagu)
+- Kode dicocokkan dengan Master Data; pagu yang berbeda hanya diganti bila diminta
 
 ### 3. Penyusunan Rincian Belanja
 Status: 📋

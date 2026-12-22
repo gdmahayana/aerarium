@@ -472,6 +472,18 @@ fn tambah_anggaran_sub_kegiatan(input: TambahAnggaranSubKegiatanInput) -> Result
 }
 
 #[tauri::command]
+fn periksa_impor_pagu(anggaran_id: i64, file_path: String) -> Result<commands::impor_pagu::HasilImporPagu, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::impor_pagu::periksa(&conn, anggaran_id, &file_path)
+}
+
+#[tauri::command]
+fn impor_pagu(anggaran_id: i64, file_path: String, timpa: bool) -> Result<commands::impor_pagu::HasilImporPagu, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::impor_pagu::impor(&conn, anggaran_id, &file_path, timpa)
+}
+
+#[tauri::command]
 fn update_anggaran_sub_kegiatan(id: i64, pagu: f64, sumber_dana_id: Option<i64>, lokasi: Option<String>, waktu_pelaksanaan: Option<String>, keluaran: Option<String>, target_keluaran: Option<String>) -> Result<(), String> {
     let conn = db::init_db().map_err(|e| e.to_string())?;
     keg::update_anggaran_sub_kegiatan(&conn, id, pagu, sumber_dana_id, lokasi, waktu_pelaksanaan, keluaran, target_keluaran)
@@ -712,6 +724,8 @@ pub fn run() {
             get_anggaran_sub_kegiatan,
             tambah_anggaran_sub_kegiatan,
             update_anggaran_sub_kegiatan,
+            periksa_impor_pagu,
+            impor_pagu,
             hapus_anggaran_sub_kegiatan,
             toggle_bebas_shs,
             // Sumber Dana

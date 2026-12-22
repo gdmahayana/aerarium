@@ -60,25 +60,51 @@ pub fn impor(conn: &Connection, path: &str, timpa: bool) -> Result<HasilImpor, S
     Ok(hasil)
 }
 
-fn baca_file(path: &str) -> Result<Vec<Baris>, String> {
-    let isi = std::fs::read(path).map_err(|e| format!("File tidak bisa dibaca: {e}"))?;
-    let teks = String::from_utf8(isi)
-        .map_err(|_| "File harus CSV dengan pengodean UTF-8".to_string())?;
-    baca_csv(&teks)
+const KATALOG_BAWAAN: &str = include_str!("../data/nomenklatur-2.13.csv");
+/// Naikkan bila isi katalog bawaan berubah. Dicatat di `PRAGMA user_version`.
+const VERSI_KATALOG: i64 = 1;
+
+/// Isi Master Data dengan katalog bawaan (urusan 2.13), sekali per database.
+/// Isian yang sudah ada tidak ditimpa, dan yang kemudian dihapus tidak kembali.
+pub fn pasang_katalog_bawaan(conn: &mut Connection) -> rusqlite::Result<()> {
+    let terpasang = |c: &Connection| c.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0));
+    if terpasang(conn)? >= VERSI_KATALOG {
+        return Ok(());
+    }
+    // Beberapa perintah bisa membuka database bersamaan saat aplikasi dimulai
+    let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
+    if terpasang(&tx)? >= VERSI_KATALOG {
+        return Ok(());
+    }
+    let baris = baca_csv(KATALOG_BAWAAN).expect("katalog bawaan harus sah");
+    terapkan_sql(&tx, &baris, false)?;
+    tx.pragma_update(None, "user_version", VERSI_KATALOG)?;
+    tx.commit()
 }
 
-fn baca_csv(teks: &str) -> Result<Vec<Baris>, String> {
+fn baca_file(path: &str) -> Result<Vec<Baris>, String> {
+    baca_csv(&baca_teks(path)?)
+}
+
+pub(super) fn baca_teks(path: &str) -> Result<String, String> {
+    let isi = std::fs::read(path).map_err(|e| format!("File tidak bisa dibaca: {e}"))?;
+    String::from_utf8(isi).map_err(|_| "File harus CSV dengan pengodean UTF-8".to_string())
+}
+
+pub(super) fn pembaca_csv(teks: &str) -> csv::Reader<&[u8]> {
     let teks = teks.trim_start_matches('\u{feff}');
     // Excel berbahasa Indonesia menyimpan CSV dengan titik koma
     let pemisah = if teks.matches(';').count() > teks.matches(',').count() { b';' } else { b',' };
-    let mut pembaca = csv::ReaderBuilder::new()
+    csv::ReaderBuilder::new()
         .has_headers(false)
         .flexible(true)
         .delimiter(pemisah)
-        .from_reader(teks.as_bytes());
+        .from_reader(teks.as_bytes())
+}
 
+fn baca_csv(teks: &str) -> Result<Vec<Baris>, String> {
     let mut hasil: Vec<Baris> = Vec::new();
-    for rekaman in pembaca.records() {
+    for rekaman in pembaca_csv(teks).records() {
         let rekaman = rekaman.map_err(|e| format!("CSV tidak bisa dibaca: {e}"))?;
         let nomor = rekaman.position().map_or(0, |p| p.line());
         let sel = |i: usize| rapikan(rekaman.get(i).unwrap_or(""));
@@ -134,12 +160,12 @@ fn semua_angka(s: &str) -> bool {
     !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
 }
 
-fn rapikan(s: &str) -> String {
+pub(super) fn rapikan(s: &str) -> String {
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// Kode tanpa nol di depan: `2.13.01.2.01.01` dan `2.13.01.2.01.0001` dianggap sama.
-fn kunci_kode(kode: &str) -> String {
+pub(super) fn kunci_kode(kode: &str) -> String {
     kode.trim().split('.').map(|b| b.trim().trim_start_matches('0')).collect::<Vec<_>>().join(".")
 }
 
@@ -328,6 +354,22 @@ mod tests {
                 (9, 8, '2.13.01.2.01.01', 'Penyusunan Dokumen'), (10, 8, '2.13.01.2.01.0002', 'Nama lain');
             INSERT INTO anggaran_sub_kegiatan (id, anggaran_id, master_sub_kegiatan_id, pagu, keluaran) VALUES (1, 1, 9, 500, 'isian saya');
         ").unwrap();
+    }
+
+    #[test]
+    fn katalog_bawaan_dipasang_sekali_tanpa_menimpa() {
+        let mut conn = db();
+        isi_lama(&conn);
+        let hitung = |c: &Connection| c.query_row("SELECT COUNT(*) FROM master_sub_kegiatan", [], |r| r.get::<_, i64>(0)).unwrap();
+        pasang_katalog_bawaan(&mut conn).unwrap();
+        assert_eq!(hitung(&conn), 115);
+        assert_eq!(sub(&conn, 10).1, "Nama lain");
+        let program: i64 = conn.query_row("SELECT COUNT(*) FROM master_program", [], |r| r.get(0)).unwrap();
+        assert_eq!(program, 5);
+
+        conn.execute("DELETE FROM master_sub_kegiatan WHERE kode = '2.13.05.2.01.0009'", []).unwrap();
+        pasang_katalog_bawaan(&mut conn).unwrap();
+        assert_eq!(hitung(&conn), 114);
     }
 
     #[test]
