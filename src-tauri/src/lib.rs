@@ -489,6 +489,38 @@ fn update_anggaran_sub_kegiatan(id: i64, pagu: f64, sumber_dana_id: Option<i64>,
     keg::update_anggaran_sub_kegiatan(&conn, id, pagu, sumber_dana_id, lokasi, waktu_pelaksanaan, keluaran, target_keluaran)
 }
 
+// ─── Bandingkan & Salin ────────────────────────────────────────────────
+
+#[tauri::command]
+fn get_rekam(anggaran_id: i64) -> Result<Vec<models::ruang_kerja::Rekam>, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    rk::get_rekam(&conn, anggaran_id)
+}
+
+#[tauri::command]
+fn bandingkan(a: commands::bandingkan::Sumber, b: commands::bandingkan::Sumber) -> Result<commands::bandingkan::HasilBandingkan, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::bandingkan::bandingkan(&conn, a, b)
+}
+
+#[tauri::command]
+fn pratinjau_salin(sumber: commands::bandingkan::Sumber, anggaran_tujuan_id: i64) -> Result<commands::salin::Pratinjau, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::salin::pratinjau(&conn, sumber, anggaran_tujuan_id)
+}
+
+#[tauri::command]
+fn salin_anggaran(opsi: commands::salin::OpsiSalin) -> Result<commands::salin::HasilSalin, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::salin::salin(&conn, opsi)
+}
+
+#[tauri::command]
+fn get_ringkasan_sub_kegiatan(anggaran_id: i64) -> Result<Vec<keg::RingkasanSub>, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    keg::get_ringkasan_sub_kegiatan(&conn, anggaran_id)
+}
+
 #[tauri::command]
 fn hapus_anggaran_sub_kegiatan(id: i64) -> Result<(), String> {
     let conn = db::init_db().map_err(|e| e.to_string())?;
@@ -727,6 +759,11 @@ pub fn run() {
             periksa_impor_pagu,
             impor_pagu,
             hapus_anggaran_sub_kegiatan,
+            get_rekam,
+            bandingkan,
+            pratinjau_salin,
+            salin_anggaran,
+            get_ringkasan_sub_kegiatan,
             toggle_bebas_shs,
             // Sumber Dana
             get_sumber_dana,

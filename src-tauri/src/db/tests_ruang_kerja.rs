@@ -66,7 +66,7 @@ fn rekam_lalu_pulihkan_mengembalikan_isi_persis() {
     // Isi sebelum dipulihkan tidak hilang
     let rekam = rk::get_ruang_kerja(&conn, 1).unwrap().rekam;
     assert_eq!(rekam.len(), 2);
-    assert!(rekam[0].otomatis && !rekam[1].otomatis);
+    assert!(rekam[0].jenis == "otomatis" && rekam[1].jenis == "manual");
     assert_eq!(rekam[1].pesan.as_deref(), Some("awal"));
     assert_eq!(rekam[0].induk_id, Some(id));
     rk::pulihkan_rekam(&conn, rekam[0].id).unwrap();
@@ -271,4 +271,49 @@ fn rekam_berfungsi_di_database_hasil_migrasi() {
     rk::buang_uji_coba(&conn, a).unwrap();
     assert_eq!(isi(&conn), awal);
     sehat(&conn);
+}
+
+#[test]
+fn isi_rekam_tetap_tetapi_rekam_bebas_bisa_dihapus() {
+    let conn = db_isi();
+    let a = rk::rekam(&conn, 1, Some("a".into())).unwrap();
+    harga(&conn, 1, 5.0);
+    let b = rk::rekam(&conn, 1, None).unwrap();
+    assert!(conn.execute("UPDATE rekam SET pesan = 'ubah'", []).is_err());
+    assert!(conn.execute("UPDATE rekam SET data_json = '{}'", []).is_err());
+    rk::hapus_rekam(&conn, a).unwrap();
+    let sisa = rk::get_rekam(&conn, 1).unwrap();
+    assert_eq!((sisa.len(), sisa[0].id, sisa[0].induk_id), (1, b, None));
+}
+
+#[test]
+fn ganti_tahap_dan_penetapan_membuat_rekam() {
+    let conn = db_isi();
+    anggaran::update_tahap(&conn, 1, "rka").unwrap();
+    anggaran::update_tahap(&conn, 1, "rka").unwrap(); // tahap sama: tidak ada rekam baru
+    let dpa = |jenis: &str, nomor: Option<&str>| {
+        anggaran::tetapkan(&conn, TetapkanInput {
+            anggaran_id: 1, jenis: jenis.into(), nomor: nomor.map(String::from), tanggal: None, surat_edaran_id: None,
+        }).unwrap()
+    };
+    let p1 = dpa("DPA", Some("900/12"));
+    conn.execute("UPDATE anggaran_sub_kegiatan SET pagu = 5000 WHERE id = 1", []).unwrap();
+    let p2 = dpa("DPPA", None);
+
+    let r = rk::get_rekam(&conn, 1).unwrap();
+    let jenis: Vec<_> = r.iter().map(|r| (r.jenis.as_str(), r.tahap.as_deref())).collect();
+    assert_eq!(jenis, [("penetapan", Some("rka")), ("penetapan", Some("rka")), ("otomatis", Some("rka"))]);
+    assert_eq!(r[1].pesan.as_deref(), Some("Penetapan DPA nomor 900/12"));
+    assert_eq!(r[2].pesan.as_deref(), Some("Tahap diubah: bebas → rka"));
+    assert!(p1.sampai_item && p1.rekam_id == Some(r[1].id));
+
+    // Riwayat resmi tidak bisa dihapus
+    assert!(rk::hapus_rekam(&conn, r[1].id).unwrap_err().contains("penetapan"));
+    let beda = anggaran::bandingkan_penetapan(&conn, p1.id, p2.id).unwrap();
+    assert_eq!(beda.total_pagu_b - beda.total_pagu_a, 4000.0);
+
+    // Tahun yang masih kosong tidak direkam saat ganti tahap
+    conn.execute("DELETE FROM anggaran_sub_kegiatan WHERE anggaran_id = 2", []).unwrap();
+    anggaran::update_tahap(&conn, 2, "ppas").unwrap();
+    assert!(rk::get_rekam(&conn, 2).unwrap().is_empty());
 }

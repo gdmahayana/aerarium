@@ -331,11 +331,11 @@ fn ke_json(isi: &Isi) -> Hasil<String> {
     serde_json::to_string(isi).map_err(s)
 }
 
-fn dari_json(json: &str) -> Hasil<Isi> {
-    serde_json::from_str(json).map_err(|e| format!("Isi yang tersimpan tidak bisa dibaca: {e}"))
+pub fn dari_json(json: &str) -> Hasil<Isi> {
+    Isi::dari_json(json).map_err(|e| format!("Isi yang tersimpan tidak bisa dibaca: {e}"))
 }
 
-fn uji_coba_aktif(conn: &Connection, anggaran_id: i64) -> Hasil<Option<i64>> {
+pub fn uji_coba_aktif(conn: &Connection, anggaran_id: i64) -> Hasil<Option<i64>> {
     conn.query_row("SELECT uji_coba_aktif_id FROM anggaran WHERE id = ?1", [anggaran_id], |r| r.get(0))
         .map_err(s)
 }
@@ -453,7 +453,8 @@ fn baca_rekam(r: &Row) -> rusqlite::Result<Rekam> {
         uji_coba_id: r.get("uji_coba_id")?,
         induk_id: r.get("induk_id")?,
         pesan: r.get("pesan")?,
-        otomatis: r.get("otomatis")?,
+        jenis: r.get("jenis")?,
+        tahap: r.get("tahap")?,
         ringkasan: baca_ringkasan(r)?,
         created_at: r.get("created_at")?,
     })
@@ -461,7 +462,7 @@ fn baca_rekam(r: &Row) -> rusqlite::Result<Rekam> {
 
 // ── Rekam ────────────────────────────────────────────────────────────────────
 
-fn rekam_by_id(conn: &Connection, id: i64) -> Hasil<(Rekam, Isi)> {
+pub fn rekam_by_id(conn: &Connection, id: i64) -> Hasil<(Rekam, Isi)> {
     let (rekam, json) = conn
         .query_row("SELECT * FROM rekam WHERE id = ?1", [id], |r| {
             Ok((baca_rekam(r)?, r.get::<_, String>("data_json")?))
@@ -497,14 +498,14 @@ fn rekam_yang_sama(conn: &Connection, anggaran_id: i64, isi: &Isi) -> Hasil<Opti
     }
 }
 
-fn simpan_rekam(conn: &Connection, anggaran_id: i64, isi: &Isi, pesan: Option<&str>, otomatis: bool) -> Hasil<i64> {
+pub fn simpan_rekam(conn: &Connection, anggaran_id: i64, isi: &Isi, pesan: Option<&str>, jenis: &str) -> Hasil<i64> {
     let r = isi.ringkasan();
     conn.execute(
-        "INSERT INTO rekam (anggaran_id, uji_coba_id, induk_id, pesan, otomatis, data_json,
-            total_pagu, total_rincian, jumlah_sub_kegiatan, jumlah_item)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        "INSERT INTO rekam (anggaran_id, uji_coba_id, induk_id, pesan, jenis, data_json,
+            total_pagu, total_rincian, jumlah_sub_kegiatan, jumlah_item, tahap)
+         SELECT id, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, tahap FROM anggaran WHERE id = ?1",
         params![
-            anggaran_id, uji_coba_aktif(conn, anggaran_id)?, rekam_terakhir(conn, anggaran_id)?, pesan, otomatis,
+            anggaran_id, uji_coba_aktif(conn, anggaran_id)?, rekam_terakhir(conn, anggaran_id)?, pesan, jenis,
             ke_json(isi)?, r.total_pagu, r.total_rincian, r.jumlah_sub_kegiatan, r.jumlah_item
         ],
     )
@@ -513,11 +514,11 @@ fn simpan_rekam(conn: &Connection, anggaran_id: i64, isi: &Isi, pesan: Option<&s
 }
 
 /// Pastikan isi ruang kerja sudah punya rekam, tanpa membuat rekam kembar.
-fn amankan(conn: &Connection, anggaran_id: i64, pesan: &str) -> Hasil<i64> {
+pub fn amankan(conn: &Connection, anggaran_id: i64, pesan: &str) -> Hasil<i64> {
     let isi = baca_isi(conn, anggaran_id)?;
     match rekam_yang_sama(conn, anggaran_id, &isi)? {
         Some(id) => Ok(id),
-        None => simpan_rekam(conn, anggaran_id, &isi, Some(pesan), true),
+        None => simpan_rekam(conn, anggaran_id, &isi, Some(pesan), "otomatis"),
     }
 }
 
@@ -528,7 +529,7 @@ pub fn rekam(conn: &Connection, anggaran_id: i64, pesan: Option<String>) -> Hasi
         return Err("Tidak ada perubahan sejak rekam terakhir".into());
     }
     let pesan = pesan.as_deref().map(str::trim).filter(|p| !p.is_empty());
-    let id = simpan_rekam(&tx, anggaran_id, &isi, pesan, false)?;
+    let id = simpan_rekam(&tx, anggaran_id, &isi, pesan, "manual")?;
     tx.commit().map_err(s)?;
     Ok(id)
 }
@@ -551,6 +552,9 @@ pub fn pulihkan_rekam(conn: &Connection, id: i64) -> Hasil<HasilMuat> {
 
 pub fn hapus_rekam(conn: &Connection, id: i64) -> Hasil<()> {
     let tx = conn.unchecked_transaction().map_err(s)?;
+    if rekam_by_id(&tx, id)?.0.jenis == "penetapan" {
+        return Err("Rekam penetapan tidak bisa dihapus karena menjadi riwayat resmi".into());
+    }
     // Rekam sesudahnya disambungkan ke induk rekam yang dihapus
     tx.execute(
         "UPDATE rekam SET induk_id = (SELECT induk_id FROM rekam WHERE id = ?1) WHERE induk_id = ?1",
@@ -638,6 +642,16 @@ pub fn buang_uji_coba(conn: &Connection, id: i64) -> Hasil<()> {
     tx.commit().map_err(s)
 }
 
+/// Semua rekam satu anggaran, terbaru di atas, dari semua cabang.
+pub fn get_rekam(conn: &Connection, anggaran_id: i64) -> Hasil<Vec<Rekam>> {
+    conn.prepare("SELECT * FROM rekam WHERE anggaran_id = ?1 ORDER BY id DESC")
+        .map_err(s)?
+        .query_map([anggaran_id], baca_rekam)
+        .map_err(s)?
+        .collect::<Result<_, _>>()
+        .map_err(s)
+}
+
 pub fn get_ruang_kerja(conn: &Connection, anggaran_id: i64) -> Hasil<RuangKerja> {
     let aktif = uji_coba_aktif(conn, anggaran_id)?;
     let isi = baca_isi(conn, anggaran_id)?;
@@ -655,18 +669,11 @@ pub fn get_ruang_kerja(conn: &Connection, anggaran_id: i64) -> Hasil<RuangKerja>
     if let Some(u) = uji_coba.iter_mut().find(|u| Some(u.id) == aktif) {
         u.ringkasan = isi.ringkasan();
     }
-    let rekam = conn
-        .prepare("SELECT * FROM rekam WHERE anggaran_id = ?1 ORDER BY id DESC")
-        .map_err(s)?
-        .query_map([anggaran_id], baca_rekam)
-        .map_err(s)?
-        .collect::<Result<_, _>>()
-        .map_err(s)?;
     Ok(RuangKerja {
         uji_coba_aktif_id: aktif,
         utama,
         uji_coba,
-        rekam,
+        rekam: get_rekam(conn, anggaran_id)?,
         belum_direkam: rekam_yang_sama(conn, anggaran_id, &isi)?.is_none(),
     })
 }

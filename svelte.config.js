@@ -8,6 +8,10 @@ import { vitePreprocess } from "@sveltejs/vite-plugin-svelte";
 /** @type {import('@sveltejs/kit').Config} */
 const config = {
   preprocess: vitePreprocess(),
+  compilerOptions: {
+    // Aplikasi desktop: autofocus di form inline memang disengaja
+    warningFilter: (w) => w.code !== "a11y_autofocus",
+  },
   kit: {
     adapter: adapter({
       fallback: "index.html",

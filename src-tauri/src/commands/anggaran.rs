@@ -52,11 +52,22 @@ pub fn get_by_id(conn: &Connection, id: i64) -> Result<Anggaran, String> {
 pub fn update_tahap(conn: &Connection, id: i64, tahap: &str) -> Result<(), String> {
     TahapAnggaran::from_str(tahap)
         .ok_or_else(|| format!("Tahap tidak valid: {}", tahap))?;
-    conn.execute(
+    let lama = get_by_id(conn, id)?.tahap.as_str().to_string();
+    if lama == tahap {
+        return Ok(());
+    }
+    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    tx.execute(
         "UPDATE anggaran SET tahap = ?1 WHERE id = ?2",
         rusqlite::params![tahap, id],
     ).map_err(|e| e.to_string())?;
-    Ok(())
+    // Rekam otomatis supaya momen ganti tahap selalu punya titik simpan
+    let isi = ruang_kerja::baca_isi(&tx, id)?;
+    if !isi.sub_kegiatan.is_empty() {
+        let pesan = format!("Tahap diubah: {} → {}", lama, tahap);
+        ruang_kerja::simpan_rekam(&tx, id, &isi, Some(&pesan), "otomatis")?;
+    }
+    tx.commit().map_err(|e| e.to_string())
 }
 
 pub fn update_catatan(conn: &Connection, id: i64, catatan: Option<String>) -> Result<(), String> {
@@ -140,56 +151,65 @@ pub fn hapus_surat_edaran(conn: &Connection, id: i64) -> Result<(), String> {
     Ok(())
 }
 
+/// Kolom untuk `baca_penetapan`. Penetapan format lama tidak punya `rekening`.
+const KOLOM_PENETAPAN: &str = "id, anggaran_id, jenis, nomor, tanggal, surat_edaran_id, created_at, rekam_id,
+    CASE WHEN rekam_id IS NOT NULL THEN 1
+         WHEN json_valid(data_json) THEN json_type(data_json, '$.sub_kegiatan[0].rekening') IS NOT NULL
+         ELSE 0 END";
+
+fn baca_penetapan(row: &rusqlite::Row) -> rusqlite::Result<Penetapan> {
+    Ok(Penetapan {
+        id: row.get(0)?,
+        anggaran_id: row.get(1)?,
+        jenis: row.get(2)?,
+        nomor: row.get(3)?,
+        tanggal: row.get(4)?,
+        surat_edaran_id: row.get(5)?,
+        created_at: row.get(6)?,
+        rekam_id: row.get(7)?,
+        sampai_item: row.get(8)?,
+    })
+}
+
 pub fn get_penetapan(conn: &Connection, anggaran_id: i64) -> Result<Vec<Penetapan>, String> {
     let mut stmt = conn.prepare(
-        "SELECT id, anggaran_id, jenis, nomor, tanggal, surat_edaran_id, created_at
-         FROM penetapan WHERE anggaran_id = ?1 ORDER BY created_at"
+        &format!("SELECT {KOLOM_PENETAPAN} FROM penetapan WHERE anggaran_id = ?1 ORDER BY created_at")
     ).map_err(|e| e.to_string())?;
-    let result = stmt.query_map(rusqlite::params![anggaran_id], |row| {
-        Ok(Penetapan {
-            id: row.get(0)?,
-            anggaran_id: row.get(1)?,
-            jenis: row.get(2)?,
-            nomor: row.get(3)?,
-            tanggal: row.get(4)?,
-            surat_edaran_id: row.get(5)?,
-            created_at: row.get(6)?,
-        })
-    }).map_err(|e| e.to_string())?
+    let result = stmt.query_map(rusqlite::params![anggaran_id], baca_penetapan).map_err(|e| e.to_string())?
     .filter_map(|r| r.ok()).collect();
     Ok(result)
 }
 
 pub fn tetapkan(conn: &Connection, input: TetapkanInput) -> Result<Penetapan, String> {
     ruang_kerja::wajib_di_utama(conn, input.anggaran_id, "Penetapan dibuat")?;
-    let data_json = ambil_snapshot(conn, input.anggaran_id)?;
-    conn.execute(
-        "INSERT INTO penetapan (anggaran_id, jenis, nomor, tanggal, surat_edaran_id, data_json)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    let data_json = ambil_snapshot(&tx, input.anggaran_id)?;
+    // Penetapan = rekam + identitas dokumen, selalu dibuat walau isinya belum berubah
+    let pesan = match input.nomor.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
+        Some(n) => format!("Penetapan {} nomor {}", input.jenis, n),
+        None => format!("Penetapan {}", input.jenis),
+    };
+    let isi = ruang_kerja::baca_isi(&tx, input.anggaran_id)?;
+    let rekam_id = ruang_kerja::simpan_rekam(&tx, input.anggaran_id, &isi, Some(&pesan), "penetapan")?;
+    tx.execute(
+        "INSERT INTO penetapan (anggaran_id, jenis, nomor, tanggal, surat_edaran_id, data_json, rekam_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
         rusqlite::params![
             input.anggaran_id, input.jenis, input.nomor,
-            input.tanggal, input.surat_edaran_id, data_json
+            input.tanggal, input.surat_edaran_id, data_json, rekam_id
         ],
     ).map_err(|e| e.to_string())?;
-    let id = conn.last_insert_rowid();
-    conn.execute(
+    let id = tx.last_insert_rowid();
+    tx.execute(
         "INSERT INTO jejak_rekam (anggaran_id, entitas, entitas_id, aksi, pesan)
          VALUES (?1, 'penetapan', ?2, 'tetapkan', ?3)",
         rusqlite::params![input.anggaran_id, id, format!("Ditetapkan sebagai {}", input.jenis)],
     ).map_err(|e| e.to_string())?;
+    tx.commit().map_err(|e| e.to_string())?;
     conn.query_row(
-        "SELECT id, anggaran_id, jenis, nomor, tanggal, surat_edaran_id, created_at
-         FROM penetapan WHERE id = ?1",
+        &format!("SELECT {KOLOM_PENETAPAN} FROM penetapan WHERE id = ?1"),
         rusqlite::params![id],
-        |row| Ok(Penetapan {
-            id: row.get(0)?,
-            anggaran_id: row.get(1)?,
-            jenis: row.get(2)?,
-            nomor: row.get(3)?,
-            tanggal: row.get(4)?,
-            surat_edaran_id: row.get(5)?,
-            created_at: row.get(6)?,
-        }),
+        baca_penetapan,
     ).map_err(|e| e.to_string())
 }
 
@@ -273,20 +293,15 @@ pub fn bandingkan_penetapan(conn: &Connection, id_a: i64, id_b: i64) -> Result<P
         total_pagu_a: tpa, total_pagu_b: tpb, total_rincian_a: tra, total_rincian_b: trb })
 }
 
-fn get_penetapan_by_id(conn: &Connection, id: i64) -> Result<Penetapan, String> {
+pub fn get_penetapan_by_id(conn: &Connection, id: i64) -> Result<Penetapan, String> {
     conn.query_row(
-        "SELECT id, anggaran_id, jenis, nomor, tanggal, surat_edaran_id, created_at
-         FROM penetapan WHERE id = ?1",
+        &format!("SELECT {KOLOM_PENETAPAN} FROM penetapan WHERE id = ?1"),
         rusqlite::params![id],
-        |row| Ok(Penetapan {
-            id: row.get(0)?, anggaran_id: row.get(1)?, jenis: row.get(2)?,
-            nomor: row.get(3)?, tanggal: row.get(4)?, surat_edaran_id: row.get(5)?,
-            created_at: row.get(6)?,
-        }),
+        baca_penetapan,
     ).map_err(|e| e.to_string())
 }
 
-fn get_penetapan_json(conn: &Connection, id: i64) -> Result<String, String> {
+pub fn get_penetapan_json(conn: &Connection, id: i64) -> Result<String, String> {
     conn.query_row("SELECT data_json FROM penetapan WHERE id = ?1",
         rusqlite::params![id], |row| row.get(0)).map_err(|e| e.to_string())
 }

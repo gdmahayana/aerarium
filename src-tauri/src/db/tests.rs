@@ -1,8 +1,11 @@
 use super::*;
-use crate::commands::{anggaran, rincian, tahun_anggaran};
+use crate::commands::bandingkan::{bandingkan, Sumber};
+use crate::commands::{anggaran, rincian, ruang_kerja, tahun_anggaran};
 use crate::models::rincian::TambahRincianItemInput;
 
 const SKEMA_V043: &str = include_str!("testdata/skema_v0.4.3.sql");
+/// Dibuat dengan menjalankan build lokal Desember 2026 pada data karangan.
+const LOKAL_V11: &str = include_str!("testdata/lokal_v11.sql");
 const SKEMA_V020: &str = include_str!("testdata/skema_v0.2.0.sql");
 
 /// Dua tahun: RKA dan DPA di 2026, Kertas Kerja di 2027. Hanya DPA (dokumen 2) dan
@@ -281,4 +284,106 @@ fn tahun_kosong_bisa_dihapus_dan_tahun_berisi_ditolak() {
     let pesan = tahun_anggaran::hapus(&conn, 1).unwrap_err();
     assert!(pesan.contains("2 sub kegiatan"), "{pesan}");
     assert_eq!(angka(&conn, "SELECT COUNT(*) FROM tahun_anggaran"), 2);
+}
+
+fn db_lokal() -> Connection {
+    let conn = Connection::open_in_memory().unwrap();
+    conn.execute_batch(LOKAL_V11).unwrap();
+    conn
+}
+
+fn rekam_mentah(conn: &Connection) -> Vec<(i64, String, String, String, String)> {
+    conn.prepare("SELECT id, jenis, pesan, data_json, created_at FROM rekam ORDER BY id")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))
+        .unwrap()
+        .collect::<Result<_>>()
+        .unwrap()
+}
+
+/// Bentuk skema tanpa memandang urutan kolom.
+fn bentuk_urut(conn: &Connection) -> Vec<(String, Vec<String>)> {
+    let urut = |(nama, kolom): (String, String)| {
+        let mut kolom: Vec<String> = kolom.split(',').map(String::from).collect();
+        kolom.sort();
+        (nama, kolom)
+    };
+    bentuk(conn).into_iter().map(urut).collect()
+}
+
+#[test]
+fn build_lokal_v11_dimigrasikan_tanpa_kehilangan_rekam() {
+    let conn = db_lokal();
+    let (awal, isi_awal) = (rekam_mentah(&conn), pemetaan(&conn));
+    assert_eq!(awal.len(), 3);
+    siapkan(&conn, None).unwrap();
+
+    assert_eq!(angka(&conn, "SELECT MAX(versi) FROM migrasi"), migrasi::VERSI_TERBARU);
+    assert_eq!(rekam_mentah(&conn), awal);
+    assert_eq!(pemetaan(&conn), isi_awal);
+    assert_eq!(bentuk_urut(&conn), bentuk_urut(&db_baru()));
+    assert_eq!(jumlah_relasi_rusak(&conn).unwrap(), 0);
+    // Migrasi 11 yang nomornya sempat terpakai ikut dijalankan
+    assert!(!migrasi::kolom_ada(&conn, "rincian_item", "pagu_indikatif_id").unwrap());
+    rincian::tambah_rincian_item(&conn, item_baru(2, 1.0)).unwrap();
+
+    siapkan(&conn, None).unwrap();
+    assert_eq!(rekam_mentah(&conn), awal);
+}
+
+#[test]
+fn rekam_build_lokal_bisa_dipulihkan_dan_dibandingkan() {
+    let conn = db_lokal();
+    siapkan(&conn, None).unwrap();
+    let rekam = ruang_kerja::get_rekam(&conn, 1).unwrap();
+    assert_eq!((rekam[0].induk_id, rekam[2].induk_id), (Some(2), None));
+    assert_eq!(rekam[0].tahap.as_deref(), Some("rka"));
+
+    // Rekam 1 berharga 100.7, isi sekarang 555
+    let hasil = bandingkan(&conn, Sumber::Rekam { id: 1 }, Sumber::Sekarang { anggaran_id: 1 }).unwrap();
+    assert!(hasil.sampai_item);
+    assert_eq!((hasil.ringkasan_item.tambah, hasil.ringkasan_item.hapus, hasil.ringkasan_item.ubah), (0, 0, 1));
+    let dpa = bandingkan(&conn, Sumber::Penetapan { id: 2 }, Sumber::Sekarang { anggaran_id: 1 }).unwrap();
+    assert!(dpa.sampai_item && dpa.ringkasan_item.ubah == 0);
+    let lama = bandingkan(&conn, Sumber::Penetapan { id: 1 }, Sumber::Sekarang { anggaran_id: 1 }).unwrap();
+    assert!(!lama.sampai_item);
+
+    ruang_kerja::pulihkan_rekam(&conn, 1).unwrap();
+    let isi = ruang_kerja::baca_isi(&conn, 1).unwrap();
+    // Urutan item mengikuti saat direkam: Map (urutan 1) sebelum Kertas (urutan 2)
+    let item: Vec<_> = isi.semua_item().map(|i| (i.uraian.as_str(), i.harga)).collect();
+    assert_eq!(item, [("Map", 20.0), ("Kertas", 100.7), ("Honor", 200.0)]);
+    let hasil = bandingkan(&conn, Sumber::Rekam { id: 1 }, Sumber::Sekarang { anggaran_id: 1 }).unwrap();
+    assert!(hasil.sub_kegiatan.iter().all(|s| s["status"] == "sama"));
+}
+
+#[test]
+fn rekam_bercabang_v13_mendapat_jenis_tanpa_kehilangan_cabang() {
+    let conn = db_baru();
+    conn.execute_batch("
+        PRAGMA foreign_keys = OFF;
+        DROP TABLE rekam;
+        ALTER TABLE penetapan DROP COLUMN rekam_id;
+        CREATE TABLE rekam (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, anggaran_id INTEGER NOT NULL, uji_coba_id INTEGER,
+            induk_id INTEGER, pesan TEXT, otomatis INTEGER NOT NULL DEFAULT 0, data_json TEXT NOT NULL,
+            total_pagu REAL NOT NULL DEFAULT 0, total_rincian REAL NOT NULL DEFAULT 0,
+            jumlah_sub_kegiatan INTEGER NOT NULL DEFAULT 0, jumlah_item INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (anggaran_id) REFERENCES anggaran(id), FOREIGN KEY (uji_coba_id) REFERENCES uji_coba(id),
+            FOREIGN KEY (induk_id) REFERENCES rekam(id) ON DELETE SET NULL);
+        INSERT INTO tahun_anggaran (id, tahun) VALUES (1, 2027);
+        INSERT INTO anggaran (id, tahun_anggaran_id) VALUES (1, 1);
+        INSERT INTO rekam (id, anggaran_id, pesan, otomatis, data_json) VALUES (4, 1, 'dasar', 1, '{\"sub_kegiatan\":[]}');
+        INSERT INTO uji_coba (id, anggaran_id, nama, rekam_dasar_id, data_json) VALUES (1, 1, 'A', 4, '{\"sub_kegiatan\":[]}');
+        INSERT INTO rekam (id, anggaran_id, uji_coba_id, induk_id, data_json) VALUES (7, 1, 1, 4, '{\"sub_kegiatan\":[]}');
+        DELETE FROM migrasi WHERE versi = 14;
+        PRAGMA foreign_keys = ON;
+    ").unwrap();
+    siapkan(&conn, None).unwrap();
+    let r = ruang_kerja::get_rekam(&conn, 1).unwrap();
+    assert_eq!((r[0].id, r[0].uji_coba_id, r[0].induk_id, r[0].jenis.as_str()), (7, Some(1), Some(4), "manual"));
+    assert_eq!((r[1].id, r[1].jenis.as_str()), (4, "otomatis"));
+    assert_eq!(angka(&conn, "SELECT rekam_dasar_id FROM uji_coba"), 4);
+    assert_eq!(bentuk(&conn), bentuk(&db_baru()));
 }

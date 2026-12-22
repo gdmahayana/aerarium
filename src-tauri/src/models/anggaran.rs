@@ -58,6 +58,10 @@ pub struct Penetapan {
     pub tanggal: Option<String>,
     pub surat_edaran_id: Option<i64>,
     pub created_at: String,
+    /// Rekam yang dibuat saat penetapan. None untuk penetapan sebelum migrasi 14.
+    pub rekam_id: Option<i64>,
+    /// false untuk penetapan format lama yang hanya berisi total per sub kegiatan
+    pub sampai_item: bool,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

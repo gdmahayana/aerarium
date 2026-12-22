@@ -6,12 +6,48 @@
   import { onMount } from "svelte";
   import { afterNavigate } from "$app/navigation";
   import { ujiCobaAktif, segarkanUjiCobaAktif } from "$lib/stores/ruang-kerja";
+  import { invoke } from "@tauri-apps/api/core";
 
   let { children } = $props();
 
   let theme = $state<"dark"|"light">("dark");
 
+  interface TahunAnggaran { id: number; tahun: number; aktif: boolean; }
+  let tahunList = $state<TahunAnggaran[]>([]);
+  let tahunAktifId = $state<number | null>(null);
+  let gantiTahun = $state(false);
+
+  async function muatTahun() {
+    try {
+      tahunList = await invoke<TahunAnggaran[]>("get_tahun_anggaran");
+      tahunAktifId = tahunList.find(t => t.aktif)?.id ?? null;
+    } catch(e) { console.error(e); }
+  }
+
+  // Daftar tahun dimuat ulang tiap pindah halaman (mis. setelah tambah tahun)
+  $effect(() => { $page.url.pathname; muatTahun(); });
+
+  async function pilihTahun(e: Event) {
+    const id = Number((e.target as HTMLSelectElement).value);
+    if (!id || id === tahunAktifId) return;
+    gantiTahun = true;
+    try {
+      await invoke("set_tahun_anggaran_aktif", { id });
+      // Halaman memuat tahun aktif saat dibuka, jadi muat ulang penuh.
+      // Rincian sub kegiatan milik tahun lama → kembali ke daftar sub kegiatan.
+      const path = $page.url.pathname;
+      const tujuan = path.startsWith("/anggaran/sub/") ? "/anggaran/sub" : path;
+      window.location.assign(tujuan);
+    } catch(err) {
+      gantiTahun = false;
+      console.error(err);
+    }
+  }
+
   onMount(() => {
+    // Halaman Tahun Anggaran memberi tahu bila daftar/tahun aktif berubah
+    const segarkan = () => muatTahun();
+    window.addEventListener("tahun-berubah", segarkan);
     const saved = localStorage.getItem("aerarium-theme") || "dark";
     theme = saved as "dark"|"light";
     document.documentElement.setAttribute("data-theme", saved);
@@ -28,20 +64,44 @@
     localStorage.setItem("aerarium-theme", theme);
   }
 
-  const navGroups = [
+  const navGroups: { label: string | null; items: { href: string; label: string; ikon: string }[] }[] = [
     {
       label: null,
       items: [
-        { href: "/", label: "Dashboard" },
-        { href: "/tahun-anggaran", label: "Tahun Anggaran" },
-        { href: "/anggaran", label: "Anggaran" },
-        { href: "/anggaran/uji-coba", label: "Rekam & Uji Coba" },
-        { href: "/ssh", label: "Database SHS" },
-        { href: "/kode-barang", label: "Kode Barang BMD" },
-        { href: "/master-data", label: "Master Data" },
-      ]
+        { href: "/", label: "Dashboard", ikon: "◫" },
+      ],
+    },
+    {
+      label: "Penyusunan",
+      items: [
+        { href: "/anggaran", label: "Anggaran", ikon: "◉" },
+        { href: "/anggaran/sub", label: "Rincian Belanja", ikon: "☰" },
+        { href: "/anggaran/uji-coba", label: "Rekam & Uji Coba", ikon: "⎇" },
+        { href: "/anggaran/bandingkan", label: "Bandingkan", ikon: "⇄" },
+      ],
+    },
+    {
+      label: "Data Referensi",
+      items: [
+        { href: "/ssh", label: "Database SHS", ikon: "◈" },
+        { href: "/kode-barang", label: "Kode Barang BMD", ikon: "#" },
+        { href: "/master-data", label: "Master Data", ikon: "▤" },
+        { href: "/tahun-anggaran", label: "Tahun Anggaran", ikon: "▦" },
+      ],
     },
   ];
+
+  // Menu aktif = href terpanjang yang menjadi awalan path saat ini,
+  // jadi /anggaran/sub/12 tetap menyorot "Rincian Belanja".
+  let hrefAktif = $derived.by(() => {
+    const path = $page.url.pathname;
+    let terbaik = "";
+    for (const g of navGroups) for (const it of g.items) {
+      const cocok = it.href === "/" ? path === "/" : path === it.href || path.startsWith(it.href + "/");
+      if (cocok && it.href.length > terbaik.length) terbaik = it.href;
+    }
+    return terbaik;
+  });
 </script>
 
 <div style="display:flex; height:100vh; overflow:hidden;">
@@ -53,14 +113,37 @@
       </div>
     </div>
 
-    <nav style="flex:1; padding:12px 8px; overflow-y:auto;">
-      {#each navGroups[0].items as item}
-        <a
-          href={item.href}
-          class="nav-item {$page.url.pathname === item.href ? 'active' : ''}"
+    <div style="padding:12px 16px; border-bottom:1px solid var(--border);">
+      <label for="pilih-tahun" class="sidebar-label" style="display:block; font-size:11px; font-weight:500; margin-bottom:6px;">Tahun anggaran aktif</label>
+      {#if tahunList.length > 0}
+        <select
+          id="pilih-tahun"
+          class="input sidebar-tahun"
+          style="width:100%; font-size:13px; font-weight:600;"
+          value={tahunAktifId ?? ""}
+          onchange={pilihTahun}
+          disabled={gantiTahun}
         >
-          {item.label}
-        </a>
+          {#if tahunAktifId === null}<option value="">Pilih tahun...</option>{/if}
+          {#each tahunList as t}
+            <option value={t.id}>{t.tahun}</option>
+          {/each}
+        </select>
+      {:else}
+        <a href="/tahun-anggaran" style="font-size:12px; color:var(--accent);">+ Buat tahun anggaran</a>
+      {/if}
+    </div>
+
+    <nav style="flex:1; padding:8px 8px 12px; overflow-y:auto;">
+      {#each navGroups as grup}
+        {#if grup.label}
+          <div class="nav-grup">{grup.label}</div>
+        {/if}
+        {#each grup.items as item}
+          <a href={item.href} class="nav-item {hrefAktif === item.href ? 'active' : ''}" aria-current={hrefAktif === item.href ? "page" : undefined}>
+            <span class="nav-ikon" aria-hidden="true">{item.ikon}</span>{item.label}
+          </a>
+        {/each}
       {/each}
     </nav>
 

@@ -230,3 +230,89 @@ pub fn update_anggaran_sub_kegiatan(conn: &Connection, id: i64, pagu: f64, sumbe
 pub fn hapus_anggaran_sub_kegiatan(conn: &Connection, id: i64) -> Result<(), String> {
     crate::commands::ruang_kerja::hapus_sub_kegiatan(conn, id)
 }
+
+// ─── Ringkasan per sub kegiatan (untuk daftar sub kegiatan) ───────────
+
+#[derive(Debug, serde::Serialize)]
+pub struct RingkasanSub {
+    pub anggaran_sub_kegiatan_id: i64,
+    pub kode: String,
+    pub uraian: String,
+    pub total_rincian: f64,
+    pub total_realisasi: f64,
+    pub jumlah_item: i64,
+    /// item yang belum memakai SHS resmi (null atau masih SHS rencana)
+    pub item_belum_resmi: i64,
+}
+
+pub fn get_ringkasan_sub_kegiatan(conn: &Connection, anggaran_id: i64) -> Result<Vec<RingkasanSub>, String> {
+    let mut stmt = conn
+        .prepare(
+            "SELECT ask.id, msk.kode, msk.uraian,
+                    COALESCE(SUM(ri.volume * COALESCE(ri.koef2,1.0) * COALESCE(ri.koef3,1.0)
+                        * COALESCE(ri.koef4,1.0) * ri.harga * (1.0 + ri.ppn/100.0)), 0.0),
+                    COALESCE(SUM(ri.realisasi), 0.0),
+                    COUNT(ri.id),
+                    COALESCE(SUM(CASE WHEN ri.id IS NOT NULL
+                        AND (s.id IS NULL OR s.sumber <> 'resmi') THEN 1 ELSE 0 END), 0)
+             FROM anggaran_sub_kegiatan ask
+             JOIN master_sub_kegiatan msk ON msk.id = ask.master_sub_kegiatan_id
+             LEFT JOIN rincian_rekening rr ON rr.anggaran_sub_kegiatan_id = ask.id
+             LEFT JOIN rincian_pengelompokan rp ON rp.rincian_rekening_id = rr.id
+             LEFT JOIN rincian_keterangan rk ON rk.rincian_pengelompokan_id = rp.id
+             LEFT JOIN rincian_item ri ON ri.rincian_keterangan_id = rk.id
+             LEFT JOIN shs s ON s.id = ri.shs_id
+             WHERE ask.anggaran_id = ?1
+             GROUP BY ask.id
+             ORDER BY msk.kode",
+        )
+        .map_err(|e| e.to_string())?;
+    let rows = stmt
+        .query_map(params![anggaran_id], |r| {
+            Ok(RingkasanSub {
+                anggaran_sub_kegiatan_id: r.get(0)?,
+                kode: r.get(1)?,
+                uraian: r.get(2)?,
+                total_rincian: r.get(3)?,
+                total_realisasi: r.get(4)?,
+                jumlah_item: r.get(5)?,
+                item_belum_resmi: r.get(6)?,
+            })
+        })
+        .map_err(|e| e.to_string())?;
+    rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests_ringkasan {
+    use super::*;
+
+    #[test]
+    fn ringkasan_per_sub_termasuk_yang_kosong() {
+        let conn = Connection::open_in_memory().unwrap();
+        crate::db::siapkan(&conn, None).unwrap();
+        conn.execute_batch(
+            "INSERT INTO tahun_anggaran (tahun) VALUES (2027);
+             INSERT INTO anggaran (tahun_anggaran_id) VALUES (1);
+             INSERT INTO master_program (kode, uraian) VALUES ('1', 'P');
+             INSERT INTO master_kegiatan (master_program_id, kode, uraian) VALUES (1, '1.1', 'K');
+             INSERT INTO master_sub_kegiatan (master_kegiatan_id, kode, uraian, aktif)
+                VALUES (1, '1.1.1', 'S1', 1), (1, '1.1.2', 'S2 nonaktif', 0);
+             INSERT INTO rekening (kode, uraian, level) VALUES ('5', 'Belanja', 1);
+             INSERT INTO shs (tahun_anggaran_id, sumber, kode, uraian, satuan, harga) VALUES (1, 'resmi', 'A', 'A', 'u', 100);
+             INSERT INTO anggaran_sub_kegiatan (anggaran_id, master_sub_kegiatan_id, pagu) VALUES (1, 1, 1000), (1, 2, 500);
+             INSERT INTO rincian_rekening (anggaran_sub_kegiatan_id, rekening_id) VALUES (1, 1);
+             INSERT INTO rincian_pengelompokan (rincian_rekening_id, label) VALUES (1, 'a');
+             INSERT INTO rincian_keterangan (rincian_pengelompokan_id, label) VALUES (1, 'k');
+             INSERT INTO rincian_item (rincian_keterangan_id, shs_id, uraian, volume, satuan, harga, ppn, realisasi)
+                VALUES (1, 1, 'resmi', 2, 'u', 100, 0, 50), (1, NULL, 'manual', 1, 'u', 300, 0, 0);",
+        )
+        .unwrap();
+        let r = get_ringkasan_sub_kegiatan(&conn, 1).unwrap();
+        assert_eq!(r.len(), 2);
+        assert_eq!((r[0].total_rincian, r[0].jumlah_item, r[0].item_belum_resmi, r[0].total_realisasi), (500.0, 2, 1, 50.0));
+        // Sub kegiatan dengan master nonaktif tetap punya nama, dan kosong = 0
+        assert_eq!(r[1].uraian, "S2 nonaktif");
+        assert_eq!((r[1].total_rincian, r[1].jumlah_item, r[1].item_belum_resmi), (0.0, 0, 0));
+    }
+}

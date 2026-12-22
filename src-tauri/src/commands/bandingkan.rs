@@ -1,0 +1,488 @@
+//! Bandingkan dua kondisi anggaran: kondisi sekarang, rekam, atau penetapan.
+//!
+//! Kedua sisi diubah dulu menjadi pohon JSON (lihat `ke_pohon`),
+//! lalu dibandingkan bertingkat: sub kegiatan > rekening > pengelompokan >
+//! keterangan > item. Penetapan format lama (sebelum ada rekam)
+//! hanya punya tingkat sub kegiatan, jadi perbandingannya berhenti di situ.
+
+use rusqlite::Connection;
+use serde::{Deserialize, Serialize};
+use serde_json::{json, Value};
+
+use crate::commands::{anggaran, ruang_kerja};
+use crate::models::ruang_kerja::Isi;
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+#[serde(tag = "jenis", rename_all = "lowercase")]
+pub enum Sumber {
+    /// Kondisi kerja saat ini
+    Sekarang { anggaran_id: i64 },
+    Rekam { id: i64 },
+    Penetapan { id: i64 },
+}
+
+struct Sisi {
+    label: String,
+    anggaran_id: i64,
+    data: Value,
+    /// Isi sampai item? (false untuk penetapan format lama)
+    penuh: bool,
+}
+
+/// Isi anggaran sebagai pohon JSON, dengan `total` di setiap tingkat.
+fn ke_pohon(isi: &Isi) -> Result<Value, String> {
+    fn isi_total(simpul: &mut Value, anak: &[&str]) -> f64 {
+        let total = match anak.split_first() {
+            Some((k, sisa)) => {
+                simpul[*k].as_array_mut().into_iter().flatten().map(|n| isi_total(n, sisa)).sum()
+            }
+            None => ["koef2", "koef3", "koef4"]
+                .iter()
+                .fold(simpul["volume"].as_f64().unwrap_or(0.0), |n, k| n * simpul[*k].as_f64().unwrap_or(1.0))
+                * simpul["harga"].as_f64().unwrap_or(0.0)
+                * (1.0 + simpul["ppn"].as_f64().unwrap_or(0.0) / 100.0),
+        };
+        simpul["total"] = json!(total);
+        total
+    }
+    let mut data = serde_json::to_value(isi).map_err(|e| e.to_string())?;
+    for sub in data["sub_kegiatan"].as_array_mut().into_iter().flatten() {
+        isi_total(sub, &["rekening", "pengelompokan", "keterangan", "item"]);
+    }
+    if let Some(sub) = data["sub_kegiatan"].as_array_mut() {
+        sub.sort_by(|a, b| a["kode"].as_str().cmp(&b["kode"].as_str()));
+    }
+    Ok(data)
+}
+
+fn muat_sisi(conn: &Connection, sumber: &Sumber) -> Result<Sisi, String> {
+    match sumber {
+        Sumber::Sekarang { anggaran_id } => {
+            let label = match ruang_kerja::get_uji_coba_aktif(conn, *anggaran_id)? {
+                Some(u) => format!("Uji coba \"{}\" sekarang", u.nama),
+                None => "Kondisi sekarang".into(),
+            };
+            let data = ke_pohon(&ruang_kerja::baca_isi(conn, *anggaran_id)?)?;
+            Ok(Sisi { label, anggaran_id: *anggaran_id, data, penuh: true })
+        }
+        Sumber::Rekam { id } => {
+            let (r, isi) = ruang_kerja::rekam_by_id(conn, *id)?;
+            let label = format!("Rekam: {}", r.pesan.unwrap_or(r.created_at));
+            Ok(Sisi { label, anggaran_id: r.anggaran_id, data: ke_pohon(&isi)?, penuh: true })
+        }
+        Sumber::Penetapan { id } => {
+            let p = anggaran::get_penetapan_by_id(conn, *id)?;
+            let json = anggaran::get_penetapan_json(conn, *id)?;
+            let data = if p.sampai_item {
+                ke_pohon(&ruang_kerja::dari_json(&json)?)?
+            } else {
+                serde_json::from_str(&json).map_err(|e| e.to_string())?
+            };
+            let label = match p.nomor.filter(|n| !n.is_empty()) {
+                Some(n) => format!("{} {}", p.jenis, n),
+                None => p.jenis,
+            };
+            Ok(Sisi { label, anggaran_id: p.anggaran_id, data, penuh: p.sampai_item })
+        }
+    }
+}
+
+/// Muat snapshot dari sumber mana pun: (label, data JSON, penuh sampai item?)
+pub fn muat_snapshot(conn: &Connection, sumber: &Sumber) -> Result<(String, Value, bool), String> {
+    let s = muat_sisi(conn, sumber)?;
+    Ok((s.label, s.data, s.penuh))
+}
+
+// ─── Definisi tingkat ──────────────────────────────────────
+
+struct Tingkat {
+    nama: &'static str,
+    /// nama array anak di JSON
+    anak: Option<&'static str>,
+    /// nama field total di JSON
+    total: &'static str,
+    /// kunci bila kedua sisi dari anggaran yang sama (id stabil)
+    kunci_id: &'static str,
+}
+
+const TINGKAT: [Tingkat; 5] = [
+    Tingkat { nama: "sub_kegiatan",  anak: Some("rekening"),      total: "total_rincian", kunci_id: "master_sub_kegiatan_id" },
+    Tingkat { nama: "rekening",      anak: Some("pengelompokan"), total: "total",         kunci_id: "rekening_id" },
+    Tingkat { nama: "pengelompokan", anak: Some("keterangan"),    total: "total",         kunci_id: "id" },
+    Tingkat { nama: "keterangan",    anak: Some("item"),          total: "total",         kunci_id: "id" },
+    Tingkat { nama: "item",          anak: None,                  total: "total",         kunci_id: "id" },
+];
+
+fn teks(v: &Value, k: &str) -> String {
+    v[k].as_str().unwrap_or("").trim().to_string()
+}
+
+/// Kunci pencocokan. Sub kegiatan & rekening selalu memakai id master
+/// (stabil antar tahun). Tingkat di bawahnya memakai id baris bila kedua
+/// sisi dari anggaran yang sama; selain itu memakai label/uraian.
+fn kunci(tingkat: usize, v: &Value, anggaran_sama: bool) -> String {
+    let t = &TINGKAT[tingkat];
+    let pakai_id = tingkat <= 1 || anggaran_sama;
+    if pakai_id {
+        if let Some(id) = v[t.kunci_id].as_i64() {
+            return id.to_string();
+        }
+    }
+    match tingkat {
+        2 | 3 => teks(v, "label").to_lowercase(),
+        4 => format!(
+            "{}|{}|{}",
+            teks(v, "uraian").to_lowercase(),
+            teks(v, "spesifikasi").to_lowercase(),
+            teks(v, "satuan").to_lowercase()
+        ),
+        _ => teks(v, "kode"),
+    }
+}
+
+fn label(tingkat: usize, v: &Value) -> String {
+    match tingkat {
+        0 | 1 => format!("{} — {}", teks(v, "kode"), teks(v, "uraian")),
+        2 => format!("# {}", teks(v, "label")),
+        3 => format!("- {}", teks(v, "label")),
+        _ => {
+            let sp = teks(v, "spesifikasi");
+            if sp.is_empty() { teks(v, "uraian") } else { format!("{} ({})", teks(v, "uraian"), sp) }
+        }
+    }
+}
+
+fn angka(n: f64) -> String {
+    // 1234567.5 → "1.234.567,5" (format Indonesia, tanpa desimal bila bulat)
+    let neg = n < 0.0;
+    let abs = n.abs();
+    let mut bulat = abs.trunc();
+    let mut desimal = format!("{:.2}", abs - bulat); // "0.50"
+    if desimal.starts_with('1') {
+        // 0.999 dibulatkan ke 1.00
+        bulat += 1.0;
+        desimal = "0.00".into();
+    }
+    let s = format!("{}", bulat as i64);
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i) % 3 == 0 {
+            out.push('.');
+        }
+        out.push(c);
+    }
+    let pecahan = desimal[2..].trim_end_matches('0');
+    if !pecahan.is_empty() {
+        out.push(',');
+        out.push_str(pecahan);
+    }
+    if neg && out != "0" { format!("-{}", out) } else { out }
+}
+
+/// Daftar perubahan isian item, mis. "harga 50.000 → 55.000".
+fn perubahan_item(a: &Value, b: &Value) -> Vec<String> {
+    let mut out = Vec::new();
+    for k in ["uraian", "spesifikasi", "satuan"] {
+        let (x, y) = (teks(a, k), teks(b, k));
+        if x != y {
+            out.push(format!("{} \"{}\" → \"{}\"", k, x, y));
+        }
+    }
+    let angka_field = [
+        ("volume", "volume"), ("koef2", "koefisien 2"), ("koef3", "koefisien 3"),
+        ("koef4", "koefisien 4"), ("harga", "harga"), ("ppn", "PPN %"), ("realisasi", "realisasi"),
+    ];
+    for (k, nama) in angka_field {
+        let (x, y) = (a[k].as_f64(), b[k].as_f64());
+        let beda = match (x, y) {
+            (Some(x), Some(y)) => (x - y).abs() > 1e-6,
+            (None, None) => false,
+            _ => true,
+        };
+        if beda {
+            let f = |v: Option<f64>| v.map(angka).unwrap_or_else(|| "—".into());
+            out.push(format!("{} {} → {}", nama, f(x), f(y)));
+        }
+    }
+    out
+}
+
+#[derive(Default, Serialize, Debug, Clone, Copy)]
+pub struct Ringkasan {
+    pub tambah: i64,
+    pub hapus: i64,
+    pub ubah: i64,
+}
+
+fn hitung_item(node: &Value, r: &mut Ringkasan) {
+    if node["tingkat"] == "item" {
+        match node["status"].as_str() {
+            Some("tambah") => r.tambah += 1,
+            Some("hapus") => r.hapus += 1,
+            Some("ubah") => r.ubah += 1,
+            _ => {}
+        }
+    }
+    if let Some(anak) = node["anak"].as_array() {
+        for a in anak {
+            hitung_item(a, r);
+        }
+    }
+}
+
+fn daftar<'a>(v: Option<&'a Value>, kunci_anak: &str) -> Vec<&'a Value> {
+    v.and_then(|v| v[kunci_anak].as_array()).map(|a| a.iter().collect()).unwrap_or_default()
+}
+
+/// Bandingkan dua daftar simpul pada satu tingkat, urutan mengikuti A lalu
+/// tambahan dari B. Kunci ganda diberi nomor kemunculan.
+fn bandingkan_tingkat(
+    tingkat: usize,
+    a: &[&Value],
+    b: &[&Value],
+    anggaran_sama: bool,
+    dalam: bool,
+) -> Vec<Value> {
+    fn berkunci<'a>(t: usize, xs: &[&'a Value], sama: bool) -> Vec<(String, &'a Value)> {
+        let mut hitung = std::collections::HashMap::<String, usize>::new();
+        xs.iter()
+            .map(|v| {
+                let k = kunci(t, v, sama);
+                let n = hitung.entry(k.clone()).or_insert(0);
+                *n += 1;
+                (if *n > 1 { format!("{}#{}", k, n) } else { k }, *v)
+            })
+            .collect()
+    }
+    let ka = berkunci(tingkat, a, anggaran_sama);
+    let kb = berkunci(tingkat, b, anggaran_sama);
+    let peta_b: std::collections::HashMap<&str, &Value> = kb.iter().map(|(k, v)| (k.as_str(), *v)).collect();
+    let kunci_a: std::collections::HashSet<&str> = ka.iter().map(|(k, _)| k.as_str()).collect();
+
+    let mut urutan: Vec<(Option<&Value>, Option<&Value>)> = ka
+        .iter()
+        .map(|(k, va)| (Some(*va), peta_b.get(k.as_str()).copied()))
+        .collect();
+    for (k, vb) in &kb {
+        if !kunci_a.contains(k.as_str()) {
+            urutan.push((None, Some(*vb)));
+        }
+    }
+
+    let t = &TINGKAT[tingkat];
+    urutan
+        .into_iter()
+        .map(|(va, vb)| simpul(tingkat, t, va, vb, anggaran_sama, dalam))
+        .collect()
+}
+
+fn simpul(
+    tingkat: usize,
+    t: &Tingkat,
+    va: Option<&Value>,
+    vb: Option<&Value>,
+    anggaran_sama: bool,
+    dalam: bool,
+) -> Value {
+    let wakil = vb.or(va).expect("salah satu sisi ada");
+    let total_a = va.map(|v| v[t.total].as_f64().unwrap_or(0.0));
+    let total_b = vb.map(|v| v[t.total].as_f64().unwrap_or(0.0));
+
+    let anak: Vec<Value> = match (t.anak, dalam) {
+        (Some(k), true) => bandingkan_tingkat(tingkat + 1, &daftar(va, k), &daftar(vb, k), anggaran_sama, dalam),
+        _ => Vec::new(),
+    };
+
+    let mut perubahan = Vec::new();
+    if tingkat == 4 {
+        if let (Some(a), Some(b)) = (va, vb) {
+            perubahan = perubahan_item(a, b);
+        }
+    }
+    if tingkat == 0 {
+        if let (Some(a), Some(b)) = (va, vb) {
+            let (pa, pb) = (a["pagu"].as_f64().unwrap_or(0.0), b["pagu"].as_f64().unwrap_or(0.0));
+            if (pa - pb).abs() > 0.5 {
+                perubahan.push(format!("pagu {} → {}", angka(pa), angka(pb)));
+            }
+        }
+    }
+
+    let status = match (va, vb) {
+        (None, Some(_)) => "tambah",
+        (Some(_), None) => "hapus",
+        _ => {
+            let total_beda = (total_a.unwrap_or(0.0) - total_b.unwrap_or(0.0)).abs() > 0.5;
+            let anak_beda = anak.iter().any(|n| n["status"] != "sama");
+            if total_beda || anak_beda || !perubahan.is_empty() { "ubah" } else { "sama" }
+        }
+    };
+
+    let mut n = json!({
+        "tingkat": t.nama,
+        "label": label(tingkat, wakil),
+        "a": total_a,
+        "b": total_b,
+        "selisih": total_b.unwrap_or(0.0) - total_a.unwrap_or(0.0),
+        "status": status,
+        "perubahan": perubahan,
+        "anak": anak,
+    });
+    if tingkat == 0 {
+        n["pagu_a"] = json!(va.map(|v| v["pagu"].as_f64().unwrap_or(0.0)));
+        n["pagu_b"] = json!(vb.map(|v| v["pagu"].as_f64().unwrap_or(0.0)));
+    }
+    n
+}
+
+#[derive(Serialize, Debug)]
+pub struct HasilBandingkan {
+    pub label_a: String,
+    pub label_b: String,
+    /// false bila salah satu sisi penetapan format lama → hanya sampai sub kegiatan
+    pub sampai_item: bool,
+    pub total_pagu_a: f64,
+    pub total_pagu_b: f64,
+    pub total_rincian_a: f64,
+    pub total_rincian_b: f64,
+    pub ringkasan_item: Ringkasan,
+    pub sub_kegiatan: Vec<Value>,
+}
+
+fn jumlah(data: &Value, k: &str) -> f64 {
+    data["sub_kegiatan"]
+        .as_array()
+        .map(|a| a.iter().map(|s| s[k].as_f64().unwrap_or(0.0)).sum())
+        .unwrap_or(0.0)
+}
+
+pub fn bandingkan(conn: &Connection, a: Sumber, b: Sumber) -> Result<HasilBandingkan, String> {
+    let sa = muat_sisi(conn, &a)?;
+    let sb = muat_sisi(conn, &b)?;
+    let anggaran_sama = sa.anggaran_id == sb.anggaran_id;
+    let dalam = sa.penuh && sb.penuh;
+
+    let sub = bandingkan_tingkat(
+        0,
+        &daftar(Some(&sa.data), "sub_kegiatan"),
+        &daftar(Some(&sb.data), "sub_kegiatan"),
+        anggaran_sama,
+        dalam,
+    );
+    let mut ringkasan = Ringkasan::default();
+    for s in &sub {
+        hitung_item(s, &mut ringkasan);
+    }
+
+    Ok(HasilBandingkan {
+        label_a: sa.label,
+        label_b: sb.label,
+        sampai_item: dalam,
+        total_pagu_a: jumlah(&sa.data, "pagu"),
+        total_pagu_b: jumlah(&sb.data, "pagu"),
+        total_rincian_a: jumlah(&sa.data, "total_rincian"),
+        total_rincian_b: jumlah(&sb.data, "total_rincian"),
+        ringkasan_item: ringkasan,
+        sub_kegiatan: sub,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rusqlite::params;
+
+    fn db_berisi() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        crate::db::siapkan(&conn, None).unwrap();
+        conn.execute_batch(
+            "INSERT INTO tahun_anggaran (tahun) VALUES (2027);
+             INSERT INTO anggaran (tahun_anggaran_id) VALUES (1);
+             INSERT INTO master_program (kode, uraian) VALUES ('1', 'P');
+             INSERT INTO master_kegiatan (master_program_id, kode, uraian) VALUES (1, '1.1', 'K');
+             INSERT INTO master_sub_kegiatan (master_kegiatan_id, kode, uraian)
+                VALUES (1, '1.1.1', 'S1'), (1, '1.1.2', 'S2');
+             INSERT INTO rekening (kode, uraian, level) VALUES ('5.1.02.01', 'Belanja ATK', 4);
+             INSERT INTO anggaran_sub_kegiatan (anggaran_id, master_sub_kegiatan_id, pagu)
+                VALUES (1, 1, 1000000), (1, 2, 500000);
+             INSERT INTO rincian_rekening (anggaran_sub_kegiatan_id, rekening_id) VALUES (1, 1);
+             INSERT INTO rincian_pengelompokan (rincian_rekening_id, label) VALUES (1, 'ATK');
+             INSERT INTO rincian_keterangan (rincian_pengelompokan_id, label) VALUES (1, 'Kertas');
+             INSERT INTO rincian_item (rincian_keterangan_id, uraian, volume, satuan, harga, ppn)
+                VALUES (1, 'Kertas A4', 10, 'rim', 50000, 0),
+                       (1, 'Map', 5, 'buah', 2000, 0),
+                       (1, 'Pena', 12, 'buah', 3000, 0);",
+        )
+        .unwrap();
+        conn
+    }
+
+    fn cari<'a>(n: &'a Value, label_awal: &str) -> Option<&'a Value> {
+        if n["label"].as_str().map(|l| l.starts_with(label_awal)).unwrap_or(false) {
+            return Some(n);
+        }
+        n["anak"].as_array()?.iter().find_map(|a| cari(a, label_awal))
+    }
+
+    #[test]
+    fn rekam_vs_sekarang_sampai_item() {
+        let conn = db_berisi();
+        let id = ruang_kerja::rekam(&conn, 1, Some("awal".into())).unwrap();
+
+        // Ubah harga, hapus satu item, tambah satu item, ubah pagu
+        conn.execute_batch(
+            "UPDATE rincian_item SET harga = 55000 WHERE uraian = 'Kertas A4';
+             DELETE FROM rincian_item WHERE uraian = 'Pena';
+             INSERT INTO rincian_item (rincian_keterangan_id, uraian, volume, satuan, harga, ppn)
+                VALUES (1, 'Stapler', 2, 'buah', 25000, 0);
+             UPDATE anggaran_sub_kegiatan SET pagu = 1200000 WHERE id = 1;",
+        )
+        .unwrap();
+
+        let h = bandingkan(&conn, Sumber::Rekam { id }, Sumber::Sekarang { anggaran_id: 1 }).unwrap();
+        assert!(h.sampai_item);
+        assert_eq!(h.ringkasan_item.tambah, 1);
+        assert_eq!(h.ringkasan_item.hapus, 1);
+        assert_eq!(h.ringkasan_item.ubah, 1);
+        assert_eq!(h.total_pagu_b - h.total_pagu_a, 200_000.0);
+        // 10*55000 + 5*2000 + 2*25000 − (10*50000 + 5*2000 + 12*3000)
+        assert_eq!(h.total_rincian_b - h.total_rincian_a, 610_000.0 - 546_000.0);
+
+        let s1 = &h.sub_kegiatan[0];
+        assert_eq!(s1["status"], "ubah");
+        assert!(s1["perubahan"][0].as_str().unwrap().contains("pagu 1.000.000 → 1.200.000"));
+        let kertas = cari(s1, "Kertas A4").unwrap();
+        assert_eq!(kertas["status"], "ubah");
+        assert_eq!(kertas["perubahan"][0], "harga 50.000 → 55.000");
+        assert_eq!(cari(s1, "Pena").unwrap()["status"], "hapus");
+        assert_eq!(cari(s1, "Stapler").unwrap()["status"], "tambah");
+        assert_eq!(cari(s1, "Map").unwrap()["status"], "sama");
+        // Sub kegiatan tanpa perubahan
+        assert_eq!(h.sub_kegiatan[1]["status"], "sama");
+    }
+
+    #[test]
+    fn penetapan_format_lama_hanya_sub_kegiatan() {
+        let conn = db_berisi();
+        conn.execute(
+            "INSERT INTO penetapan (anggaran_id, jenis, data_json) VALUES (1, 'DPA', ?1)",
+            params![r#"{"anggaran":{"id":1},"sub_kegiatan":[
+                {"master_sub_kegiatan_id":1,"kode":"1.1.1","uraian":"S1","pagu":900000,"total_rincian":546000}]}"#],
+        )
+        .unwrap();
+        let h = bandingkan(&conn, Sumber::Penetapan { id: 1 }, Sumber::Sekarang { anggaran_id: 1 }).unwrap();
+        assert!(!h.sampai_item);
+        assert_eq!(h.sub_kegiatan.len(), 2);
+        assert_eq!(h.sub_kegiatan[0]["status"], "ubah"); // pagu berubah
+        assert_eq!(h.sub_kegiatan[0]["anak"].as_array().unwrap().len(), 0);
+        assert_eq!(h.sub_kegiatan[1]["status"], "tambah");
+    }
+
+    #[test]
+    fn format_angka_indonesia() {
+        assert_eq!(angka(1234567.0), "1.234.567");
+        assert_eq!(angka(0.0), "0");
+        assert_eq!(angka(-2500.0), "-2.500");
+        assert_eq!(angka(2.5), "2,5");
+    }
+}
