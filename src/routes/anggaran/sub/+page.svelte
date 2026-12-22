@@ -25,6 +25,9 @@
     uraian: string;
     aktif: boolean;
     master_kegiatan_id: number;
+    kinerja: string | null;
+    indikator: string | null;
+    satuan: string | null;
   }
 
   let tahunAktif = $state<TahunAnggaran | null>(null);
@@ -36,6 +39,8 @@
   let showForm = $state(false);
   let formMskId = $state<number | null>(null);
   let formPagu = $state("");
+  let formTarget = $state("");
+  let cariMsk = $state("");
   let editPaguId = $state<number | null>(null);
   let fPagu = $state<number | null>(null);
 
@@ -63,8 +68,18 @@
     mskAktif.filter(m => !askList.some(a => a.master_sub_kegiatan_id === m.id))
   );
 
+  let mskTersaring = $derived.by(() => {
+    const kata = cariMsk.toLowerCase().split(/\s+/).filter(Boolean);
+    return mskBelumDitambah.filter(m => {
+      const teks = `${m.kode} ${m.uraian}`.toLowerCase();
+      return m.id === formMskId || kata.every(k => teks.includes(k));
+    });
+  });
+  let mskDipilih = $derived(mskAktif.find(m => m.id === formMskId));
+
   async function tambah() {
     if (!anggaran || !formMskId) return;
+    const target = String(formTarget ?? "").trim();
     submitting = true;
     try {
       await invoke("tambah_anggaran_sub_kegiatan", {
@@ -72,9 +87,11 @@
           anggaran_id: anggaran.id,
           master_sub_kegiatan_id: formMskId,
           pagu: parseFloat(formPagu) || 0,
+          keluaran: mskDipilih?.indikator ?? null,
+          target_keluaran: target ? `${target} ${mskDipilih?.satuan ?? ""}`.trim() : null,
         }
       });
-      formMskId = null; formPagu = ""; showForm = false;
+      formMskId = null; formPagu = ""; formTarget = ""; cariMsk = ""; showForm = false;
       await muat();
       toast.success("Sub kegiatan berhasil ditambahkan");
     } catch(e) { toast.error(String(e)); }
@@ -140,9 +157,10 @@
         <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end;">
           <div style="flex:2; min-width:240px;">
             <div class="label" style="margin-bottom:4px;">Sub Kegiatan</div>
+            <input class="input" style="margin-bottom:6px;" bind:value={cariMsk} placeholder="Cari kode atau nama..." />
             <select class="input" bind:value={formMskId}>
               <option value={null}>Pilih sub kegiatan...</option>
-              {#each mskBelumDitambah as m}
+              {#each mskTersaring as m (m.id)}
                 <option value={m.id}>{m.kode} — {m.uraian}</option>
               {/each}
             </select>
@@ -151,11 +169,22 @@
             <div class="label" style="margin-bottom:4px;">Pagu (Rp)</div>
             <input class="input" type="number" bind:value={formPagu} placeholder="0" />
           </div>
+          <div style="flex:0 0 180px;">
+            <div class="label" style="margin-bottom:4px;">Target{mskDipilih?.satuan ? ` (${mskDipilih.satuan})` : ""}</div>
+            <input class="input" type="number" min="0" step="any" bind:value={formTarget} placeholder="Boleh dikosongkan" />
+          </div>
           <div style="display:flex; gap:8px;">
             <button onclick={tambah} disabled={submitting || !formMskId} class="btn btn-primary">Simpan</button>
             <button onclick={() => showForm = false} class="btn btn-ghost">Batal</button>
           </div>
         </div>
+        {#if mskDipilih?.kinerja || mskDipilih?.indikator}
+          <div style="margin-top:12px; font-size:12px; color:var(--text-2); display:grid; grid-template-columns:max-content 1fr; gap:4px 12px;">
+            <span style="color:var(--text-3);">Kinerja</span><span>{mskDipilih.kinerja ?? "—"}</span>
+            <span style="color:var(--text-3);">Indikator</span><span>{mskDipilih.indikator ?? "—"}</span>
+            <span style="color:var(--text-3);">Satuan</span><span>{mskDipilih.satuan ?? "—"}</span>
+          </div>
+        {/if}
       {/if}
     </div>
   {/if}
@@ -173,7 +202,9 @@
           <div style="flex:1;">
             <div style="font-size:12px; font-family:monospace; color:var(--text-3);">{msk?.kode || ask.master_sub_kegiatan_id}</div>
             <div style="font-size:13px; font-weight:600; color:var(--text);">{msk?.uraian || '—'}</div>
-            {#if ask.keluaran}<div style="font-size:11px; color:var(--text-3); margin-top:2px;">{ask.keluaran}</div>{/if}
+            {#if ask.keluaran || msk?.indikator}
+              <div style="font-size:11px; color:var(--text-3); margin-top:2px;">{ask.keluaran || msk?.indikator}{#if ask.target_keluaran}: <strong>{ask.target_keluaran}</strong>{:else if msk?.satuan}{" "}({msk.satuan}){/if}</div>
+            {/if}
           </div>
           <div style="text-align:right;">
             {#if editPaguId === ask.id}

@@ -428,6 +428,24 @@ fn tambah_master_sub_kegiatan(input: TambahMasterSubKegiatanInput) -> Result<i64
 }
 
 #[tauri::command]
+fn update_kinerja_sub_kegiatan(id: i64, kinerja: String, indikator: String, satuan: String) -> Result<(), String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    keg::update_kinerja_sub_kegiatan(&conn, id, &kinerja, &indikator, &satuan)
+}
+
+#[tauri::command]
+fn periksa_nomenklatur(file_path: String) -> Result<commands::nomenklatur::HasilImpor, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::nomenklatur::periksa(&conn, &file_path)
+}
+
+#[tauri::command]
+fn impor_nomenklatur(file_path: String, timpa: bool) -> Result<commands::nomenklatur::HasilImpor, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::nomenklatur::impor(&conn, &file_path, timpa)
+}
+
+#[tauri::command]
 fn toggle_master_sub_kegiatan(id: i64) -> Result<(), String> {
     let conn = db::init_db().map_err(|e| e.to_string())?;
     keg::toggle_master_sub_kegiatan(&conn, id)
@@ -686,6 +704,9 @@ pub fn run() {
             get_master_sub_kegiatan_aktif,
             tambah_master_sub_kegiatan,
             toggle_master_sub_kegiatan,
+            update_kinerja_sub_kegiatan,
+            periksa_nomenklatur,
+            impor_nomenklatur,
             hapus_master_sub_kegiatan,
             // Anggaran Sub Kegiatan
             get_anggaran_sub_kegiatan,

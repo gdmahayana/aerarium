@@ -31,7 +31,7 @@ pub fn init_db() -> Result<Connection> {
 /// Bawa database ke skema terbaru. Database baru langsung dibuat dengan skema
 /// terbaru; database lama dicadangkan dulu, lalu dimigrasikan bertahap.
 /// `db_path` None (database in-memory) berarti tanpa cadangan.
-fn siapkan(conn: &Connection, db_path: Option<&Path>) -> Result<()> {
+pub(crate) fn siapkan(conn: &Connection, db_path: Option<&Path>) -> Result<()> {
     conn.execute_batch("PRAGMA foreign_keys = ON;")?;
 
     if !tabel_ada(conn, "migrasi")? {

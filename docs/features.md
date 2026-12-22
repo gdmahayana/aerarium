@@ -29,6 +29,14 @@ Status: 🚧
 - Update database harga per tahun anggaran
 - Cari dan filter data SSH
 
+### Import Nomenklatur
+Status: ✅
+
+- Import program, kegiatan, dan sub kegiatan beserta kinerja, indikator, dan satuan
+  dari CSV nomenklatur Kemendagri (Master Data → Impor Nomenklatur)
+- Katalog tidak terikat tahun; sub kegiatan tiap tahun dipilih di anggaran sesuai Renja
+- Hasil diperiksa dulu sebelum disimpan; isian yang berbeda hanya diganti bila diminta
+
 ### 3. Penyusunan Rincian Belanja
 Status: 📋
 

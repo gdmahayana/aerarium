@@ -18,9 +18,10 @@ pub const DAFTAR: &[Migrasi] = &[
     Migrasi { versi: 10, deskripsi: "Refactor arsitektur: anggaran, surat_edaran, penetapan", jalankan: v10 },
     Migrasi { versi: 11, deskripsi: "Lepas pagu_indikatif_id dari rincian_item", jalankan: v11 },
     Migrasi { versi: 12, deskripsi: "Tambah rekam dan uji_coba", jalankan: v12 },
+    Migrasi { versi: 13, deskripsi: "Tambah kinerja, indikator, satuan di master_sub_kegiatan", jalankan: v13 },
 ];
 
-pub const VERSI_TERBARU: i64 = 12;
+pub const VERSI_TERBARU: i64 = 13;
 
 pub fn kolom_ada(conn: &Connection, tabel: &str, kolom: &str) -> Result<bool> {
     conn.query_row(
@@ -359,6 +360,15 @@ fn v12(conn: &Connection) -> Result<()> {
             "ALTER TABLE anggaran ADD COLUMN uji_coba_aktif_id INTEGER REFERENCES uji_coba(id);
              ALTER TABLE anggaran ADD COLUMN isi_utama_json TEXT;",
         )?;
+    }
+    Ok(())
+}
+
+fn v13(conn: &Connection) -> Result<()> {
+    for kolom in ["kinerja", "indikator", "satuan"] {
+        if !kolom_ada(conn, "master_sub_kegiatan", kolom)? {
+            conn.execute_batch(&format!("ALTER TABLE master_sub_kegiatan ADD COLUMN {kolom} TEXT;"))?;
+        }
     }
     Ok(())
 }
