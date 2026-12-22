@@ -213,9 +213,5 @@ pub fn update_anggaran_sub_kegiatan(conn: &Connection, id: i64, pagu: f64, sumbe
 }
 
 pub fn hapus_anggaran_sub_kegiatan(conn: &Connection, id: i64) -> Result<(), String> {
-    conn.execute(
-        "DELETE FROM anggaran_sub_kegiatan WHERE id = ?1",
-        params![id],
-    ).map_err(|e| e.to_string())?;
-    Ok(())
+    crate::commands::ruang_kerja::hapus_sub_kegiatan(conn, id)
 }

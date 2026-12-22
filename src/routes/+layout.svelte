@@ -4,6 +4,8 @@
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
   import { page } from "$app/stores";
   import { onMount } from "svelte";
+  import { afterNavigate } from "$app/navigation";
+  import { ujiCobaAktif, segarkanUjiCobaAktif } from "$lib/stores/ruang-kerja";
 
   let { children } = $props();
 
@@ -14,6 +16,11 @@
     theme = saved as "dark"|"light";
     document.documentElement.setAttribute("data-theme", saved);
   });
+
+  afterNavigate(() => { segarkanUjiCobaAktif().catch(console.error); });
+
+  // Halaman yang menampilkan isi ruang kerja, jadi perlu penanda saat isinya uji coba
+  let halamanAnggaran = $derived($page.url.pathname === "/" || $page.url.pathname.startsWith("/anggaran"));
 
   function toggleTheme() {
     theme = theme === "dark" ? "light" : "dark";
@@ -28,6 +35,7 @@
         { href: "/", label: "Dashboard" },
         { href: "/tahun-anggaran", label: "Tahun Anggaran" },
         { href: "/anggaran", label: "Anggaran" },
+        { href: "/anggaran/uji-coba", label: "Rekam & Uji Coba" },
         { href: "/ssh", label: "Database SHS" },
         { href: "/kode-barang", label: "Kode Barang BMD" },
         { href: "/master-data", label: "Master Data" },
@@ -67,6 +75,14 @@
   </aside>
 
   <main style="flex:1; overflow:auto; padding:32px;">
+    {#if $ujiCobaAktif && halamanAnggaran}
+      <div class="penanda-uji-coba">
+        <span>Uji coba: <strong>{$ujiCobaAktif.nama}</strong>. Anggaran utama tidak ikut berubah.</span>
+        {#if $page.url.pathname !== "/anggaran/uji-coba"}
+          <a href="/anggaran/uji-coba" class="btn btn-ghost" style="font-size:11px; padding:4px 10px;">Rekam atau ganti</a>
+        {/if}
+      </div>
+    {/if}
     {@render children()}
   </main>
 </div>

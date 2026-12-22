@@ -117,7 +117,7 @@
   }
 
   async function hapus(id: number, uraian: string) {
-    if (!confirm('Hapus ' + uraian + '?')) return;
+    if (!(await confirm('Hapus ' + uraian + '?'))) return;
     try {
       await invoke("hapus_shs", { id });
       shsList = shsList.filter(s => s.id !== id);

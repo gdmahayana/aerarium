@@ -1,0 +1,274 @@
+use super::tests::{angka, db_baru, db_v9, item_baru};
+use super::*;
+use crate::commands::{anggaran, kegiatan, rincian, ruang_kerja as rk, tahun_anggaran};
+use crate::models::anggaran::TetapkanInput;
+use crate::models::ruang_kerja::{HasilMuat, Isi};
+
+/// Anggaran 1: sub kegiatan A dan B, masing-masing satu item (id 1 dan 2) seharga 100 dan 200.
+fn db_isi() -> Connection {
+    let conn = db_baru();
+    conn.execute_batch("
+        INSERT INTO tahun_anggaran (id, tahun, aktif) VALUES (1, 2027, 1), (2, 2028, 0);
+        INSERT INTO anggaran (id, tahun_anggaran_id) VALUES (1, 1), (2, 2);
+        INSERT INTO sumber_dana (id, tahun_anggaran_id, kode, nama) VALUES (1, 1, 'DAU', 'DAU');
+        INSERT INTO master_program (id, kode, uraian) VALUES (1, 'P', 'Program');
+        INSERT INTO master_kegiatan (id, master_program_id, kode, uraian) VALUES (1, 1, 'K', 'Kegiatan');
+        INSERT INTO master_sub_kegiatan (id, master_kegiatan_id, kode, uraian) VALUES (1, 1, 'A', 'Sub A'), (2, 1, 'B', 'Sub B');
+        INSERT INTO rekening (id, kode, uraian, level) VALUES (1, '5.1', 'Belanja', 1);
+        INSERT INTO shs (id, tahun_anggaran_id, kode, uraian, satuan, harga) VALUES (1, 1, 'S1', 'Kertas', 'rim', 100);
+        INSERT INTO anggaran_sub_kegiatan (id, anggaran_id, master_sub_kegiatan_id, pagu, sumber_dana_id, lokasi) VALUES
+            (1, 1, 1, 1000, 1, 'Amlapura'), (2, 1, 2, 2000, NULL, NULL), (3, 2, 1, 9000, NULL, NULL);
+        INSERT INTO rincian_rekening (id, anggaran_sub_kegiatan_id, rekening_id) VALUES (1, 1, 1), (2, 2, 1);
+        INSERT INTO rincian_pengelompokan (id, rincian_rekening_id, label, sumber_dana_id) VALUES (1, 1, 'x', 1), (2, 2, 'y', NULL);
+        INSERT INTO rincian_keterangan (id, rincian_pengelompokan_id, label) VALUES (1, 1, 'x'), (2, 2, 'y');
+        INSERT INTO rincian_item (id, rincian_keterangan_id, shs_id, uraian, satuan, volume, koef2, satuan2, harga, ppn) VALUES
+            (1, 1, 1, 'Kertas', 'rim', 0.1, 3, 'kali', 100.7, 11), (2, 2, NULL, 'Honor', 'org', 1, NULL, NULL, 200, 0);
+    ").unwrap();
+    conn
+}
+
+fn isi(conn: &Connection) -> Isi {
+    rk::baca_isi(conn, 1).unwrap()
+}
+
+fn harga(conn: &Connection, id: i64, nilai: f64) {
+    conn.execute("UPDATE rincian_item SET harga = ?2 WHERE id = ?1", rusqlite::params![id, nilai]).unwrap();
+}
+
+fn pesan_rekam(conn: &Connection) -> Vec<Option<String>> {
+    rk::get_ruang_kerja(conn, 1).unwrap().rekam.into_iter().map(|r| r.pesan).collect()
+}
+
+fn sehat(conn: &Connection) {
+    assert_eq!(jumlah_relasi_rusak(conn).unwrap(), 0);
+    // Salinan anggaran utama ada tepat selama uji coba aktif
+    assert_eq!(angka(conn, "SELECT COUNT(*) FROM anggaran
+        WHERE (uji_coba_aktif_id IS NULL) != (isi_utama_json IS NULL)"), 0);
+}
+
+#[test]
+fn rekam_lalu_pulihkan_mengembalikan_isi_persis() {
+    let conn = db_isi();
+    let awal = isi(&conn);
+    let id = rk::rekam(&conn, 1, Some("  awal ".into())).unwrap();
+    assert!(rk::rekam(&conn, 1, None).unwrap_err().contains("Tidak ada perubahan"));
+
+    harga(&conn, 1, 555.0);
+    rincian::tambah_rincian_item(&conn, item_baru(2, 7.0)).unwrap();
+    kegiatan::hapus_anggaran_sub_kegiatan(&conn, 1).unwrap();
+    let diubah = isi(&conn);
+    assert!(rk::get_ruang_kerja(&conn, 1).unwrap().belum_direkam);
+
+    assert_eq!(rk::pulihkan_rekam(&conn, id).unwrap(), HasilMuat::default());
+    assert_eq!(isi(&conn), awal);
+    sehat(&conn);
+
+    // Isi sebelum dipulihkan tidak hilang
+    let rekam = rk::get_ruang_kerja(&conn, 1).unwrap().rekam;
+    assert_eq!(rekam.len(), 2);
+    assert!(rekam[0].otomatis && !rekam[1].otomatis);
+    assert_eq!(rekam[1].pesan.as_deref(), Some("awal"));
+    assert_eq!(rekam[0].induk_id, Some(id));
+    rk::pulihkan_rekam(&conn, rekam[0].id).unwrap();
+    assert_eq!(isi(&conn), diubah);
+    // Tahun lain tidak tersentuh
+    assert_eq!(rk::baca_isi(&conn, 2).unwrap().sub_kegiatan[0].pagu, 9000.0);
+}
+
+#[test]
+fn uji_coba_terpisah_dari_anggaran_utama_dan_sesamanya() {
+    let conn = db_isi();
+    let utama = isi(&conn);
+    let a = rk::buat_uji_coba(&conn, 1, "Skenario A", None).unwrap();
+    assert_eq!(isi(&conn), utama);
+    harga(&conn, 1, 1.0);
+    let isi_a = isi(&conn);
+    rk::pindah_uji_coba(&conn, 1, None).unwrap();
+    assert_eq!(isi(&conn), utama);
+    sehat(&conn);
+
+    let b = rk::buat_uji_coba(&conn, 1, "Skenario B", None).unwrap();
+    kegiatan::hapus_anggaran_sub_kegiatan(&conn, 2).unwrap();
+    let baru_b = rincian::tambah_rincian_item(&conn, item_baru(1, 9.0)).unwrap();
+    let isi_b = isi(&conn);
+    rk::pindah_uji_coba(&conn, 1, Some(a)).unwrap();
+    assert_eq!(isi(&conn), isi_a);
+    // Id item baru tidak pernah sama dengan item di skenario lain
+    assert!(rincian::tambah_rincian_item(&conn, item_baru(1, 9.0)).unwrap() > baru_b);
+    rk::pindah_uji_coba(&conn, 1, Some(b)).unwrap();
+    assert_eq!(isi(&conn), isi_b);
+
+    let r = rk::get_ruang_kerja(&conn, 1).unwrap();
+    assert_eq!(r.uji_coba_aktif_id, Some(b));
+    assert_eq!(r.utama, utama.ringkasan());
+    assert_eq!(r.uji_coba[1].ringkasan, isi_b.ringkasan());
+    // Kedua skenario berangkat dari isi yang sama, jadi berbagi satu rekam dasar
+    assert_eq!(r.rekam.len(), 1);
+    assert_eq!(r.uji_coba[0].rekam_dasar_id, r.uji_coba[1].rekam_dasar_id);
+
+    rk::pindah_uji_coba(&conn, 1, None).unwrap();
+    assert_eq!(isi(&conn), utama);
+    sehat(&conn);
+}
+
+#[test]
+fn buang_uji_coba_aktif_kembali_ke_utama() {
+    let conn = db_isi();
+    let utama = isi(&conn);
+    let a = rk::buat_uji_coba(&conn, 1, "A", None).unwrap();
+    harga(&conn, 1, 1.0);
+    rk::rekam(&conn, 1, Some("di A".into())).unwrap();
+    harga(&conn, 1, 2.0);
+    // Skenario B dicabangkan dari A
+    let b = rk::buat_uji_coba(&conn, 1, "B", None).unwrap();
+    rincian::hapus_rincian_item(&conn, 2).unwrap();
+    rk::rekam(&conn, 1, Some("di B".into())).unwrap();
+    let isi_b = isi(&conn);
+
+    rk::pindah_uji_coba(&conn, 1, Some(a)).unwrap();
+    rk::buang_uji_coba(&conn, a).unwrap();
+    assert_eq!(isi(&conn), utama);
+    sehat(&conn);
+    rk::pindah_uji_coba(&conn, 1, Some(b)).unwrap();
+    assert_eq!(isi(&conn), isi_b);
+    let pesan = pesan_rekam(&conn);
+    assert!(pesan.contains(&Some("di B".into())) && !pesan.contains(&Some("di A".into())));
+}
+
+#[test]
+fn terapkan_mengganti_utama_dan_bisa_dibatalkan() {
+    let conn = db_isi();
+    let a = rk::buat_uji_coba(&conn, 1, "A", None).unwrap();
+    rincian::hapus_rincian_item(&conn, 2).unwrap();
+    let isi_a = isi(&conn);
+    rk::pindah_uji_coba(&conn, 1, None).unwrap();
+    // Anggaran utama berubah setelah skenario dibuat, dan item 2 sudah terealisasi
+    harga(&conn, 1, 77.0);
+    rincian::update_realisasi(&conn, 2, 50.0).unwrap();
+    let sebelum = isi(&conn);
+
+    let hasil = rk::terapkan_uji_coba(&conn, a).unwrap();
+    assert_eq!(hasil.realisasi_hilang, 1);
+    assert_eq!(isi(&conn), isi_a);
+    let r = rk::get_ruang_kerja(&conn, 1).unwrap();
+    assert_eq!((r.uji_coba_aktif_id, r.uji_coba.len(), r.belum_direkam), (None, 1, false));
+    assert_eq!(r.rekam[0].pesan.as_deref(), Some("Menerapkan uji coba \"A\""));
+    sehat(&conn);
+
+    rk::pulihkan_rekam(&conn, r.rekam[1].id).unwrap();
+    assert_eq!(isi(&conn), sebelum);
+}
+
+#[test]
+fn terapkan_dari_dalam_uji_coba_memakai_isi_terbaru() {
+    let conn = db_isi();
+    let a = rk::buat_uji_coba(&conn, 1, "A", None).unwrap();
+    harga(&conn, 1, 42.0);
+    let isi_a = isi(&conn);
+    rk::terapkan_uji_coba(&conn, a).unwrap();
+    assert_eq!(isi(&conn), isi_a);
+    sehat(&conn);
+}
+
+#[test]
+fn realisasi_selalu_menurut_anggaran_utama() {
+    let conn = db_isi();
+    let lama = rk::rekam(&conn, 1, None).unwrap();
+    let a = rk::buat_uji_coba(&conn, 1, "A", None).unwrap();
+    assert!(rincian::update_realisasi(&conn, 1, 5.0).unwrap_err().contains("\"A\""));
+    rk::pindah_uji_coba(&conn, 1, None).unwrap();
+    rincian::update_realisasi(&conn, 1, 10.0).unwrap();
+    // Realisasi bukan perubahan rencana
+    assert!(!rk::get_ruang_kerja(&conn, 1).unwrap().belum_direkam);
+
+    rk::pindah_uji_coba(&conn, 1, Some(a)).unwrap();
+    assert_eq!(angka(&conn, "SELECT CAST(realisasi AS INTEGER) FROM rincian_item WHERE id = 1"), 10);
+    rk::pindah_uji_coba(&conn, 1, None).unwrap();
+    rk::pulihkan_rekam(&conn, lama).unwrap();
+    assert_eq!(angka(&conn, "SELECT CAST(realisasi AS INTEGER) FROM rincian_item WHERE id = 1"), 10);
+}
+
+#[test]
+fn penetapan_hanya_dari_utama_dan_berisi_sampai_item() {
+    let conn = db_isi();
+    let input = || TetapkanInput { anggaran_id: 1, jenis: "DPA".into(), nomor: None, tanggal: None, surat_edaran_id: None };
+    let dpa = anggaran::tetapkan(&conn, input()).unwrap();
+    rk::buat_uji_coba(&conn, 1, "A", None).unwrap();
+    assert!(anggaran::tetapkan(&conn, input()).is_err());
+    rk::pindah_uji_coba(&conn, 1, None).unwrap();
+    conn.execute("UPDATE anggaran_sub_kegiatan SET pagu = 1500 WHERE id = 1", []).unwrap();
+    let kedua = anggaran::tetapkan(&conn, input()).unwrap();
+
+    let json: String = conn.query_row("SELECT data_json FROM penetapan WHERE id = ?1", [dpa.id], |r| r.get(0)).unwrap();
+    let simpanan: Isi = serde_json::from_str(&json).unwrap();
+    assert_eq!(simpanan.semua_item().count(), 2);
+    let banding = anggaran::bandingkan_penetapan(&conn, dpa.id, kedua.id).unwrap();
+    assert_eq!((banding.total_pagu_a, banding.total_pagu_b), (3000.0, 3500.0));
+}
+
+#[test]
+fn master_yang_dihapus_tidak_merusak_isi_tersimpan() {
+    let conn = db_isi();
+    let id = rk::rekam(&conn, 1, None).unwrap();
+    for sub in [1, 2] {
+        kegiatan::hapus_anggaran_sub_kegiatan(&conn, sub).unwrap();
+    }
+    conn.execute_batch("DELETE FROM anggaran_sub_kegiatan WHERE id = 3; DELETE FROM shs; DELETE FROM rekening;
+        DELETE FROM sumber_dana; DELETE FROM master_sub_kegiatan WHERE id = 2;").unwrap();
+
+    // Sub kegiatan tidak bisa ditebak induknya: ditolak, dan tidak ada yang berubah
+    let pesan = rk::pulihkan_rekam(&conn, id).unwrap_err();
+    assert!(pesan.contains("Sub kegiatan B Sub B"), "{pesan}");
+    assert_eq!(isi(&conn), Isi::default());
+    assert_eq!(angka(&conn, "SELECT COUNT(*) FROM rekam"), 1);
+
+    conn.execute("INSERT INTO master_sub_kegiatan (master_kegiatan_id, kode, uraian) VALUES (1, 'B', 'Sub B')", []).unwrap();
+    assert_eq!(rk::pulihkan_rekam(&conn, id).unwrap().shs_dilepas, 1);
+    assert_eq!(isi(&conn).semua_item().count(), 2);
+    assert_eq!(isi(&conn).sub_kegiatan[0].rekening[0].kode, "5.1");
+    sehat(&conn);
+}
+
+#[test]
+fn hapus_rekam_menyambung_induk() {
+    let conn = db_isi();
+    let r1 = rk::rekam(&conn, 1, None).unwrap();
+    harga(&conn, 1, 1.0);
+    let r2 = rk::rekam(&conn, 1, None).unwrap();
+    harga(&conn, 1, 2.0);
+    rk::rekam(&conn, 1, None).unwrap();
+    rk::hapus_rekam(&conn, r2).unwrap();
+    assert_eq!(rk::get_ruang_kerja(&conn, 1).unwrap().rekam[0].induk_id, Some(r1));
+}
+
+#[test]
+fn uji_coba_dari_rekam_dan_validasi() {
+    let conn = db_isi();
+    let awal = isi(&conn);
+    let id = rk::rekam(&conn, 1, None).unwrap();
+    harga(&conn, 1, 1.0);
+    let sekarang = isi(&conn);
+    let a = rk::buat_uji_coba(&conn, 1, "Dari awal", Some(id)).unwrap();
+    assert_eq!(isi(&conn), awal);
+    rk::ubah_nama_uji_coba(&conn, a, " Baru ").unwrap();
+    assert_eq!(rk::get_uji_coba_aktif(&conn, 1).unwrap().unwrap().nama, "Baru");
+    rk::pindah_uji_coba(&conn, 1, None).unwrap();
+    assert_eq!(isi(&conn), sekarang);
+
+    assert!(rk::buat_uji_coba(&conn, 1, "  ", None).is_err());
+    assert!(rk::buat_uji_coba(&conn, 2, "x", Some(id)).is_err());
+    assert!(rk::pindah_uji_coba(&conn, 2, Some(a)).is_err());
+    assert!(tahun_anggaran::hapus(&conn, 1).unwrap_err().contains("1 uji coba, 1 rekam"));
+}
+
+#[test]
+fn rekam_berfungsi_di_database_hasil_migrasi() {
+    let conn = db_v9();
+    siapkan(&conn, None).unwrap();
+    let awal = isi(&conn);
+    let a = rk::buat_uji_coba(&conn, 1, "A", None).unwrap();
+    kegiatan::hapus_anggaran_sub_kegiatan(&conn, awal.sub_kegiatan[0].id).unwrap();
+    rk::buang_uji_coba(&conn, a).unwrap();
+    assert_eq!(isi(&conn), awal);
+    sehat(&conn);
+}

@@ -217,6 +217,19 @@
     color: var(--text-3);
   }
 
+  .penanda-uji-coba {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 12px;
+    margin-bottom: 20px;
+    padding: 8px 14px;
+    border: 1px solid var(--warning);
+    border-radius: 8px;
+    font-size: 13px;
+    color: var(--text);
+  }
+
   .divider { border: none; border-top: 1px solid var(--border); }
 
   .alert-error {

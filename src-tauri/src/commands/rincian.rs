@@ -215,6 +215,23 @@ pub fn tambah_rincian_item(conn: &Connection, input: TambahRincianItemInput) -> 
     Ok(conn.last_insert_rowid())
 }
 
+pub fn update_realisasi(conn: &Connection, id: i64, realisasi: f64) -> Result<(), String> {
+    let anggaran_id: i64 = conn.query_row(
+        "SELECT ask.anggaran_id FROM rincian_item ri
+         JOIN rincian_keterangan rk ON rk.id = ri.rincian_keterangan_id
+         JOIN rincian_pengelompokan rp ON rp.id = rk.rincian_pengelompokan_id
+         JOIN rincian_rekening rr ON rr.id = rp.rincian_rekening_id
+         JOIN anggaran_sub_kegiatan ask ON ask.id = rr.anggaran_sub_kegiatan_id
+         WHERE ri.id = ?1",
+        rusqlite::params![id],
+        |row| row.get(0),
+    ).map_err(|e| e.to_string())?;
+    crate::commands::ruang_kerja::wajib_di_utama(conn, anggaran_id, "Realisasi dicatat")?;
+    conn.execute("UPDATE rincian_item SET realisasi = ?1 WHERE id = ?2", rusqlite::params![realisasi, id])
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 pub fn hapus_rincian_item(conn: &Connection, id: i64) -> Result<(), String> {
     conn.execute("DELETE FROM rincian_item WHERE id = ?1", rusqlite::params![id])
         .map_err(|e| e.to_string())?;
