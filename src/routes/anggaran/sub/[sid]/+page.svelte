@@ -1,6 +1,7 @@
 <script lang="ts">
   import { barisInduk, type Jenjang } from "$lib/rekening";
   import Modal from "$lib/components/Modal.svelte";
+  import DaftarSatuan from "$lib/components/DaftarSatuan.svelte";
   import PilihShs from "$lib/components/PilihShs.svelte";
   import { isiDariShs, type Shs, type ShsDipakai } from "$lib/shs";
   import { tanya } from "$lib/stores/confirm";
@@ -414,6 +415,8 @@
   }
 </script>
 
+<DaftarSatuan />
+
 <!-- Modal Item -->
 <Modal open={showModalItem} judul="Tambah Item Belanja" onclose={() => showModalItem = false}>
 
@@ -447,7 +450,7 @@
           <div style="display:flex; gap:8px; margin-bottom:8px; align-items:center;">
             <span style="font-size:11px; color:var(--text-3); width:16px;">1</span>
             <input class="input" style="flex:1;" type="number" bind:value={fItem.volume} placeholder="Volume" />
-            <input class="input" style="flex:1;" bind:value={fItem.satuan} placeholder="Satuan (Kotak, Lembar...)" />
+            <input class="input" style="flex:1;" list="daftar-satuan" bind:value={fItem.satuan} placeholder="Satuan (Kotak, Lembar...)" />
           </div>
 
           <!-- Koef 2 -->
@@ -455,7 +458,7 @@
             <div style="display:flex; gap:8px; margin-bottom:8px; align-items:center;">
               <span style="font-size:11px; color:var(--text-3); width:16px;">×</span>
               <input class="input" style="flex:1;" type="number" bind:value={fItem.koef2} placeholder="Volume 2" />
-              <input class="input" style="flex:1;" bind:value={fItem.satuan2} placeholder="Satuan 2" />
+              <input class="input" style="flex:1;" list="daftar-satuan" bind:value={fItem.satuan2} placeholder="Satuan 2" />
             </div>
           {/if}
 
@@ -464,7 +467,7 @@
             <div style="display:flex; gap:8px; margin-bottom:8px; align-items:center;">
               <span style="font-size:11px; color:var(--text-3); width:16px;">×</span>
               <input class="input" style="flex:1;" type="number" bind:value={fItem.koef3} placeholder="Volume 3" />
-              <input class="input" style="flex:1;" bind:value={fItem.satuan3} placeholder="Satuan 3" />
+              <input class="input" style="flex:1;" list="daftar-satuan" bind:value={fItem.satuan3} placeholder="Satuan 3" />
             </div>
           {/if}
 
@@ -473,7 +476,7 @@
             <div style="display:flex; gap:8px; margin-bottom:8px; align-items:center;">
               <span style="font-size:11px; color:var(--text-3); width:16px;">×</span>
               <input class="input" style="flex:1;" type="number" bind:value={fItem.koef4} placeholder="Volume 4" />
-              <input class="input" style="flex:1;" bind:value={fItem.satuan4} placeholder="Satuan 4" />
+              <input class="input" style="flex:1;" list="daftar-satuan" bind:value={fItem.satuan4} placeholder="Satuan 4" />
             </div>
           {/if}
 
@@ -541,27 +544,27 @@
           <div style="display:flex; gap:8px; margin-bottom:8px; align-items:center;">
             <span style="font-size:11px; color:var(--text-3); width:16px;">1</span>
             <input class="input" style="flex:1;" type="number" bind:value={fEdit.volume} />
-            <input class="input" style="flex:1;" bind:value={fEdit.satuan} />
+            <input class="input" style="flex:1;" list="daftar-satuan" bind:value={fEdit.satuan} />
           </div>
           {#if koefCountEdit >= 2}
             <div style="display:flex; gap:8px; margin-bottom:8px; align-items:center;">
               <span style="font-size:11px; color:var(--text-3); width:16px;">×</span>
               <input class="input" style="flex:1;" type="number" bind:value={fEdit.koef2} />
-              <input class="input" style="flex:1;" bind:value={fEdit.satuan2} />
+              <input class="input" style="flex:1;" list="daftar-satuan" bind:value={fEdit.satuan2} />
             </div>
           {/if}
           {#if koefCountEdit >= 3}
             <div style="display:flex; gap:8px; margin-bottom:8px; align-items:center;">
               <span style="font-size:11px; color:var(--text-3); width:16px;">×</span>
               <input class="input" style="flex:1;" type="number" bind:value={fEdit.koef3} />
-              <input class="input" style="flex:1;" bind:value={fEdit.satuan3} />
+              <input class="input" style="flex:1;" list="daftar-satuan" bind:value={fEdit.satuan3} />
             </div>
           {/if}
           {#if koefCountEdit >= 4}
             <div style="display:flex; gap:8px; margin-bottom:8px; align-items:center;">
               <span style="font-size:11px; color:var(--text-3); width:16px;">×</span>
               <input class="input" style="flex:1;" type="number" bind:value={fEdit.koef4} />
-              <input class="input" style="flex:1;" bind:value={fEdit.satuan4} />
+              <input class="input" style="flex:1;" list="daftar-satuan" bind:value={fEdit.satuan4} />
             </div>
           {/if}
           {#if koefCountEdit < 4}

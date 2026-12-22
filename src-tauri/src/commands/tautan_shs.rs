@@ -260,14 +260,20 @@ pub fn terapkan_harga(conn: &Connection, anggaran_id: i64, item_ids: &[i64]) -> 
 
 /// Hapus SHS. Item yang memakainya tetap ada dengan uraian dan harganya, lalu dicocokkan
 /// lagi dengan SHS lain. Mengembalikan jumlah item yang memakainya.
-pub fn hapus_shs(conn: &Connection, id: i64) -> Result<usize, String> {
+pub fn hapus_shs(conn: &Connection, ids: &[i64]) -> Result<usize, String> {
     let hapus = || -> rusqlite::Result<usize> {
         let tx = conn.unchecked_transaction()?;
-        let tahun_id: i64 = tx.query_row("SELECT tahun_anggaran_id FROM shs WHERE id = ?1", [id], |r| r.get(0))?;
-        let n = tx.execute("UPDATE rincian_item SET shs_id = NULL WHERE shs_id = ?1", params![id])?;
-        tx.execute("DELETE FROM shs WHERE id = ?1", [id])?;
+        let mut tahun = HashSet::new();
+        let mut n = 0;
+        for id in ids {
+            tahun.insert(tx.query_row("SELECT tahun_anggaran_id FROM shs WHERE id = ?1", [id], |r| r.get::<_, i64>(0))?);
+            n += tx.execute("UPDATE rincian_item SET shs_id = NULL WHERE shs_id = ?1", params![id])?;
+            tx.execute("DELETE FROM shs WHERE id = ?1", [id])?;
+        }
         if n > 0 {
-            cocokkan_tahun(&tx, tahun_id)?;
+            for id in tahun {
+                cocokkan_tahun(&tx, id)?;
+            }
         }
         tx.commit()?;
         Ok(n)
@@ -380,9 +386,9 @@ mod tests {
         shs(&conn, 10, "Pena", "", "Buah", 10.0);
         cocokkan(&conn, 1).unwrap();
         shs(&conn, 11, "Pena", "", "Buah", 10.0);
-        assert_eq!(hapus_shs(&conn, 10).unwrap(), 1);
+        assert_eq!(hapus_shs(&conn, &[10]).unwrap(), 1);
         assert_eq!(tautan(&conn)[1], Some(11));
-        assert_eq!(hapus_shs(&conn, 11).unwrap(), 1);
+        assert_eq!(hapus_shs(&conn, &[11]).unwrap(), 1);
         assert_eq!(tautan(&conn)[1], None);
     }
 

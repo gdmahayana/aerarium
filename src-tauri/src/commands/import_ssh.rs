@@ -1,7 +1,9 @@
-use calamine::{open_workbook, DataType, Reader, Xlsx};
+use calamine::{open_workbook, Data, DataType, Reader, Xlsx};
 use rusqlite::{Connection, OptionalExtension};
+use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 
+use super::impor_pagu::baca_rupiah;
 use super::tautan_shs;
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -29,6 +31,166 @@ pub struct ImportResult {
     pub rekening_inserted: usize,
     /// Item rincian yang baru terhubung ke SHS
     pub item_tertaut: usize,
+    /// Baris dari impor lama yang kolomnya bergeser, dibuang karena isinya sudah diganti
+    pub rusak_dibersihkan: usize,
+    /// SHS resmi sejenis dari impor sebelumnya yang tidak ada di file ini. Tidak dihapus
+    /// tanpa ditanya.
+    pub tidak_di_file: Vec<i64>,
+    /// Tahun yang tertulis di judul file
+    pub tahun_file: Option<i64>,
+}
+
+/// Kode bertingkat seperti `8.1.02.02.01.0006.00005`.
+fn seperti_kode(s: &str) -> bool {
+    s.contains('.') && s.split('.').all(|b| !b.is_empty() && b.bytes().all(|c| c.is_ascii_digit()))
+}
+
+fn sel(row: &[Data], i: usize) -> String {
+    match row.get(i) {
+        // ID dan kode yang tersimpan sebagai angka tidak boleh menjadi "4548378.0"
+        Some(c) => c.get_float().filter(|f| f.fract() == 0.0).map(|f| (f as i64).to_string())
+            .unwrap_or_else(|| c.to_string().trim().to_string()),
+        None => String::new(),
+    }
+}
+
+fn baca_harga(row: &[Data], i: usize) -> Option<f64> {
+    let c = row.get(i)?;
+    if let Some(n) = c.get_float().or_else(|| c.get_int().map(|n| n as f64)) {
+        return Some(n);
+    }
+    let teks = c.to_string();
+    let teks = teks.trim();
+    // "32,851,000.00": titik diikuti dua angka di akhir hanya mungkin desimal
+    match teks.rsplit_once('.') {
+        Some((bulat, sen)) if sen.len() == 2 => format!("{}.{sen}", bulat.replace(',', "")).parse().ok(),
+        _ => baca_rupiah(teks),
+    }
+}
+
+/// Letak tiap kolom di file.
+struct Kolom {
+    kode_kelompok: Option<usize>,
+    uraian_kelompok: Option<usize>,
+    id_sipd: Option<usize>,
+    kode: usize,
+    uraian: usize,
+    spesifikasi: Option<usize>,
+    satuan: usize,
+    harga: usize,
+    rekening: Option<usize>,
+}
+
+/// Susunan ekspor SIPD sebelum 2027, dipakai bila judul kolomnya tidak dikenali.
+const KOLOM_LAMA: Kolom = Kolom {
+    kode_kelompok: Some(0), uraian_kelompok: Some(1), id_sipd: Some(2), kode: 3, uraian: 4,
+    spesifikasi: Some(5), satuan: 6, harga: 7, rekening: Some(8),
+};
+
+/// Kolom menurut judulnya, atau nama judul wajib yang tidak ada.
+fn baca_judul_kolom(row: &[Data]) -> Result<Kolom, Vec<&'static str>> {
+    let judul: Vec<String> = row
+        .iter()
+        .map(|c| c.to_string().to_lowercase().chars().filter(|c| c.is_alphanumeric()).collect())
+        .collect();
+    let cari = |nama: &[&str]| judul.iter().position(|j| nama.contains(&j.as_str()));
+    let wajib = [
+        ("Kode", cari(&["kode", "kodebarang", "kodestandarharga"])),
+        ("Uraian", cari(&["uraian", "uraianbarang", "uraianstandarharga"])),
+        ("Satuan", cari(&["satuan"])),
+        ("Harga Satuan", cari(&["harga", "hargarp", "hargasatuan", "hargasatuanrp"])),
+    ];
+    let [(_, Some(kode)), (_, Some(uraian)), (_, Some(satuan)), (_, Some(harga))] = wajib else {
+        return Err(wajib.iter().filter(|w| w.1.is_none()).map(|w| w.0).collect());
+    };
+    Ok(Kolom {
+        kode_kelompok: cari(&["kodekelompok", "kodekelompokbarang"]),
+        uraian_kelompok: cari(&["uraiankelompok", "uraiankelompokbarang"]),
+        id_sipd: cari(&["idstandarharga", "idsipd", "id"]),
+        kode, uraian, satuan, harga,
+        spesifikasi: cari(&["spesifikasi"]),
+        rekening: cari(&["koderekening", "rekening"]),
+    })
+}
+
+/// Baris isi pertama dan letak kolomnya. File yang tidak dikenali ditolak supaya isinya
+/// tidak tersimpan di kolom yang salah.
+fn cari_kolom(baris: &[&[Data]]) -> Result<(usize, Kolom), String> {
+    let mut kurang: Option<Vec<&str>> = None;
+    for (i, row) in baris.iter().take(20).enumerate() {
+        match baca_judul_kolom(row) {
+            Ok(kolom) => return Ok((i + 1, kolom)),
+            Err(k) if k.len() <= 2 => { kurang.get_or_insert(k); }
+            Err(_) => {}
+        }
+    }
+    let ada_huruf = |s: String| s.chars().any(char::is_alphabetic);
+    let isi = baris.get(1..).unwrap_or_default();
+    let cocok = isi
+        .iter()
+        .filter(|r| {
+            seperti_kode(&sel(r, KOLOM_LAMA.kode)) && ada_huruf(sel(r, KOLOM_LAMA.uraian))
+                && ada_huruf(sel(r, KOLOM_LAMA.satuan)) && baca_harga(r, KOLOM_LAMA.harga).is_some()
+        })
+        .count();
+    if kurang.is_none() && cocok > 0 && cocok * 2 >= isi.len() {
+        return Ok((1, KOLOM_LAMA));
+    }
+    let kurang = kurang.unwrap_or_else(|| vec!["Kode", "Uraian", "Satuan", "Harga Satuan"]);
+    Err(format!("Tidak ada yang diimpor: judul kolom {} tidak ditemukan di file ini.", kurang.join(", ")))
+}
+
+#[derive(Default)]
+struct Judul {
+    jenis: Option<&'static str>,
+    tahun: Option<i64>,
+}
+
+/// Judul di atas tabel, mis. "Standar Biaya Umum (SBU)" dan "Tahun Anggaran 2027".
+fn baca_judul(baris: &[&[Data]]) -> Judul {
+    let mut judul = Judul::default();
+    for teks in baris.iter().flat_map(|r| r.iter()).map(|c| c.to_string()) {
+        for jenis in ["SSH", "SBU", "HSPK", "ASB"] {
+            if teks.contains(&format!("({jenis})")) {
+                judul.jenis = Some(jenis);
+            }
+        }
+        if let Some(tahun) = teks.trim().strip_prefix("Tahun Anggaran").and_then(|t| t.trim().parse().ok()) {
+            judul.tahun = Some(tahun);
+        }
+    }
+    judul
+}
+
+/// Impor lama membaca format SIPD 2027 bergeser satu kolom: uraiannya berisi kode,
+/// harganya 0, dan harga aslinya masuk sebagai kode rekening. Satuan dan rekeningnya tidak tersimpan,
+/// jadi hanya bisa diganti dengan impor ulang.
+fn bersihkan_bergeser(conn: &Connection, tahun_id: i64, jenis: &str) -> rusqlite::Result<usize> {
+    let calon: Vec<(i64, String)> = conn
+        .prepare("SELECT id, uraian FROM shs WHERE tahun_anggaran_id = ?1 AND jenis = ?2 AND sumber = 'resmi' AND harga = 0")?
+        .query_map(rusqlite::params![tahun_id, jenis], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut n = 0;
+    for (id, _) in calon.iter().filter(|(_, uraian)| seperti_kode(uraian) || uraian == "Kode") {
+        conn.execute("UPDATE rincian_item SET shs_id = NULL WHERE shs_id = ?1", [id])?;
+        n += conn.execute("DELETE FROM shs WHERE id = ?1", [id])?;
+    }
+    if n > 0 {
+        // Harga yang sempat tercatat sebagai rekening. Akun rekening selalu satu angka.
+        conn.execute(
+            "DELETE FROM rekening WHERE kode <> '' AND kode NOT GLOB '[0-9]' AND kode NOT GLOB '[0-9].*' AND uraian = kode
+                AND id NOT IN (SELECT rekening_id FROM rincian_rekening)",
+            [],
+        )?;
+        let kelompok: Vec<(i64, String)> = conn
+            .prepare("SELECT id, uraian FROM kode_barang")?
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        for (id, _) in kelompok.iter().filter(|(_, uraian)| seperti_kode(uraian) || uraian == "Kode Kelompok") {
+            conn.execute("DELETE FROM kode_barang WHERE id = ?1", [id])?;
+        }
+    }
+    Ok(n)
 }
 
 pub fn import_shs_from_excel(
@@ -50,6 +212,14 @@ pub fn import_shs_from_excel(
         .worksheet_range(&sheet_name)
         .map_err(|e| format!("Gagal baca sheet: {}", e))?;
 
+    let baris: Vec<&[Data]> =
+        range.rows().filter(|r| r.iter().any(|c| !c.to_string().trim().is_empty())).collect();
+    let (awal, kolom) = cari_kolom(&baris)?;
+    let judul = baca_judul(&baris[..awal]);
+    if let Some(j) = judul.jenis.filter(|j| *j != jenis) {
+        return Err(format!("Tidak ada yang diimpor: file ini berisi {j}, tetapi jenis yang dipilih {jenis}."));
+    }
+
     // Satu transaksi: file yang gagal di tengah tidak meninggalkan SHS setengah jadi
     let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
     let conn: &Connection = &tx;
@@ -61,36 +231,30 @@ pub fn import_shs_from_excel(
         kode_barang_inserted: 0,
         rekening_inserted: 0,
         item_tertaut: 0,
+        rusak_dibersihkan: 0,
+        tidak_di_file: Vec::new(),
+        tahun_file: judul.tahun,
     };
 
-    for row in range.rows().skip(1) {
-        // Kolom: A=kode_kelompok B=uraian_kelompok C=id_sipd D=kode E=uraian F=spesifikasi G=satuan H=harga I=kode_rekening
-        let kode_kelompok = row.get(0).map(|c| c.to_string()).filter(|s| !s.is_empty());
-        let uraian_kelompok = row.get(1).map(|c| c.to_string()).filter(|s| !s.is_empty());
-        let id_sipd = row.get(2).map(|c| {
-            if let Some(f) = c.get_float() {
-                (f as i64).to_string()
-            } else {
-                c.to_string()
-            }
-        }).filter(|s| !s.is_empty());
-        let kode = match row.get(3) {
-            Some(c) => c.to_string(),
-            None => continue,
-        };
-        let uraian = match row.get(4) {
-            Some(c) => c.to_string(),
-            None => continue,
-        };
-        let spesifikasi = row.get(5).map(|c| c.to_string()).filter(|s| !s.is_empty());
-        let satuan = row.get(6).map(|c| c.to_string()).unwrap_or_default();
-        let harga = row.get(7).and_then(|c| c.get_float()).unwrap_or(0.0);
-        let kode_rekening_raw = row.get(8).map(|c| c.to_string()).filter(|s| !s.is_empty());
+    result.rusak_dibersihkan =
+        bersihkan_bergeser(conn, tahun_anggaran_id, jenis).map_err(|e| e.to_string())?;
 
-        if kode.is_empty() || uraian.is_empty() {
+    let mut di_file: HashSet<i64> = HashSet::new();
+    for row in &baris[awal..] {
+        let isian = |i: Option<usize>| i.map(|i| sel(row, i)).filter(|s| !s.is_empty());
+        let (kode, uraian, satuan) = (sel(row, kolom.kode), sel(row, kolom.uraian), sel(row, kolom.satuan));
+        let (kode_kelompok, uraian_kelompok) = (isian(kolom.kode_kelompok), isian(kolom.uraian_kelompok));
+        let (id_sipd, spesifikasi) = (isian(kolom.id_sipd), isian(kolom.spesifikasi));
+        // Satu sel bisa memuat beberapa kode, dipisah koma atau baris baru
+        let rekening: Vec<String> = isian(kolom.rekening)
+            .map(|s| s.split([',', ';', '\n', '\r']).map(|k| k.trim().to_string()).filter(|k| !k.is_empty()).collect())
+            .unwrap_or_default();
+
+        // Harga yang tidak terbaca tidak disimpan sebagai Rp0
+        let Some(harga) = baca_harga(row, kolom.harga).filter(|_| !kode.is_empty() && !uraian.is_empty()) else {
             result.skipped += 1;
             continue;
-        }
+        };
 
         // 1. Upsert kode_barang dari kode_kelompok
         if let (Some(kk), Some(uk)) = (&kode_kelompok, &uraian_kelompok) {
@@ -105,9 +269,7 @@ pub fn import_shs_from_excel(
         }
 
         // Rekening utama = yang pertama dalam list
-        let kode_rekening_utama = kode_rekening_raw.as_ref().map(|s| {
-            s.split(',').next().unwrap_or("").trim().to_string()
-        }).filter(|s| !s.is_empty());
+        let kode_rekening_utama = rekening.first();
 
         // 2. Upsert shs. SHS yang sama dikenali dari id_sipd; tanpa id_sipd, dari kode dan
         // isinya, supaya impor ulang memperbarui harga dan bukan menggandakan.
@@ -151,18 +313,24 @@ pub fn import_shs_from_excel(
         };
 
         // 3. Insert semua kode_rekening ke shs_rekening
-        if let Some(ref rekening_str) = kode_rekening_raw {
-            for kr in rekening_str.split(',') {
-                let kr = kr.trim();
-                if kr.is_empty() { continue; }
-                conn.execute(
-                    "INSERT INTO shs_rekening (shs_id, kode_rekening) VALUES (?1, ?2)",
-                    rusqlite::params![shs_id, kr],
-                ).map_err(|e| format!("Gagal insert shs_rekening: {}", e))?;
-                result.rekening_inserted += 1;
-            }
+        for kr in &rekening {
+            conn.execute(
+                "INSERT INTO shs_rekening (shs_id, kode_rekening) VALUES (?1, ?2)",
+                rusqlite::params![shs_id, kr],
+            ).map_err(|e| format!("Gagal insert shs_rekening: {}", e))?;
+            result.rekening_inserted += 1;
         }
+        di_file.insert(shs_id);
     }
+
+    // SHS yang diinput manual tidak punya id_sipd, jadi tidak dianggap tertinggal
+    result.tidak_di_file = conn
+        .prepare("SELECT id FROM shs WHERE tahun_anggaran_id = ?1 AND jenis = ?2 AND sumber = 'resmi' AND id_sipd IS NOT NULL")
+        .and_then(|mut s| s.query_map(rusqlite::params![tahun_anggaran_id, jenis], |r| r.get(0))?.collect::<rusqlite::Result<Vec<i64>>>())
+        .map_err(|e| e.to_string())?
+        .into_iter()
+        .filter(|id| !di_file.contains(id))
+        .collect();
 
     // 4. Populate tabel rekening dari shs_rekening yang baru diinsert
     populate_rekening_dari_shs(conn)?;
@@ -343,37 +511,115 @@ mod tests {
         conn
     }
 
-    /// File SHS berformat ekspor SIPD: satu baris Honor, satu baris Sewa tanpa ID.
-    fn file(nama: &str, harga: f64) -> String {
-        let mut buku = rust_xlsxwriter::Workbook::new();
-        let lembar = buku.add_worksheet();
-        for (baris, id, uraian) in [(1, "77", "Honor"), (2, "", "Sewa")] {
-            for (kolom, isi) in ["1", "Kelompok", id, "K.1", uraian, "", "Kali"].iter().enumerate() {
-                lembar.write(baris, kolom as u16, *isi).unwrap();
-            }
-            lembar.write(baris, 7, harga).unwrap();
-            lembar.write(baris, 8, "5.1.02, 5.1.03").unwrap();
-        }
-        lembar.write(0, 0, "Kode").unwrap();
+    fn simpan(mut buku: rust_xlsxwriter::Workbook, nama: &str) -> String {
         let path = std::env::temp_dir().join(format!("aerarium-{}-{nama}.xlsx", std::process::id()));
         buku.save(&path).unwrap();
         path.to_string_lossy().into_owned()
     }
 
+    /// Format ekspor Aerarium dan SIPD lama: satu baris Honor, satu baris Sewa tanpa ID.
+    fn file_lama(nama: &str, harga: f64, judul: &[&str]) -> String {
+        let mut buku = rust_xlsxwriter::Workbook::new();
+        let lembar = buku.add_worksheet();
+        lembar.write_row(0, 0, judul.iter().copied()).unwrap();
+        for (baris, id, uraian) in [(1, "77", "Honor"), (2, "", "Sewa")] {
+            lembar.write_row(baris, 0, ["8.1.02", "Kelompok", id, "8.1.02.01", uraian, "", "Kali"]).unwrap();
+            lembar.write(baris, 7, harga).unwrap();
+            lembar.write(baris, 8, "5.1.02, 5.1.03").unwrap();
+        }
+        simpan(buku, nama)
+    }
+
+    const JUDUL_LAMA: [&str; 9] =
+        ["kode_kelompok", "uraian_kelompok", "id_sipd", "kode", "uraian", "spesifikasi", "satuan", "harga", "kode_rekening"];
+
+    /// Format SIPD 2027: tiga baris judul, lalu judul kolom di baris 4.
+    fn file_2027(nama: &str, jenis: &str) -> String {
+        let mut buku = rust_xlsxwriter::Workbook::new();
+        let lembar = buku.add_worksheet();
+        lembar.write(0, 0, format!("Standar Biaya Umum ({jenis})")).unwrap();
+        lembar.write(2, 0, "Tahun Anggaran 2027").unwrap();
+        lembar.write_row(3, 0, ["No", "Kode Kelompok", "Uraian Kelompok", "ID Standar Harga", "Kode", "Uraian",
+            "Spesifikasi", "Satuan", "Harga Satuan (Rp)", "TKDN\n(%)", "Kode Rekening", "Status"]).unwrap();
+        for (baris, id, uraian) in [(4, "77", "Honor"), (5, "78", "Sewa")] {
+            lembar.write(baris, 0, baris - 3).unwrap();
+            lembar.write_row(baris, 1, ["8.1.02", "Kelompok", id, "8.1.02.01", uraian, "", "Kali"]).unwrap();
+            lembar.write(baris, 8, 100.0).unwrap();
+            lembar.write(baris, 9, 100.0).unwrap();
+            lembar.write(baris, 10, "5.1.02\n5.1.03").unwrap();
+        }
+        simpan(buku, nama)
+    }
+
     #[test]
     fn impor_menghubungkan_item_lama_dan_impor_ulang_memperbarui_harga() {
         let conn = db();
-        let path = file("shs", 100.0);
+        let path = file_lama("shs", 100.0, &JUDUL_LAMA);
         let h = import_shs_from_excel(&conn, &path, 1, "SBU").unwrap();
         assert_eq!((h.inserted, h.updated, h.item_tertaut), (2, 0, 1));
         assert!(tautan_shs::get_selisih_harga(&conn, 1).unwrap().is_empty());
 
-        let path = file("shs", 120.0);
+        let path = file_lama("shs", 120.0, &["A", "B"]);
         let h = import_shs_from_excel(&conn, &path, 1, "SBU").unwrap();
         std::fs::remove_file(path).unwrap();
         assert_eq!((h.inserted, h.updated, h.item_tertaut), (0, 2, 0));
         let s = tautan_shs::get_selisih_harga(&conn, 1).unwrap();
         assert_eq!((s.len(), s[0].harga_item, s[0].harga_shs), (1, 100.0, 120.0));
+    }
+
+    #[test]
+    fn format_2027_terbaca_dan_baris_bergeser_dibersihkan() {
+        let conn = db();
+        // Keadaan setelah impor lama: kolom bergeser, harga menjadi rekening
+        conn.execute_batch("
+            INSERT INTO shs (id, tahun_anggaran_id, jenis, sumber, kode, uraian, spesifikasi, satuan, harga, id_sipd) VALUES
+                (50, 1, 'SBU', 'resmi', '77', '8.1.02.01', 'Honor', '', 0, 'Kelompok'),
+                (51, 1, 'SSH', 'resmi', '1.1.12', 'Meja', NULL, 'Buah', 0, '9'),
+                (52, 1, 'SBU', 'resmi', 'ID Standar Harga', 'Kode', 'Uraian', 'Spesifikasi', 0, 'Uraian Kelompok'),
+                (53, 1, 'SBU', 'resmi', '8.1.02.09', 'Honor lama', NULL, 'Kali', 90, '70');
+            INSERT INTO shs_rekening (shs_id, kode_rekening) VALUES (50, '329400');
+            INSERT INTO rekening (kode, uraian, level) VALUES ('329400', '329400', 1), ('Harga Satuan (Rp)', 'Harga Satuan (Rp)', 1);
+            INSERT INTO kode_barang (kode, uraian) VALUES ('1', '8.1.02'), ('No', 'Kode Kelompok');
+            UPDATE rincian_item SET shs_id = 50;
+        ").unwrap();
+        let path = file_2027("sbu", "SBU");
+        let h = import_shs_from_excel(&conn, &path, 1, "SBU").unwrap();
+        std::fs::remove_file(path).unwrap();
+        assert_eq!((h.inserted, h.rusak_dibersihkan, h.item_tertaut, h.skipped), (2, 2, 1, 0));
+        assert_eq!((h.tahun_file, h.tidak_di_file.as_slice()), (Some(2027), [53].as_slice()));
+        let s = &search_shs(&conn, 1, "honor", "resmi", None, 5).unwrap()[0];
+        assert_eq!((s.kode.as_str(), s.satuan.as_str(), s.harga), ("8.1.02.01", "Kali", 100.0));
+        assert_eq!((s.id_sipd.as_deref(), s.kode_kelompok.as_deref(), s.uraian_kelompok.as_deref()),
+            (Some("77"), Some("8.1.02"), Some("Kelompok")));
+        assert_eq!(s.kode_rekening.as_deref(), Some("5.1.02"));
+        let n = |sql: &str| conn.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
+        assert_eq!(get_shs_rekening(&conn, s.id).unwrap(), ["5.1.02", "5.1.03"]);
+        assert_eq!(n("SELECT COUNT(*) FROM rekening WHERE kode IN ('329400', 'Harga Satuan (Rp)', '100')"), 0);
+        assert_eq!(n("SELECT COUNT(*) FROM kode_barang"), 1);
+        assert_eq!(n("SELECT COUNT(*) FROM shs WHERE id = 51"), 1);
+        assert_eq!(n("SELECT COUNT(*) FROM rincian_item WHERE harga = 100"), 1);
+    }
+
+    #[test]
+    fn file_yang_tidak_dikenali_ditolak_tanpa_mengubah_apa_pun() {
+        let conn = db();
+        let mut buku = rust_xlsxwriter::Workbook::new();
+        buku.add_worksheet().write_row(0, 0, ["Kode", "Uraian", "Satuan", "Nilai"]).unwrap();
+        for (path, pesan) in [(simpan(buku, "asing"), "Harga Satuan"), (file_2027("ssh", "SSH"), "berisi SSH")] {
+            let galat = import_shs_from_excel(&conn, &path, 1, "SBU").unwrap_err();
+            std::fs::remove_file(path).unwrap();
+            assert!(galat.contains(pesan), "{galat}");
+        }
+        assert_eq!(conn.query_row("SELECT COUNT(*) FROM shs", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
+    }
+
+    #[test]
+    fn harga_berupa_teks_terbaca() {
+        let harga = |s: &str| baca_harga(&[Data::String(s.into())], 0);
+        assert_eq!(harga("32,851,000.00"), Some(32_851_000.0));
+        assert_eq!(harga("329.400"), Some(329_400.0));
+        assert_eq!(harga("329.400,50"), Some(329_400.5));
+        assert_eq!(harga("Tahun"), None);
     }
 
     #[test]
