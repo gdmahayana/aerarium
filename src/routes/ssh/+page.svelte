@@ -1,4 +1,5 @@
 <script lang="ts">
+  import DaftarSatuan from "$lib/components/DaftarSatuan.svelte";
   import Modal from "$lib/components/Modal.svelte";
   import NamaRekening from "$lib/components/NamaRekening.svelte";
   import { cariNama, kamusRekening, muatKamus } from "$lib/rekening";
@@ -225,6 +226,8 @@
   }
 </script>
 
+<DaftarSatuan />
+
 <!-- Modal pilih jenis sebelum import -->
 <Modal open={showModalImport} judul="Import SHS Resmi" lebar={420} onclose={() => showModalImport = false}>
       <p style="font-size:12px; color:var(--text-3); margin:0 0 20px;">Pilih jenis SHS sesuai file Excel yang akan diimport. Kolom dibaca dari judulnya, jadi format SIPD lama dan 2027 sama-sama bisa.</p>
@@ -360,7 +363,7 @@
         </div>
         <div style="flex:0 0 120px;">
           <div class="label" style="margin-bottom:4px;">Satuan</div>
-          <input class="input" bind:value={form.satuan} placeholder="Unit, Kg, Lembar..." />
+          <input class="input" list="daftar-satuan" bind:value={form.satuan} placeholder="Unit, Kg, Lembar..." />
         </div>
         <div style="flex:0 0 160px;">
           <div class="label" style="margin-bottom:4px;">Harga</div>
