@@ -1,5 +1,7 @@
 use serde::{Deserialize, Serialize};
 
+use crate::commands::rekening::Jenjang;
+
 // Sumber Dana
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct SumberDana {
@@ -25,6 +27,9 @@ pub struct RincianRekening {
     pub rekening_id: i64,
     pub rekening_kode: Option<String>,
     pub rekening_uraian: Option<String>,
+    /// Akun sampai rekening ini, untuk menampilkan induknya
+    #[serde(skip_deserializing)]
+    pub jenjang: Vec<Jenjang>,
     pub urutan: i32,
     pub created_at: String,
 }

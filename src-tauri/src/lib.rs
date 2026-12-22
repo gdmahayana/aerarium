@@ -292,20 +292,9 @@ fn import_rekening_bulk(data: Vec<(String, String)>) -> Result<usize, String> {
     let conn = db::init_db().map_err(|e| e.to_string())?;
     let mut count = 0;
     for (kode, uraian) in &data {
-        let kode = kode.trim(); let uraian = uraian.trim();
-        if kode.is_empty() || uraian.is_empty() { continue; }
-        let level = kode.matches('.').count() as i32;
-        let exists: bool = conn.query_row(
-            "SELECT COUNT(*) FROM rekening WHERE kode = ?1",
-            rusqlite::params![kode], |row| row.get::<_,i64>(0),
-        ).unwrap_or(0) > 0;
-        if !exists {
-            conn.execute(
-                "INSERT INTO rekening (kode, uraian, level) VALUES (?1, ?2, ?3)",
-                rusqlite::params![kode, uraian, level],
-            ).map_err(|e| e.to_string())?;
-            count += 1;
-        }
+        if kode.trim().is_empty() || uraian.trim().is_empty() { continue; }
+        let (_, baru, dinamai) = commands::rekening::simpan(&conn, kode, uraian).map_err(|e| e.to_string())?;
+        if baru || dinamai { count += 1; }
     }
     Ok(count)
 }
@@ -343,20 +332,9 @@ fn update_rekening_uraian(id: i64, uraian: String) -> Result<(), String> {
 #[tauri::command]
 fn cari_atau_buat_rekening(kode: String, uraian: String) -> Result<i64, String> {
     let conn = db::init_db().map_err(|e| e.to_string())?;
-    let existing: Result<i64, _> = conn.query_row(
-        "SELECT id FROM rekening WHERE kode = ?1", rusqlite::params![kode], |row| row.get(0),
-    );
-    match existing {
-        Ok(id) => Ok(id),
-        Err(_) => {
-            let level = kode.matches(".").count() as i32;
-            conn.execute(
-                "INSERT INTO rekening (kode, uraian, level) VALUES (?1, ?2, ?3)",
-                rusqlite::params![kode, uraian, level],
-            ).map_err(|e| format!("Gagal buat rekening: {}", e))?;
-            Ok(conn.last_insert_rowid())
-        }
-    }
+    commands::rekening::simpan(&conn, &kode, &uraian)
+        .map(|(id, ..)| id)
+        .map_err(|e| format!("Gagal buat rekening: {}", e))
 }
 
 // ── Master Program/Kegiatan/Sub Kegiatan ─────────────────────────────────────
@@ -513,6 +491,15 @@ fn get_rekam(anggaran_id: i64) -> Result<Vec<models::ruang_kerja::Rekam>, String
 fn bandingkan(a: commands::bandingkan::Sumber, b: commands::bandingkan::Sumber) -> Result<commands::bandingkan::HasilBandingkan, String> {
     let conn = db::init_db().map_err(|e| e.to_string())?;
     commands::bandingkan::bandingkan(&conn, a, b)
+}
+
+#[tauri::command]
+fn export_bandingkan(
+    a: commands::bandingkan::Sumber, b: commands::bandingkan::Sumber, hanya_berubah: bool, output_path: String,
+) -> Result<(), String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    let hasil = commands::bandingkan::bandingkan(&conn, a, b)?;
+    commands::export::export_bandingkan(&hasil, hanya_berubah, &output_path)
 }
 
 #[tauri::command]
@@ -775,6 +762,7 @@ pub fn run() {
             hapus_anggaran_sub_kegiatan,
             get_rekam,
             bandingkan,
+            export_bandingkan,
             pratinjau_salin,
             salin_anggaran,
             get_ringkasan_sub_kegiatan,

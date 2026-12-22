@@ -2,7 +2,7 @@
   import { tanya } from "$lib/stores/confirm";
   import { invoke } from "@tauri-apps/api/core";
   import { toast } from "$lib/stores/toast";
-  import { bacaRekening } from "$lib/rekening";
+  import { bacaRekening, indukRekening } from "$lib/rekening";
   import { onMount } from "svelte";
 
   interface MasterProgram {
@@ -112,7 +112,7 @@
         return;
       }
       const count = await invoke<number>("import_rekening_bulk", { data });
-      toast.success(`${count} rekening baru diimpor` + (dilewati ? `, ${dilewati} baris dilewati karena bukan rekening` : ""), 8000);
+      toast.success(`${count} rekening ditambah atau dinamai` + (dilewati ? `, ${dilewati} baris dilewati karena bukan rekening` : ""), 8000);
       importCsv = "";
       showImportRekening = false;
       await loadRekening();
@@ -139,6 +139,7 @@
     } catch(e) {}
   }
 
+  let namaRekening = $derived(new Map(rekeningList.map(r => [r.kode, r.uraian])));
   let rekeningFiltered = $derived(
     cariRekening.length < 2 ? rekeningList :
     rekeningList.filter(r =>
@@ -588,7 +589,7 @@
   <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:12px;">
     <div>
       <span class="label">Rekening</span>
-      <span style="font-size:12px; color:var(--text-3); margin-left:8px;">kode rekening yang pernah dipakai</span>
+      <span style="font-size:12px; color:var(--text-3); margin-left:8px;">daftar bawaan dan yang pernah dipakai</span>
     </div>
     <div style="display:flex; gap:8px;">
       <button class="btn btn-ghost" style="font-size:12px;" onclick={() => { showImportRekening = !showImportRekening; showFormRekening = false; }}>⬆ Import CSV</button>
@@ -667,7 +668,14 @@
                     onkeydown={(e) => { if (e.key === 'Enter') simpanEditRekening(rek.id); if (e.key === 'Escape') editRekeningId = null; }}
                     autofocus />
                 {:else}
-                  {rek.uraian}
+                  {#if rek.uraian === rek.kode}
+                    <span style="color:var(--text-3);">(nama belum ada)</span>
+                  {:else}
+                    {rek.uraian}
+                  {/if}
+                  {#if rek.kode.includes(".")}
+                    <div style="font-size:11px; color:var(--text-2); margin-top:2px;">{indukRekening(rek.kode, namaRekening)}</div>
+                  {/if}
                 {/if}
               </td>
               <td style="padding:10px 16px; text-align:right;">

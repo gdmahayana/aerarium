@@ -4,6 +4,7 @@
   import { toast } from "$lib/stores/toast";
   import { formatWaktu } from "$lib/format";
   import type { Rekam } from "$lib/stores/ruang-kerja";
+  import { barisInduk, type Jenjang } from "$lib/rekening";
 
   interface TahunAnggaran { id: number; tahun: number; aktif: boolean; }
   interface Anggaran { id: number; tahun_anggaran_id: number; tahap: string; }
@@ -20,6 +21,7 @@
     | { jenis: "rekam"; id: number }
     | { jenis: "penetapan"; id: number };
 
+  interface Ringkasan { tambah: number; hapus: number; ubah: number; }
   interface Simpul {
     tingkat: "sub_kegiatan" | "rekening" | "pengelompokan" | "keterangan" | "item";
     label: string;
@@ -29,8 +31,22 @@
     status: "tambah" | "hapus" | "ubah" | "sama";
     perubahan: string[];
     anak: Simpul[];
+    /** Hanya di tingkat selain item */
+    ringkasan?: Ringkasan;
+    /** Hanya di tingkat rekening: akun sampai rincian objek */
+    induk?: Jenjang[];
     pagu_a?: number | null;
     pagu_b?: number | null;
+  }
+  interface Rekap {
+    kode: string;
+    level: number;
+    tingkat: string;
+    uraian: string | null;
+    a: number;
+    b: number;
+    selisih: number;
+    berubah: boolean;
   }
   interface Hasil {
     label_a: string;
@@ -40,8 +56,9 @@
     total_pagu_b: number;
     total_rincian_a: number;
     total_rincian_b: number;
-    ringkasan_item: { tambah: number; hapus: number; ubah: number };
+    ringkasan_item: Ringkasan;
     sub_kegiatan: Simpul[];
+    rekap_rekening: Rekap[];
   }
   interface Pilihan { kunci: string; label: string; sumber: Sumber; }
 
@@ -53,6 +70,8 @@
   let kunciB = $state("sekarang");
   let hasil = $state<Hasil | null>(null);
   let hanyaBerubah = $state(true);
+  let tampilan = $state<"sub" | "rekening">("sub");
+  let mengekspor = $state(false);
   let terbuka = $state<Set<string>>(new Set());
 
   onMount(async () => {
@@ -145,9 +164,37 @@
     if (Math.abs(n) < 0.5) return "—";
     return (n > 0 ? "+" : "−") + formatRp(Math.abs(n));
   }
+  // Naik atau turun belum tentu baik atau buruk, jadi cukup dibedakan dari nol
   function warnaSelisih(n: number) {
-    if (Math.abs(n) < 0.5) return "var(--text-3)";
-    return n > 0 ? "#15803d" : "#b91c1c";
+    return Math.abs(n) < 0.5 ? "var(--text-3)" : "var(--text)";
+  }
+  function teksRingkasan(r: Ringkasan | undefined) {
+    if (!r) return "";
+    return [[r.tambah, "baru"], [r.hapus, "dihapus"], [r.ubah, "berubah"]]
+      .filter(([n]) => n)
+      .map(([n, kata]) => `${n} item ${kata}`)
+      .join(", ");
+  }
+
+  async function ekspor() {
+    const a = pilihan.find(p => p.kunci === kunciA);
+    const b = pilihan.find(p => p.kunci === kunciB);
+    if (!a || !b) return;
+    mengekspor = true;
+    try {
+      const { save } = await import("@tauri-apps/plugin-dialog");
+      const outputPath = await save({
+        filters: [{ name: "Excel", extensions: ["xlsx"] }],
+        defaultPath: "Perbandingan_Anggaran.xlsx",
+      });
+      if (!outputPath) return;
+      await invoke("export_bandingkan", { a: a.sumber, b: b.sumber, hanyaBerubah, outputPath });
+      toast.success("Perbandingan tersimpan ke Excel");
+    } catch (e) {
+      toast.error(String(e));
+    } finally {
+      mengekspor = false;
+    }
   }
 
   const statusConfig: Record<string, { label: string; warna: string }> = {
@@ -162,6 +209,7 @@
   let subTampil = $derived(
     hasil ? hasil.sub_kegiatan.map((n, i) => ({ n, i })).filter(({ n }) => !hanyaBerubah || n.status !== "sama") : []
   );
+  let rekapTampil = $derived(hasil ? hasil.rekap_rekening.filter(r => !hanyaBerubah || r.berubah) : []);
   let jumlahSubBerubah = $derived(hasil ? hasil.sub_kegiatan.filter(n => n.status !== "sama").length : 0);
 </script>
 
@@ -179,6 +227,12 @@
       {/if}
       <div style="min-width:0;">
         <div class="uraian" style="font-weight:{tebal ? 600 : 400};">{n.label}</div>
+        {#if n.induk?.length}
+          <div class="keterangan">{barisInduk(n.induk)}</div>
+        {/if}
+        {#if (!buka || n.tingkat === "sub_kegiatan") && n.status === "ubah" && teksRingkasan(n.ringkasan)}
+          <div class="keterangan">{teksRingkasan(n.ringkasan)}</div>
+        {/if}
         {#each n.perubahan as p}
           <div class="perubahan">{p}</div>
         {/each}
@@ -258,11 +312,9 @@
         <div class="ringkas-judul">Perubahan</div>
         {#if hasil.sampai_item}
           <div class="ringkas-nilai" style="font-size:15px;">
-            <span style="color:#15803d;">+{hasil.ringkasan_item.tambah}</span> ·
-            <span style="color:#b91c1c;">−{hasil.ringkasan_item.hapus}</span> ·
-            <span style="color:#b45309;">~{hasil.ringkasan_item.ubah}</span> item
+            {teksRingkasan(hasil.ringkasan_item) || "Tidak ada item yang berubah"}
           </div>
-          <div style="font-size:12px; color:var(--text-3);">baru · dihapus · berubah, di {jumlahSubBerubah} sub kegiatan</div>
+          <div style="font-size:12px; color:var(--text-3);">di {jumlahSubBerubah} sub kegiatan</div>
         {:else}
           <div class="ringkas-nilai" style="font-size:15px;">{jumlahSubBerubah} sub kegiatan</div>
           <div style="font-size:12px; color:var(--text-3);">berubah</div>
@@ -282,9 +334,16 @@
         <input type="checkbox" bind:checked={hanyaBerubah} /> Hanya yang berubah
       </label>
       {#if hasil.sampai_item}
+        <div class="pilih-tampilan">
+          <button class:aktif={tampilan === "sub"} onclick={() => tampilan = "sub"}>Per sub kegiatan</button>
+          <button class:aktif={tampilan === "rekening"} onclick={() => tampilan = "rekening"}>Per rekening</button>
+        </div>
+      {/if}
+      {#if hasil.sampai_item && tampilan === "sub"}
         <button onclick={() => bukaSemua(true)} class="btn btn-ghost" style="font-size:11px;">Buka semua</button>
         <button onclick={() => bukaSemua(false)} class="btn btn-ghost" style="font-size:11px;">Tutup semua</button>
       {/if}
+      <button onclick={ekspor} disabled={mengekspor} class="btn btn-ghost" style="font-size:11px; margin-left:auto;">Ekspor Excel</button>
       {#if memuatHasil}<span style="font-size:11px; color:var(--text-3);">Memperbarui...</span>{/if}
     </div>
 
@@ -297,7 +356,26 @@
         <div class="sel-angka">Selisih</div>
         <div class="sel-status"></div>
       </div>
-      {#if subTampil.length === 0}
+      {#if hasil.sampai_item && tampilan === "rekening"}
+        {#each rekapTampil as r (r.kode)}
+          <div class="baris" class:baris-sub={r.level <= 3}>
+            <div class="sel-label" style="padding-left:{(r.level - 1) * 18 + 8}px;">
+              <div style="min-width:0;">
+                <div class="uraian" style="font-weight:{r.level <= 3 ? 600 : 400};">
+                  {r.kode} — {r.uraian ?? "(nama belum ada di Master Data)"}
+                </div>
+                <div class="keterangan">{r.tingkat}</div>
+              </div>
+            </div>
+            <div class="sel-angka">{formatRp(r.a)}</div>
+            <div class="sel-angka">{formatRp(r.b)}</div>
+            <div class="sel-angka" style="color:{warnaSelisih(r.selisih)}; font-weight:600;">{formatSelisih(r.selisih)}</div>
+            <div class="sel-status"></div>
+          </div>
+        {:else}
+          <div style="padding:24px; text-align:center; font-size:13px; color:var(--text-3);">Tidak ada rekening yang nilainya berubah.</div>
+        {/each}
+      {:else if subTampil.length === 0}
         <div style="padding:24px; text-align:center; font-size:13px; color:var(--text-3);">Tidak ada perbedaan.</div>
       {:else}
         {#each subTampil as { n, i } (i)}
@@ -332,6 +410,13 @@
   .sel-status { padding: 7px 8px; text-align: right; }
   .uraian { color: var(--text); overflow-wrap: anywhere; }
   .coret .uraian { text-decoration: line-through; color: var(--text-3); }
+  .keterangan { font-size: 11px; color: var(--text-2); margin-top: 2px; }
+  .pilih-tampilan { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+  .pilih-tampilan button {
+    background: none; border: none; cursor: pointer; padding: 6px 12px;
+    font: inherit; font-size: 11px; font-weight: 600; color: var(--text-3);
+  }
+  .pilih-tampilan button.aktif { background: var(--accent); color: #fff; }
   .perubahan { font-size: 11px; color: #b45309; margin-top: 2px; }
   .panah {
     background: none; border: none; cursor: pointer; padding: 0; width: 14px;

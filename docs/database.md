@@ -211,6 +211,10 @@ Database harga SSH/SHBJ per tahun anggaran.
 | uraian | TEXT | Uraian rekening |
 | level | INTEGER | Level hierarki |
 
+Katalog bawaan ada di `src-tauri/src/data/rekening.csv`. Nama per tingkat diambil dari
+RKA 2027 cetakan SIPD-RI, ditambah nama umum akun, kelompok, dan jenis. Rekening yang
+belum bernama (uraiannya sama dengan kodenya) diberi nama otomatis bila ada di katalog.
+
 ## Fitur Perbandingan (Diff)
 Tidak memerlukan tabel tambahan — dihitung on-the-fly karena
 setiap dokumen menyimpan salinan penuh rinciannya.

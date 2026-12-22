@@ -375,16 +375,11 @@ fn tulis_rincian(
 }
 
 fn rekening_id(conn: &Connection, rek: &Rekening, hasil: &mut HasilImporRincian) -> rusqlite::Result<i64> {
-    let ada = conn.query_row("SELECT id FROM rekening WHERE kode = ?1", [&rek.kode], |r| r.get(0)).optional()?;
-    if let Some(id) = ada {
-        return Ok(id);
+    let (id, baru, _) = super::rekening::simpan(conn, &rek.kode, &rek.uraian)?;
+    if baru {
+        hasil.rekening_baru.push(rek.kode.clone());
     }
-    conn.execute(
-        "INSERT INTO rekening (kode, uraian, level) VALUES (?1, ?2, ?3)",
-        params![rek.kode, rek.uraian, rek.kode.split('.').count() as i64],
-    )?;
-    hasil.rekening_baru.push(rek.kode.clone());
-    Ok(conn.last_insert_rowid())
+    Ok(id)
 }
 
 /// `Dana Alokasi Umum (DAU)` juga cocok dengan sumber dana berkode atau bernama `DAU`.
