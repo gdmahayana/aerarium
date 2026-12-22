@@ -1,4 +1,5 @@
 use rusqlite::Connection;
+use crate::commands::ruang_kerja;
 use crate::models::anggaran::{
     Anggaran, TahapAnggaran, SuratEdaran, Penetapan,
     BuatSuratEdaranInput, TetapkanInput,
@@ -160,6 +161,7 @@ pub fn get_penetapan(conn: &Connection, anggaran_id: i64) -> Result<Vec<Penetapa
 }
 
 pub fn tetapkan(conn: &Connection, input: TetapkanInput) -> Result<Penetapan, String> {
+    ruang_kerja::wajib_di_utama(conn, input.anggaran_id, "Penetapan dibuat")?;
     let data_json = ambil_snapshot(conn, input.anggaran_id)?;
     conn.execute(
         "INSERT INTO penetapan (anggaran_id, jenis, nomor, tanggal, surat_edaran_id, data_json)
@@ -193,37 +195,10 @@ pub fn tetapkan(conn: &Connection, input: TetapkanInput) -> Result<Penetapan, St
 
 fn ambil_snapshot(conn: &Connection, anggaran_id: i64) -> Result<String, String> {
     let anggaran = get_by_id(conn, anggaran_id)?;
-    let mut stmt = conn.prepare(
-        "SELECT ask.id, ask.master_sub_kegiatan_id, msk.kode, msk.uraian, ask.pagu,
-            COALESCE((
-                SELECT SUM(ri.volume * COALESCE(ri.koef2,1.0) * COALESCE(ri.koef3,1.0)
-                    * COALESCE(ri.koef4,1.0) * ri.harga * (1.0 + ri.ppn/100.0))
-                FROM rincian_rekening rrek
-                JOIN rincian_pengelompokan rp ON rp.rincian_rekening_id = rrek.id
-                JOIN rincian_keterangan rk ON rk.rincian_pengelompokan_id = rp.id
-                JOIN rincian_item ri ON ri.rincian_keterangan_id = rk.id
-                WHERE rrek.anggaran_sub_kegiatan_id = ask.id
-            ), 0.0)
-         FROM anggaran_sub_kegiatan ask
-         JOIN master_sub_kegiatan msk ON msk.id = ask.master_sub_kegiatan_id
-         WHERE ask.anggaran_id = ?1 ORDER BY msk.kode"
-    ).map_err(|e| e.to_string())?;
-    let sub_kegiatan: Vec<serde_json::Value> = stmt.query_map(
-        rusqlite::params![anggaran_id], |row| {
-            Ok(serde_json::json!({
-                "ask_id": row.get::<_,i64>(0)?,
-                "master_sub_kegiatan_id": row.get::<_,i64>(1)?,
-                "kode": row.get::<_,String>(2)?,
-                "uraian": row.get::<_,String>(3)?,
-                "pagu": row.get::<_,f64>(4)?,
-                "total_rincian": row.get::<_,f64>(5)?,
-            }))
-        }
-    ).map_err(|e| e.to_string())?
-    .filter_map(|r| r.ok()).collect();
+    let isi = ruang_kerja::baca_isi(conn, anggaran_id)?;
     Ok(serde_json::json!({
         "anggaran": {"id": anggaran.id, "tahun_anggaran_id": anggaran.tahun_anggaran_id, "tahap": anggaran.tahap.as_str()},
-        "sub_kegiatan": sub_kegiatan,
+        "sub_kegiatan": isi.sub_kegiatan,
     }).to_string())
 }
 

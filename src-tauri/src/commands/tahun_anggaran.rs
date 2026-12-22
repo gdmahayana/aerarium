@@ -54,6 +54,8 @@ pub fn hapus(conn: &Connection, id: i64) -> Result<(), String> {
         ("sub kegiatan", "SELECT COUNT(*) FROM anggaran_sub_kegiatan t JOIN anggaran a ON a.id = t.anggaran_id WHERE a.tahun_anggaran_id = ?1"),
         ("surat edaran", "SELECT COUNT(*) FROM surat_edaran t JOIN anggaran a ON a.id = t.anggaran_id WHERE a.tahun_anggaran_id = ?1"),
         ("penetapan", "SELECT COUNT(*) FROM penetapan t JOIN anggaran a ON a.id = t.anggaran_id WHERE a.tahun_anggaran_id = ?1"),
+        ("uji coba", "SELECT COUNT(*) FROM uji_coba t JOIN anggaran a ON a.id = t.anggaran_id WHERE a.tahun_anggaran_id = ?1"),
+        ("rekam", "SELECT COUNT(*) FROM rekam t JOIN anggaran a ON a.id = t.anggaran_id WHERE a.tahun_anggaran_id = ?1"),
         ("arsip dokumen lama", "SELECT COUNT(*) FROM arsip_dokumen t JOIN anggaran a ON a.id = t.anggaran_id WHERE a.tahun_anggaran_id = ?1"),
         ("SHS", "SELECT COUNT(*) FROM shs WHERE tahun_anggaran_id = ?1"),
     ];

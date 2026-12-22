@@ -60,7 +60,7 @@
   }
 
   async function hapus(id: number, uraian: string) {
-    if (!confirm("Hapus kode barang: " + uraian + "?")) return;
+    if (!(await confirm("Hapus kode barang: " + uraian + "?"))) return;
     try {
       await invoke("hapus_kode_barang", { id });
       list = list.filter(k => k.id !== id);

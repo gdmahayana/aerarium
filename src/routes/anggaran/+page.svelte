@@ -3,6 +3,7 @@
   import { onMount } from "svelte";
   import { goto } from "$app/navigation";
   import { toast } from "$lib/stores/toast";
+  import { formatRp } from "$lib/format";
 
   interface TahunAnggaran { id: number; tahun: number; aktif: boolean; }
   interface Anggaran {
@@ -106,7 +107,7 @@
   }
 
   async function hapusSE(id: number) {
-    if (!confirm("Hapus Surat Edaran ini?")) return;
+    if (!(await confirm("Hapus Surat Edaran ini?"))) return;
     try {
       await invoke("hapus_surat_edaran", { id });
       await muat();
@@ -134,11 +135,6 @@
     finally { submitting = false; }
   }
 
-  function formatRp(n: number) {
-    if (n >= 1_000_000_000) return "Rp " + (n/1_000_000_000).toFixed(1) + " M";
-    if (n >= 1_000_000) return "Rp " + (n/1_000_000).toFixed(1) + " jt";
-    return new Intl.NumberFormat("id-ID", { style:"currency", currency:"IDR", minimumFractionDigits:0 }).format(n);
-  }
 </script>
 
 <div class="page-header">
@@ -276,6 +272,7 @@
   <!-- Navigasi ke rincian -->
   <div style="display:flex; gap:10px;">
     <a href="/anggaran/sub" class="btn btn-primary">📋 Susun Rincian Belanja →</a>
+    <a href="/anggaran/uji-coba" class="btn btn-ghost">Rekam & Uji Coba</a>
     <a href="/anggaran/bandingkan" class="btn btn-ghost">⇄ Bandingkan Penetapan</a>
   </div>
 {/if}

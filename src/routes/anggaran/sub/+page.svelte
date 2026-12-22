@@ -3,6 +3,7 @@
   import { onMount } from "svelte";
   import { goto } from "$app/navigation";
   import { toast } from "$lib/stores/toast";
+  import { formatRp } from "$lib/format";
 
   interface TahunAnggaran { id: number; tahun: number; aktif: boolean; }
   interface Anggaran { id: number; tahun_anggaran_id: number; tahap: string; }
@@ -11,7 +12,9 @@
     anggaran_id: number;
     master_sub_kegiatan_id: number;
     pagu: number;
+    sumber_dana_id: number | null;
     lokasi: string | null;
+    waktu_pelaksanaan: string | null;
     keluaran: string | null;
     target_keluaran: string | null;
     bebas_shs: boolean;
@@ -38,6 +41,8 @@
   let formPagu = $state("");
   let formTarget = $state("");
   let cariMsk = $state("");
+  let editPaguId = $state<number | null>(null);
+  let fPagu = $state<number | null>(null);
 
   onMount(async () => {
     try {
@@ -93,19 +98,32 @@
     finally { submitting = false; }
   }
 
+  async function simpanPagu(ask: AnggaranSubKegiatan) {
+    submitting = true;
+    try {
+      await invoke("update_anggaran_sub_kegiatan", {
+        id: ask.id,
+        pagu: fPagu || 0,
+        sumberDanaId: ask.sumber_dana_id,
+        lokasi: ask.lokasi,
+        waktuPelaksanaan: ask.waktu_pelaksanaan,
+        keluaran: ask.keluaran,
+        targetKeluaran: ask.target_keluaran,
+      });
+      editPaguId = null;
+      await muat();
+    } catch(e) { toast.error(String(e)); }
+    finally { submitting = false; }
+  }
+
   async function hapus(id: number) {
-    if (!confirm("Hapus sub kegiatan ini?")) return;
+    if (!(await confirm("Hapus sub kegiatan ini beserta semua rinciannya?"))) return;
     try {
       await invoke("hapus_anggaran_sub_kegiatan", { id });
       await muat();
     } catch(e) { toast.error(String(e)); }
   }
 
-  function formatRp(n: number) {
-    if (n >= 1_000_000_000) return "Rp " + (n/1_000_000_000).toFixed(1) + " M";
-    if (n >= 1_000_000) return "Rp " + (n/1_000_000).toFixed(1) + " jt";
-    return new Intl.NumberFormat("id-ID", { style:"currency", currency:"IDR", minimumFractionDigits:0 }).format(n);
-  }
 
   function getMsk(id: number) {
     return mskAktif.find(m => m.id === id);
@@ -189,8 +207,18 @@
             {/if}
           </div>
           <div style="text-align:right;">
-            <div style="font-size:14px; font-weight:700;">{formatRp(ask.pagu)}</div>
-            <div style="font-size:11px; color:var(--text-3);">pagu</div>
+            {#if editPaguId === ask.id}
+              <form style="display:flex; gap:6px;" onsubmit={(e) => { e.preventDefault(); simpanPagu(ask); }}>
+                <!-- svelte-ignore a11y_autofocus -->
+                <input class="input" type="number" step="any" style="width:170px;" aria-label="Pagu" bind:value={fPagu} autofocus
+                  onkeydown={(e) => { if (e.key === "Escape") editPaguId = null; }} />
+                <button disabled={submitting} class="btn btn-primary" style="font-size:11px;">Simpan</button>
+                <button type="button" onclick={() => editPaguId = null} class="btn btn-ghost" style="font-size:11px;">Batal</button>
+              </form>
+            {:else}
+              <div style="font-size:14px; font-weight:700;">{formatRp(ask.pagu)}</div>
+              <button onclick={() => { editPaguId = ask.id; fPagu = ask.pagu; }} style="background:none; border:none; padding:0; cursor:pointer; font:inherit; font-size:11px; color:var(--text-2); text-decoration:underline;">Ubah pagu</button>
+            {/if}
           </div>
           <div style="display:flex; gap:6px;">
             <a href="/anggaran/sub/{ask.id}" class="btn btn-primary" style="font-size:11px;">Rincian →</a>

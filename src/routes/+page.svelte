@@ -2,6 +2,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import { onMount } from "svelte";
   import { toast } from "$lib/stores/toast";
+  import { formatRp } from "$lib/format";
 
   interface TahunAnggaran { id: number; tahun: number; aktif: boolean; }
   interface Anggaran { id: number; tahun_anggaran_id: number; tahap: string; catatan: string | null; }
@@ -42,11 +43,6 @@
     finally { loading = false; }
   });
 
-  function formatRp(n: number) {
-    if (n >= 1_000_000_000) return "Rp " + (n/1_000_000_000).toFixed(1) + " M";
-    if (n >= 1_000_000)     return "Rp " + (n/1_000_000).toFixed(1) + " jt";
-    return new Intl.NumberFormat("id-ID", { style:"currency", currency:"IDR", minimumFractionDigits:0 }).format(n);
-  }
 </script>
 
 <div class="page-header">

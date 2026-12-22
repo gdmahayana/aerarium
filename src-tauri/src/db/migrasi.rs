@@ -17,6 +17,7 @@ pub const DAFTAR: &[Migrasi] = &[
     Migrasi { versi: 9, deskripsi: "Rekening populate via import SHS", jalankan: |_| Ok(()) },
     Migrasi { versi: 10, deskripsi: "Refactor arsitektur: anggaran, surat_edaran, penetapan", jalankan: v10 },
     Migrasi { versi: 11, deskripsi: "Lepas pagu_indikatif_id dari rincian_item", jalankan: v11 },
+    Migrasi { versi: 12, deskripsi: "Tambah rekam dan uji_coba", jalankan: v12 },
     Migrasi { versi: 13, deskripsi: "Tambah kinerja, indikator, satuan di master_sub_kegiatan", jalankan: v13 },
 ];
 
@@ -350,6 +351,17 @@ fn v11(conn: &Connection) -> Result<()> {
         DROP TABLE rincian_item;
         ALTER TABLE rincian_item_new RENAME TO rincian_item;
     "#))
+}
+
+/// Tabel `rekam` dan `uji_coba` sendiri dibuat oleh `schema::create_tables`.
+fn v12(conn: &Connection) -> Result<()> {
+    if !kolom_ada(conn, "anggaran", "uji_coba_aktif_id")? {
+        conn.execute_batch(
+            "ALTER TABLE anggaran ADD COLUMN uji_coba_aktif_id INTEGER REFERENCES uji_coba(id);
+             ALTER TABLE anggaran ADD COLUMN isi_utama_json TEXT;",
+        )?;
+    }
+    Ok(())
 }
 
 fn v13(conn: &Connection) -> Result<()> {

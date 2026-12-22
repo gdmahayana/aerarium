@@ -47,23 +47,20 @@ Status: 📋
 - Kalkulasi otomatis total per rekening dan sub kegiatan
 - Kalkulasi otomatis total per kegiatan dan dokumen
 
-### 4. Jejak Rekam dan Riwayat
-Status: 📋
+### 4. Rekam (commit)
+Status: ✅
 
-- Setiap perubahan tercatat otomatis
-- Pesan rekaman saat menyimpan perubahan
-- Lihat riwayat lengkap per dokumen
-- Filter riwayat per entitas, aksi, waktu
-- Append-only — riwayat tidak bisa dihapus
+- Simpan isi lengkap anggaran sampai item kapan saja, dengan pesan opsional
+- Pulihkan isi dari rekam mana pun; isi sebelumnya direkam otomatis
+- Rekam bebas dihapus. Riwayat resmi (penetapan) terpisah dan akan dikunci tersendiri
 
-### 5. Rencana Sementara (Simulasi)
-Status: 📋
+### 5. Uji Coba (branch)
+Status: ✅ (perbandingan antar skenario 📋)
 
-- Buat simulasi potong/tambah/geser anggaran
-- Tidak mempengaruhi dokumen resmi
-- Simpan beberapa skenario simulasi
-- Bandingkan skenario satu sama lain
-- Terapkan simulasi ke dokumen resmi jika sudah yakin
+- Beberapa skenario berdampingan, terpisah dari anggaran utama
+- Tidak ada isian wajib atau peringatan saat mengubah isi
+- Lanjutkan, ubah nama, buang, atau terapkan ke anggaran utama
+- Penetapan dan realisasi hanya dicatat di anggaran utama
 
 ### 6. Realization Conflict Engine
 Status: 📋

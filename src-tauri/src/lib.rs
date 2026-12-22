@@ -11,6 +11,8 @@ use commands::import_ssh::{
 };
 use commands::export::{export_shs_rencana as export_shs_rencana_cmd, export_shs_resmi as export_shs_resmi_cmd, export_kertas_kerja as export_kertas_kerja_cmd};
 use commands::rincian as rin;
+use commands::ruang_kerja as rk;
+use models::ruang_kerja::{HasilMuat, RuangKerja, UjiCoba};
 use commands::kegiatan as keg;
 use models::kegiatan::{
     TambahMasterProgramInput, TambahMasterKegiatanInput,
@@ -94,6 +96,68 @@ fn tetapkan(input: TetapkanInput) -> Result<models::anggaran::Penetapan, String>
 fn bandingkan_penetapan(id_a: i64, id_b: i64) -> Result<commands::anggaran::PerbandinganResult, String> {
     let conn = db::init_db().map_err(|e| e.to_string())?;
     ang::bandingkan_penetapan(&conn, id_a, id_b)
+}
+
+// ── Rekam & Uji Coba ─────────────────────────────────────────────────────────
+
+#[tauri::command]
+fn get_ruang_kerja(anggaran_id: i64) -> Result<RuangKerja, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    rk::get_ruang_kerja(&conn, anggaran_id)
+}
+
+#[tauri::command]
+fn get_uji_coba_aktif(anggaran_id: i64) -> Result<Option<UjiCoba>, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    rk::get_uji_coba_aktif(&conn, anggaran_id)
+}
+
+#[tauri::command]
+fn rekam(anggaran_id: i64, pesan: Option<String>) -> Result<i64, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    rk::rekam(&conn, anggaran_id, pesan)
+}
+
+#[tauri::command]
+fn pulihkan_rekam(id: i64) -> Result<HasilMuat, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    rk::pulihkan_rekam(&conn, id)
+}
+
+#[tauri::command]
+fn hapus_rekam(id: i64) -> Result<(), String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    rk::hapus_rekam(&conn, id)
+}
+
+#[tauri::command]
+fn buat_uji_coba(anggaran_id: i64, nama: String, dari_rekam_id: Option<i64>) -> Result<i64, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    rk::buat_uji_coba(&conn, anggaran_id, &nama, dari_rekam_id)
+}
+
+#[tauri::command]
+fn pindah_uji_coba(anggaran_id: i64, uji_coba_id: Option<i64>) -> Result<HasilMuat, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    rk::pindah_uji_coba(&conn, anggaran_id, uji_coba_id)
+}
+
+#[tauri::command]
+fn ubah_nama_uji_coba(id: i64, nama: String) -> Result<(), String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    rk::ubah_nama_uji_coba(&conn, id, &nama)
+}
+
+#[tauri::command]
+fn terapkan_uji_coba(id: i64) -> Result<HasilMuat, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    rk::terapkan_uji_coba(&conn, id)
+}
+
+#[tauri::command]
+fn buang_uji_coba(id: i64) -> Result<(), String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    rk::buang_uji_coba(&conn, id)
 }
 
 // ── SHS ──────────────────────────────────────────────────────────────────────
@@ -547,9 +611,7 @@ fn get_realisasi_summary(anggaran_id: i64) -> Result<Vec<(i64, f64, f64)>, Strin
 #[tauri::command]
 fn update_realisasi_item(id: i64, realisasi: f64) -> Result<(), String> {
     let conn = db::init_db().map_err(|e| e.to_string())?;
-    conn.execute("UPDATE rincian_item SET realisasi = ?1 WHERE id = ?2", rusqlite::params![realisasi, id])
-        .map_err(|e| e.to_string())?;
-    Ok(())
+    rin::update_realisasi(&conn, id, realisasi)
 }
 
 #[tauri::command]
@@ -592,6 +654,17 @@ pub fn run() {
             get_penetapan,
             tetapkan,
             bandingkan_penetapan,
+            // Rekam & Uji Coba
+            get_ruang_kerja,
+            get_uji_coba_aktif,
+            rekam,
+            pulihkan_rekam,
+            hapus_rekam,
+            buat_uji_coba,
+            pindah_uji_coba,
+            ubah_nama_uji_coba,
+            terapkan_uji_coba,
+            buang_uji_coba,
             // SHS
             import_shs,
             get_shs_rekening,
