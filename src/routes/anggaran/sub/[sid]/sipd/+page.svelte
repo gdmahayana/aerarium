@@ -47,7 +47,7 @@
 
   onMount(async () => {
     try {
-      const rekList = await invoke<any[]>("get_rincian_rekening", { dokumenSubKegiatanId: sid });
+      const rekList = await invoke<any[]>("get_rincian_rekening", { anggaranSubKegiatanId: sid });
       const result: RincianRekening[] = [];
       for (const rek of rekList) {
         const pgList = await invoke<any[]>("get_rincian_pengelompokan", { rincianRekeningId: rek.id });
