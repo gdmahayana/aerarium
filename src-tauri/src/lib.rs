@@ -5,7 +5,7 @@ mod models;
 use commands::anggaran as ang;
 use commands::import_ssh::{
     import_shs_from_excel, get_shs as get_shs_cmd, search_shs as search_shs_cmd,
-    tambah_shs_manual as tambah_shs_cmd, hapus_shs as hapus_shs_cmd,
+    tambah_shs_manual as tambah_shs_cmd,
     get_kode_barang as get_kode_barang_cmd, get_shs_rekening as get_shs_rekening_cmd,
     ImportResult,
 };
@@ -169,9 +169,21 @@ fn tambah_shs(tahun_anggaran_id: i64, jenis: String, sumber: String, kode: Strin
 }
 
 #[tauri::command]
-fn hapus_shs(id: i64) -> Result<(), String> {
+fn hapus_shs(id: i64) -> Result<usize, String> {
     let conn = db::init_db().map_err(|e| e.to_string())?;
-    hapus_shs_cmd(&conn, id)
+    commands::tautan_shs::hapus_shs(&conn, id)
+}
+
+#[tauri::command]
+fn get_selisih_harga_shs(anggaran_id: i64) -> Result<Vec<commands::tautan_shs::SelisihHarga>, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::tautan_shs::get_selisih_harga(&conn, anggaran_id)
+}
+
+#[tauri::command]
+fn terapkan_harga_shs(anggaran_id: i64, item_ids: Vec<i64>) -> Result<usize, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::tautan_shs::terapkan_harga(&conn, anggaran_id, &item_ids)
 }
 
 #[tauri::command]
@@ -189,9 +201,9 @@ fn get_shs_rekening(shs_id: i64) -> Result<Vec<String>, String> {
 }
 
 #[tauri::command]
-fn search_shs(tahun_anggaran_id: i64, query: String, sumber: String, limit: Option<i64>) -> Result<Vec<commands::import_ssh::ShsItem>, String> {
+fn search_shs(tahun_anggaran_id: i64, query: String, sumber: String, kode_rekening: Option<String>, limit: Option<i64>) -> Result<Vec<commands::import_ssh::ShsItem>, String> {
     let conn = db::init_db().map_err(|e| e.to_string())?;
-    search_shs_cmd(&conn, tahun_anggaran_id, &query, &sumber, limit.unwrap_or(20))
+    search_shs_cmd(&conn, tahun_anggaran_id, &query, &sumber, kode_rekening.as_deref(), limit.unwrap_or(20))
 }
 
 #[tauri::command]
@@ -641,9 +653,9 @@ fn hapus_rincian_keterangan(id: i64) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn update_rincian_item(id: i64, uraian: String, spesifikasi: Option<String>, volume: f64, satuan: String, koef2: Option<f64>, satuan2: Option<String>, koef3: Option<f64>, satuan3: Option<String>, koef4: Option<f64>, satuan4: Option<String>, harga: f64, ppn: f64) -> Result<(), String> {
+fn update_rincian_item(id: i64, shs_id: Option<i64>, uraian: String, spesifikasi: Option<String>, volume: f64, satuan: String, koef2: Option<f64>, satuan2: Option<String>, koef3: Option<f64>, satuan3: Option<String>, koef4: Option<f64>, satuan4: Option<String>, harga: f64, ppn: f64) -> Result<(), String> {
     let conn = db::init_db().map_err(|e| e.to_string())?;
-    rin::update_rincian_item(&conn, id, &uraian, spesifikasi.as_deref(), volume, &satuan, koef2, satuan2.as_deref(), koef3, satuan3.as_deref(), koef4, satuan4.as_deref(), harga, ppn)
+    rin::update_rincian_item(&conn, id, shs_id, &uraian, spesifikasi.as_deref(), volume, &satuan, koef2, satuan2.as_deref(), koef3, satuan3.as_deref(), koef4, satuan4.as_deref(), harga, ppn)
 }
 
 #[tauri::command]
@@ -742,6 +754,8 @@ pub fn run() {
             get_shs,
             tambah_shs,
             hapus_shs,
+            get_selisih_harga_shs,
+            terapkan_harga_shs,
             // Export
             export_shs_rencana,
             export_shs_resmi,

@@ -1,4 +1,5 @@
 use rusqlite::{Connection, Result, params};
+use crate::commands::tautan_shs::REKENING_GAJI;
 use crate::models::kegiatan::{
     MasterProgram, TambahMasterProgramInput,
     MasterKegiatan, TambahMasterKegiatanInput,
@@ -241,30 +242,32 @@ pub struct RingkasanSub {
     pub total_rincian: f64,
     pub total_realisasi: f64,
     pub jumlah_item: i64,
-    /// item yang belum memakai SHS resmi (null atau masih SHS rencana)
+    /// item yang belum memakai SHS resmi (null atau masih SHS rencana), tanpa gaji
     pub item_belum_resmi: i64,
 }
 
 pub fn get_ringkasan_sub_kegiatan(conn: &Connection, anggaran_id: i64) -> Result<Vec<RingkasanSub>, String> {
     let mut stmt = conn
         .prepare(
-            "SELECT ask.id, msk.kode, msk.uraian,
+            &format!("SELECT ask.id, msk.kode, msk.uraian,
                     COALESCE(SUM(ri.volume * COALESCE(ri.koef2,1.0) * COALESCE(ri.koef3,1.0)
                         * COALESCE(ri.koef4,1.0) * ri.harga * (1.0 + ri.ppn/100.0)), 0.0),
                     COALESCE(SUM(ri.realisasi), 0.0),
                     COUNT(ri.id),
                     COALESCE(SUM(CASE WHEN ri.id IS NOT NULL
+                        AND NOT COALESCE({REKENING_GAJI}, 0)
                         AND (s.id IS NULL OR s.sumber <> 'resmi') THEN 1 ELSE 0 END), 0)
              FROM anggaran_sub_kegiatan ask
              JOIN master_sub_kegiatan msk ON msk.id = ask.master_sub_kegiatan_id
              LEFT JOIN rincian_rekening rr ON rr.anggaran_sub_kegiatan_id = ask.id
+             LEFT JOIN rekening r ON r.id = rr.rekening_id
              LEFT JOIN rincian_pengelompokan rp ON rp.rincian_rekening_id = rr.id
              LEFT JOIN rincian_keterangan rk ON rk.rincian_pengelompokan_id = rp.id
              LEFT JOIN rincian_item ri ON ri.rincian_keterangan_id = rk.id
              LEFT JOIN shs s ON s.id = ri.shs_id
              WHERE ask.anggaran_id = ?1
              GROUP BY ask.id
-             ORDER BY msk.kode",
+             ORDER BY msk.kode"),
         )
         .map_err(|e| e.to_string())?;
     let rows = stmt
@@ -311,6 +314,9 @@ mod tests_ringkasan {
         let r = get_ringkasan_sub_kegiatan(&conn, 1).unwrap();
         assert_eq!(r.len(), 2);
         assert_eq!((r[0].total_rincian, r[0].jumlah_item, r[0].item_belum_resmi, r[0].total_realisasi), (500.0, 2, 1, 50.0));
+        // Gaji tidak memakai SHS, jadi tidak dihitung
+        conn.execute("UPDATE rekening SET kode = '5.1.01.01.001.00001' WHERE id = 1", []).unwrap();
+        assert_eq!(get_ringkasan_sub_kegiatan(&conn, 1).unwrap()[0].item_belum_resmi, 0);
         // Sub kegiatan dengan master nonaktif tetap punya nama, dan kosong = 0
         assert_eq!(r[1].uraian, "S2 nonaktif");
         assert_eq!((r[1].total_rincian, r[1].jumlah_item, r[1].item_belum_resmi), (0.0, 0, 0));

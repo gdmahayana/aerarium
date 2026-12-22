@@ -377,7 +377,7 @@ fn rekam_bercabang_v13_mendapat_jenis_tanpa_kehilangan_cabang() {
         INSERT INTO rekam (id, anggaran_id, pesan, otomatis, data_json) VALUES (4, 1, 'dasar', 1, '{\"sub_kegiatan\":[]}');
         INSERT INTO uji_coba (id, anggaran_id, nama, rekam_dasar_id, data_json) VALUES (1, 1, 'A', 4, '{\"sub_kegiatan\":[]}');
         INSERT INTO rekam (id, anggaran_id, uji_coba_id, induk_id, data_json) VALUES (7, 1, 1, 4, '{\"sub_kegiatan\":[]}');
-        DELETE FROM migrasi WHERE versi = 14;
+        DELETE FROM migrasi WHERE versi >= 14;
         PRAGMA foreign_keys = ON;
     ").unwrap();
     siapkan(&conn, None).unwrap();

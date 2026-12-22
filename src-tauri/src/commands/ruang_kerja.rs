@@ -9,6 +9,7 @@ use std::collections::HashMap;
 
 use rusqlite::{params, Connection, OptionalExtension, Row};
 
+use crate::commands::tautan_shs;
 use crate::models::ruang_kerja::{
     HasilMuat, Isi, IsiItem, IsiKeterangan, IsiPengelompokan, IsiRekening, IsiSubKegiatan, Rekam,
     Ringkasan, RuangKerja, UjiCoba,
@@ -319,8 +320,11 @@ fn muat(conn: &Connection, anggaran_id: i64, mut isi: Isi, utama: &Isi) -> Hasil
             item.realisasi = r;
         }
     }
+    let shs_dilepas = tulis_isi(conn, anggaran_id, &isi)?;
+    // SHS bisa bertambah sejak isi ini disimpan
+    tautan_shs::cocokkan(conn, anggaran_id).map_err(s)?;
     Ok(HasilMuat {
-        shs_dilepas: tulis_isi(conn, anggaran_id, &isi)?,
+        shs_dilepas,
         realisasi_hilang: nyata.values().filter(|r| **r > 0.0).count() as i64,
     })
 }

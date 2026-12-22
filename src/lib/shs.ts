@@ -1,0 +1,34 @@
+export interface Shs {
+  id: number;
+  jenis: string;
+  sumber: string;
+  kode: string;
+  uraian: string;
+  spesifikasi: string | null;
+  satuan: string;
+  harga: number;
+  kode_rekening: string | null;
+}
+
+/** SHS yang sedang dipakai sebuah item. */
+export type ShsDipakai = Pick<Shs, "id" | "sumber" | "kode" | "uraian" | "satuan" | "harga">;
+
+interface IsianItem {
+  uraian: string; spesifikasi: string; harga: string;
+  satuan: string; satuan2: string; satuan3: string; satuan4: string;
+}
+
+const rapat = (s: string) => s.replace(/\s+/g, "").toLowerCase();
+
+/**
+ * Isi item menurut SHS yang dipilih. Semua angka volume tetap. Yang diganti hanya satuan
+ * milik SHS sebelumnya, sehingga "2 Kali × 5 Orang / Hari" tidak kehilangan "Kali".
+ */
+export function isiDariShs(isian: IsianItem, baru: Shs, lama: ShsDipakai | null) {
+  isian.uraian = baru.uraian;
+  isian.spesifikasi = baru.spesifikasi ?? "";
+  isian.harga = String(baru.harga);
+  const kolom = ["satuan", "satuan2", "satuan3", "satuan4"] as const;
+  const posisi = (satuan: string) => kolom.find((k) => isian[k] && rapat(isian[k]) === rapat(satuan));
+  if (!posisi(baru.satuan)) isian[(lama && posisi(lama.satuan)) || "satuan"] = baru.satuan;
+}

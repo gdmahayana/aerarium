@@ -2,6 +2,7 @@
   import Modal from "$lib/components/Modal.svelte";
   import NamaRekening from "$lib/components/NamaRekening.svelte";
   import { cariNama, kamusRekening, muatKamus } from "$lib/rekening";
+  import SelisihShs from "$lib/components/SelisihShs.svelte";
   import { tanya } from "$lib/stores/confirm";
   import { invoke } from "@tauri-apps/api/core";
   import { toast } from "$lib/stores/toast";
@@ -30,6 +31,8 @@
 
   let tahunAktif = $state<TahunAnggaran | null>(null);
   let shsList = $state<Shs[]>([]);
+  let anggaranId = $state<number | null>(null);
+  let selisihShs = $state<SelisihShs>();
   let tabAktif = $state<'rencana'|'resmi'>('rencana');
   let cari = $state("");
   let filterJenis = $state("");
@@ -60,6 +63,7 @@
       const list = await invoke<TahunAnggaran[]>("get_tahun_anggaran");
       tahunAktif = list.find(t => t.aktif) || null;
       if (tahunAktif) {
+        anggaranId = (await invoke<{ id: number }>("get_anggaran", { tahunAnggaranId: tahunAktif.id })).id;
         shsList = await invoke<Shs[]>("get_shs", { tahunAnggaranId: tahunAktif.id });
       }
     } catch(e) { toast.error(String(e)); }
@@ -124,14 +128,16 @@
       shsList = await invoke<Shs[]>("get_shs", { tahunAnggaranId: tahunAktif.id });
       form = { jenis: "SSH", kode: "", uraian: "", spesifikasi: "", satuan: "", harga: "", kode_rekening: "" };
       showForm = false;
+      await selisihShs?.muat();
     } catch(e) { toast.error(String(e)); }
     finally { submitting = false; }
   }
 
   async function hapus(id: number, uraian: string) {
-    if (!(await tanya(`Hapus SHS "${uraian}"?`))) return;
+    if (!(await tanya(`Hapus SHS "${uraian}"? Item rincian yang memakainya tetap ada, tetapi tidak lagi terhubung ke SHS ini.`))) return;
     try {
       await invoke("hapus_shs", { id });
+      await selisihShs?.muat();
       shsList = shsList.filter(s => s.id !== id);
     } catch(e) { toast.error(String(e)); }
   }
@@ -179,7 +185,7 @@
         filters: [{ name: "Excel", extensions: ["xlsx", "xls"] }],
       });
       if (!filePath) return;
-      const result = await invoke<{inserted:number, updated:number, skipped:number, kode_barang_inserted:number, rekening_inserted:number}>("import_shs", {
+      const result = await invoke<{inserted:number, updated:number, skipped:number, kode_barang_inserted:number, rekening_inserted:number, item_tertaut:number}>("import_shs", {
         filePath: filePath as string,
         tahunAnggaranId: tahunAktif.id,
         jenis: importJenis,
@@ -187,10 +193,12 @@
       await muatKamus();
       shsList = await invoke<Shs[]>("get_shs", { tahunAnggaranId: tahunAktif.id });
       showModalImport = false;
+      await selisihShs?.muat();
       toast.success(
         importJenis + " Resmi selesai! " +
         result.inserted + " baru · " + result.updated + " diperbarui · " + result.skipped + " dilewati | " +
-        result.kode_barang_inserted + " kode barang · " + result.rekening_inserted + " relasi rekening",
+        result.kode_barang_inserted + " kode barang · " + result.rekening_inserted + " relasi rekening | " +
+        result.item_tertaut + " item rincian baru terhubung ke SHS",
         8000
       );
     } catch(e) { toast.error(String(e)); }
@@ -242,6 +250,8 @@
     <a href="/tahun-anggaran" class="btn btn-primary">Atur Tahun Anggaran</a>
   </div>
 {:else}
+  {#if anggaranId}<SelisihShs bind:this={selisihShs} {anggaranId} />{/if}
+
   <!-- Tab -->
   <div style="display:flex; gap:0; margin-bottom:20px; border-bottom:1px solid var(--border);">
     <button

@@ -1,5 +1,6 @@
 use rusqlite::Connection;
 use crate::commands::rekening::{uraian_tampil, Kamus};
+use crate::commands::tautan_shs::REKENING_GAJI;
 use crate::models::rincian::{
     SumberDana, TambahSumberDanaInput,
     RincianRekening, TambahRincianRekeningInput,
@@ -42,14 +43,14 @@ pub fn tambah_sumber_dana(conn: &Connection, input: TambahSumberDanaInput) -> Re
 
 pub fn get_rincian_rekening(conn: &Connection, anggaran_sub_kegiatan_id: i64) -> Result<Vec<RincianRekening>, String> {
     let mut stmt = conn
-        .prepare("
+        .prepare(&format!("
             SELECT rr.id, rr.anggaran_sub_kegiatan_id, rr.rekening_id,
-                   r.kode, r.uraian, rr.urutan, rr.created_at
+                   r.kode, r.uraian, rr.urutan, rr.created_at, COALESCE({REKENING_GAJI}, 0)
             FROM rincian_rekening rr
             LEFT JOIN rekening r ON r.id = rr.rekening_id
             WHERE rr.anggaran_sub_kegiatan_id = ?1
             ORDER BY rr.urutan
-        ")
+        "))
         .map_err(|e| e.to_string())?;
     let kamus = Kamus::muat(conn).map_err(|e| e.to_string())?;
     let result = stmt
@@ -65,6 +66,7 @@ pub fn get_rincian_rekening(conn: &Connection, anggaran_sub_kegiatan_id: i64) ->
                 rekening_kode: kode,
                 urutan: row.get(5)?,
                 created_at: row.get(6)?,
+                gaji: row.get(7)?,
             })
         })
         .map_err(|e| e.to_string())?
@@ -159,7 +161,7 @@ pub fn tambah_rincian_keterangan(conn: &Connection, input: TambahRincianKeterang
 
 pub fn get_rincian_item(conn: &Connection, rincian_keterangan_id: i64) -> Result<Vec<RincianItem>, String> {
     let mut stmt = conn
-        .prepare("SELECT ri.id, ri.rincian_keterangan_id, ri.shs_id, ri.uraian, ri.spesifikasi, ri.volume, ri.satuan, ri.koef2, ri.satuan2, ri.koef3, ri.satuan3, ri.koef4, ri.satuan4, ri.harga, ri.ppn, ri.realisasi, ri.dikunci, ri.urutan, ri.created_at, s.kode FROM rincian_item ri LEFT JOIN shs s ON s.id = ri.shs_id WHERE ri.rincian_keterangan_id = ?1 ORDER BY ri.urutan")
+        .prepare("SELECT ri.id, ri.rincian_keterangan_id, ri.shs_id, ri.uraian, ri.spesifikasi, ri.volume, ri.satuan, ri.koef2, ri.satuan2, ri.koef3, ri.satuan3, ri.koef4, ri.satuan4, ri.harga, ri.ppn, ri.realisasi, ri.dikunci, ri.urutan, ri.created_at, s.kode, s.uraian, s.satuan, s.harga, s.sumber FROM rincian_item ri LEFT JOIN shs s ON s.id = ri.shs_id WHERE ri.rincian_keterangan_id = ?1 ORDER BY ri.urutan")
         .map_err(|e| e.to_string())?;
     let result = stmt
         .query_map(rusqlite::params![rincian_keterangan_id], |row| {
@@ -184,8 +186,11 @@ pub fn get_rincian_item(conn: &Connection, rincian_keterangan_id: i64) -> Result
                 dikunci: dikunci != 0,
                 urutan: row.get(17)?,
                 created_at: row.get(18)?,
-                
                 shs_kode: row.get(19)?,
+                shs_uraian: row.get(20)?,
+                shs_satuan: row.get(21)?,
+                shs_harga: row.get(22)?,
+                shs_sumber: row.get(23)?,
             })
         })
         .map_err(|e| e.to_string())?
@@ -285,6 +290,7 @@ pub fn hapus_rincian_keterangan(conn: &Connection, id: i64) -> Result<(), String
 pub fn update_rincian_item(
     conn: &Connection,
     id: i64,
+    shs_id: Option<i64>,
     uraian: &str,
     spesifikasi: Option<&str>,
     volume: f64,
@@ -299,27 +305,29 @@ pub fn update_rincian_item(
     ppn: f64,
 ) -> Result<(), String> {
     conn.execute(
-        "UPDATE rincian_item SET uraian=?1, spesifikasi=?2, volume=?3, satuan=?4, koef2=?5, satuan2=?6, koef3=?7, satuan3=?8, koef4=?9, satuan4=?10, harga=?11, ppn=?12 WHERE id=?13",
-        rusqlite::params![uraian, spesifikasi, volume, satuan, koef2, satuan2, koef3, satuan3, koef4, satuan4, harga, ppn, id],
+        "UPDATE rincian_item SET uraian=?1, spesifikasi=?2, volume=?3, satuan=?4, koef2=?5, satuan2=?6, koef3=?7, satuan3=?8, koef4=?9, satuan4=?10, harga=?11, ppn=?12, shs_id=?14 WHERE id=?13",
+        rusqlite::params![uraian, spesifikasi, volume, satuan, koef2, satuan2, koef3, satuan3, koef4, satuan4, harga, ppn, id, shs_id],
     ).map_err(|e| e.to_string())?;
     Ok(())
 }
 
 pub fn cek_status_rincian(conn: &Connection, anggaran_id: i64) -> Result<Vec<(i64, bool)>, String> {
-    let mut stmt = conn.prepare("
+    let mut stmt = conn.prepare(&format!("
         SELECT dsk.id,
-               COUNT(CASE WHEN ri.shs_id IS NULL THEN 1
+               COUNT(CASE WHEN {REKENING_GAJI} THEN NULL
+                          WHEN ri.shs_id IS NULL THEN 1
                           WHEN s.sumber != 'resmi' THEN 1
                           ELSE NULL END) as belum_resmi
         FROM anggaran_sub_kegiatan dsk
         LEFT JOIN rincian_rekening rrek ON rrek.anggaran_sub_kegiatan_id = dsk.id
+        LEFT JOIN rekening r ON r.id = rrek.rekening_id
         LEFT JOIN rincian_pengelompokan rp ON rp.rincian_rekening_id = rrek.id
         LEFT JOIN rincian_keterangan rk ON rk.rincian_pengelompokan_id = rp.id
         LEFT JOIN rincian_item ri ON ri.rincian_keterangan_id = rk.id
         LEFT JOIN shs s ON s.id = ri.shs_id
         WHERE dsk.anggaran_id = ?1 AND dsk.bebas_shs = 0
         GROUP BY dsk.id
-    ").map_err(|e| e.to_string())?;
+    ")).map_err(|e| e.to_string())?;
 
     let rows = stmt.query_map(rusqlite::params![anggaran_id], |row| {
         Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)? > 0))

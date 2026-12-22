@@ -6,6 +6,7 @@
   import { formatRp, formatWaktu } from "$lib/format";
   import type { Rekam } from "$lib/stores/ruang-kerja";
   import Modal from "$lib/components/Modal.svelte";
+  import SelisihShs from "$lib/components/SelisihShs.svelte";
 
   interface TahunAnggaran { id: number; tahun: number; aktif: boolean; }
   interface Anggaran { id: number; tahun_anggaran_id: number; tahap: string; }
@@ -52,6 +53,7 @@
   let semuaTahun = $state<TahunAnggaran[]>([]);
   let anggaran = $state<Anggaran | null>(null);
   let askList = $state<AnggaranSubKegiatan[]>([]);
+  let selisihShs = $state<SelisihShs>();
   let ringkasan = $state<Record<number, RingkasanSub>>({});
   let mskAktif = $state<MasterSubKegiatan[]>([]);
   let loading = $state(true);
@@ -85,6 +87,7 @@
     // Urutkan sesuai kode sub kegiatan
     askList = [...asks].sort((a, b) => (ringkasan[a.id]?.kode ?? "").localeCompare(ringkasan[b.id]?.kode ?? ""));
     mskAktif = msk;
+    selisihShs?.muat();
   }
 
   let mskBelumDitambah = $derived(
@@ -494,6 +497,8 @@
       {/if}
     </div>
   {/if}
+
+  {#if anggaran}<SelisihShs bind:this={selisihShs} anggaranId={anggaran.id} onterapkan={muat} />{/if}
 
   {#if askList.length === 0}
     <div class="card" style="padding:48px; text-align:center;">
