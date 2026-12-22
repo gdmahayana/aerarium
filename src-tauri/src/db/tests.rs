@@ -29,7 +29,7 @@ const DATA_LAMA: &str = "
     INSERT INTO jejak_rekam (dokumen_id, entitas, entitas_id, aksi) VALUES (1, 'dokumen', 1, 'tetapkan');
 ";
 
-fn db_v9() -> Connection {
+pub(super) fn db_v9() -> Connection {
     let conn = Connection::open_in_memory().unwrap();
     isi_v9(&conn);
     conn
@@ -41,7 +41,7 @@ fn isi_v9(conn: &Connection) {
     conn.execute_batch(DATA_LAMA).unwrap();
 }
 
-fn angka(conn: &Connection, sql: &str) -> i64 {
+pub(super) fn angka(conn: &Connection, sql: &str) -> i64 {
     conn.query_row(sql, [], |row| row.get(0)).unwrap()
 }
 
@@ -89,7 +89,7 @@ fn bentuk(conn: &Connection) -> Vec<(String, String)> {
     .unwrap()
 }
 
-fn item_baru(rincian_keterangan_id: i64, harga: f64) -> TambahRincianItemInput {
+pub(super) fn item_baru(rincian_keterangan_id: i64, harga: f64) -> TambahRincianItemInput {
     TambahRincianItemInput {
         rincian_keterangan_id,
         shs_id: None,
@@ -109,7 +109,7 @@ fn item_baru(rincian_keterangan_id: i64, harga: f64) -> TambahRincianItemInput {
     }
 }
 
-fn db_baru() -> Connection {
+pub(super) fn db_baru() -> Connection {
     let conn = Connection::open_in_memory().unwrap();
     siapkan(&conn, None).unwrap();
     conn
@@ -190,7 +190,7 @@ fn v11_memperbaiki_database_yang_sudah_di_versi_10() {
     conn.execute_batch("
         PRAGMA foreign_keys = OFF;
         ALTER TABLE rincian_item ADD COLUMN pagu_indikatif_id INTEGER REFERENCES pagu_indikatif(id) ON DELETE SET NULL;
-        DELETE FROM migrasi WHERE versi = 11;
+        DELETE FROM migrasi WHERE versi >= 11;
         PRAGMA foreign_keys = ON;
     ").unwrap();
     assert!(rincian::tambah_rincian_item(&conn, item_baru(5, 1.0)).is_err());

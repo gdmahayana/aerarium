@@ -29,7 +29,47 @@ pub fn create_tables(conn: &Connection) -> Result<()> {
                 CHECK(tahap IN ('bebas','ppas','rka','perubahan')),
             catatan TEXT,
             created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            -- Uji coba yang sedang dimuat di ruang kerja; NULL = anggaran utama
+            uji_coba_aktif_id INTEGER REFERENCES uji_coba(id),
+            -- Isi anggaran utama selama uji coba dimuat; NULL di luar itu
+            isi_utama_json TEXT,
             FOREIGN KEY (tahun_anggaran_id) REFERENCES tahun_anggaran(id)
+        );
+
+        -- Rekam (commit): isi lengkap anggaran sampai item pada satu saat
+        CREATE TABLE IF NOT EXISTS rekam (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            anggaran_id INTEGER NOT NULL,
+            uji_coba_id INTEGER,
+            induk_id INTEGER,
+            pesan TEXT,
+            otomatis INTEGER NOT NULL DEFAULT 0,
+            data_json TEXT NOT NULL,
+            total_pagu REAL NOT NULL DEFAULT 0,
+            total_rincian REAL NOT NULL DEFAULT 0,
+            jumlah_sub_kegiatan INTEGER NOT NULL DEFAULT 0,
+            jumlah_item INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (anggaran_id) REFERENCES anggaran(id),
+            FOREIGN KEY (uji_coba_id) REFERENCES uji_coba(id),
+            FOREIGN KEY (induk_id) REFERENCES rekam(id) ON DELETE SET NULL
+        );
+
+        -- Uji coba (branch): skenario bebas, terpisah dari anggaran utama
+        CREATE TABLE IF NOT EXISTS uji_coba (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            anggaran_id INTEGER NOT NULL,
+            nama TEXT NOT NULL,
+            rekam_dasar_id INTEGER,
+            data_json TEXT NOT NULL,
+            total_pagu REAL NOT NULL DEFAULT 0,
+            total_rincian REAL NOT NULL DEFAULT 0,
+            jumlah_sub_kegiatan INTEGER NOT NULL DEFAULT 0,
+            jumlah_item INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (anggaran_id) REFERENCES anggaran(id),
+            FOREIGN KEY (rekam_dasar_id) REFERENCES rekam(id) ON DELETE SET NULL
         );
 
         -- TAG: Surat Edaran sebagai referensi plafon (bukan pemicu versi)

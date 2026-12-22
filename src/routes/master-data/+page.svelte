@@ -129,7 +129,7 @@
   }
 
   async function hapusRekeningMaster(id: number) {
-    if (!confirm("Hapus rekening ini dari master data?")) return;
+    if (!(await confirm("Hapus rekening ini dari master data?"))) return;
     try {
       await invoke("hapus_rekening", { id });
       await loadRekening();

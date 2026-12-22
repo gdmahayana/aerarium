@@ -5,6 +5,8 @@ mod migrasi;
 mod schema;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_ruang_kerja;
 
 pub fn get_db_path() -> PathBuf {
     let mut path = dirs::data_dir().unwrap_or_else(|| PathBuf::from("."));
