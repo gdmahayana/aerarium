@@ -395,6 +395,50 @@ fn update_anggaran_sub_kegiatan(id: i64, pagu: f64, sumber_dana_id: Option<i64>,
     keg::update_anggaran_sub_kegiatan(&conn, id, pagu, sumber_dana_id, lokasi, waktu_pelaksanaan, keluaran, target_keluaran)
 }
 
+// ─── Rekam ────────────────────────────────────────────────
+
+#[tauri::command]
+fn buat_rekam(anggaran_id: i64, pesan: String) -> Result<commands::rekam::Rekam, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::rekam::buat_rekam(&conn, anggaran_id, &pesan)
+}
+
+#[tauri::command]
+fn get_rekam(anggaran_id: i64) -> Result<Vec<commands::rekam::Rekam>, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::rekam::get_rekam(&conn, anggaran_id)
+}
+
+#[tauri::command]
+fn bandingkan(a: commands::bandingkan::Sumber, b: commands::bandingkan::Sumber) -> Result<commands::bandingkan::HasilBandingkan, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::bandingkan::bandingkan(&conn, a, b)
+}
+
+#[tauri::command]
+fn pratinjau_salin(sumber: commands::bandingkan::Sumber, anggaran_tujuan_id: i64) -> Result<commands::salin::Pratinjau, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::salin::pratinjau(&conn, sumber, anggaran_tujuan_id)
+}
+
+#[tauri::command]
+fn salin_anggaran(opsi: commands::salin::OpsiSalin) -> Result<commands::salin::HasilSalin, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::salin::salin(&conn, opsi)
+}
+
+#[tauri::command]
+fn get_ringkasan_sub_kegiatan(anggaran_id: i64) -> Result<Vec<commands::rekam::RingkasanSub>, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::rekam::get_ringkasan_sub_kegiatan(&conn, anggaran_id)
+}
+
+#[tauri::command]
+fn get_rekam_data(id: i64) -> Result<String, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::rekam::get_rekam_data(&conn, id)
+}
+
 #[tauri::command]
 fn hapus_anggaran_sub_kegiatan(id: i64) -> Result<(), String> {
     let conn = db::init_db().map_err(|e| e.to_string())?;
@@ -619,6 +663,13 @@ pub fn run() {
             tambah_anggaran_sub_kegiatan,
             update_anggaran_sub_kegiatan,
             hapus_anggaran_sub_kegiatan,
+            buat_rekam,
+            get_rekam,
+            get_rekam_data,
+            bandingkan,
+            pratinjau_salin,
+            salin_anggaran,
+            get_ringkasan_sub_kegiatan,
             toggle_bebas_shs,
             // Sumber Dana
             get_sumber_dana,

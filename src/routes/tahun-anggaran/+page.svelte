@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tanya } from "$lib/stores/confirm";
   import { invoke } from "@tauri-apps/api/core";
   import { toast } from "$lib/stores/toast";
   import { onMount } from "svelte";
@@ -33,6 +34,7 @@
     submitting = true;
     try {
       await invoke("tambah_tahun_anggaran", { input: { tahun: Number(tahunBaru) } });
+      window.dispatchEvent(new Event("tahun-berubah"));
       tahunBaru = "";
       await muat();
     } catch (e) {
@@ -45,14 +47,16 @@
   async function setAktif(id: number) {
     try {
       await invoke("set_tahun_anggaran_aktif", { id });
+      window.dispatchEvent(new Event("tahun-berubah"));
       await muat();
     } catch (e) { toast.error(String(e)); }
   }
 
   async function hapus(id: number) {
-    if (!confirm("Hapus tahun anggaran ini?")) return;
+    if (!(await tanya("Hapus tahun anggaran ini? Tahun yang masih berisi data tidak akan dihapus."))) return;
     try {
       await invoke("hapus_tahun_anggaran", { id });
+      window.dispatchEvent(new Event("tahun-berubah"));
       await muat();
     } catch (e) { toast.error(String(e)); }
   }

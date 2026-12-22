@@ -290,13 +290,32 @@ pub fn run_migrations(conn: &Connection) -> Result<()> {
         )?;
     }
 
+    // Migrasi 11: rekam (titik simpan penuh). Tabel & trigger dibuat oleh
+    // schema::create_tables; di sini cukup tambah kolom rekam_id di penetapan.
+    if versi_max < 11 {
+        let sudah_ada: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM pragma_table_info('penetapan') WHERE name = 'rekam_id'",
+            [],
+            |row| row.get(0),
+        )?;
+        if sudah_ada == 0 {
+            conn.execute_batch(
+                "ALTER TABLE penetapan ADD COLUMN rekam_id INTEGER REFERENCES rekam(id);",
+            )?;
+        }
+        conn.execute(
+            "INSERT OR IGNORE INTO migrasi (versi, deskripsi) VALUES (11, 'Rekam: titik simpan penuh anggaran')",
+            [],
+        )?;
+    }
+
     Ok(())
 }
 
 
 /// Versi skema terbaru. Naikkan setiap kali menambah blok migrasi baru
 /// di `run_migrations`.
-pub const VERSI_TERBARU: i64 = 10;
+pub const VERSI_TERBARU: i64 = 11;
 
 fn tabel_ada(conn: &Connection, nama: &str) -> Result<bool> {
     conn.query_row(

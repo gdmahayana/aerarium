@@ -51,10 +51,20 @@ pub fn get_by_id(conn: &Connection, id: i64) -> Result<Anggaran, String> {
 pub fn update_tahap(conn: &Connection, id: i64, tahap: &str) -> Result<(), String> {
     TahapAnggaran::from_str(tahap)
         .ok_or_else(|| format!("Tahap tidak valid: {}", tahap))?;
-    conn.execute(
+    let lama = get_by_id(conn, id)?.tahap.as_str().to_string();
+    if lama == tahap {
+        return Ok(());
+    }
+    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    tx.execute(
         "UPDATE anggaran SET tahap = ?1 WHERE id = ?2",
         rusqlite::params![tahap, id],
     ).map_err(|e| e.to_string())?;
+    // Rekam otomatis supaya momen ganti tahap selalu punya titik simpan
+    crate::commands::rekam::rekam_otomatis(
+        &tx, id, &format!("Tahap diubah: {} → {}", lama, tahap),
+    )?;
+    tx.commit().map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -143,7 +153,7 @@ pub fn hapus_surat_edaran(conn: &Connection, id: i64) -> Result<(), String> {
 
 pub fn get_penetapan(conn: &Connection, anggaran_id: i64) -> Result<Vec<Penetapan>, String> {
     let mut stmt = conn.prepare(
-        "SELECT id, anggaran_id, jenis, nomor, tanggal, surat_edaran_id, created_at
+        "SELECT id, anggaran_id, jenis, nomor, tanggal, surat_edaran_id, created_at, rekam_id
          FROM penetapan WHERE anggaran_id = ?1 ORDER BY created_at"
     ).map_err(|e| e.to_string())?;
     let result = stmt.query_map(rusqlite::params![anggaran_id], |row| {
@@ -155,6 +165,7 @@ pub fn get_penetapan(conn: &Connection, anggaran_id: i64) -> Result<Vec<Penetapa
             tanggal: row.get(4)?,
             surat_edaran_id: row.get(5)?,
             created_at: row.get(6)?,
+            rekam_id: row.get(7)?,
         })
     }).map_err(|e| e.to_string())?
     .filter_map(|r| r.ok()).collect();
@@ -162,23 +173,31 @@ pub fn get_penetapan(conn: &Connection, anggaran_id: i64) -> Result<Vec<Penetapa
 }
 
 pub fn tetapkan(conn: &Connection, input: TetapkanInput) -> Result<Penetapan, String> {
-    let data_json = ambil_snapshot(conn, input.anggaran_id)?;
-    conn.execute(
-        "INSERT INTO penetapan (anggaran_id, jenis, nomor, tanggal, surat_edaran_id, data_json)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    let pesan = match input.nomor.as_deref().filter(|n| !n.trim().is_empty()) {
+        Some(n) => format!("Penetapan {} nomor {}", input.jenis, n.trim()),
+        None => format!("Penetapan {}", input.jenis),
+    };
+    // Penetapan = rekam penuh + identitas dokumen
+    let rekam = crate::commands::rekam::simpan_rekam(&tx, input.anggaran_id, "penetapan", &pesan)?;
+    let data_json = crate::commands::rekam::get_rekam_data(&tx, rekam.id)?;
+    tx.execute(
+        "INSERT INTO penetapan (anggaran_id, jenis, nomor, tanggal, surat_edaran_id, data_json, rekam_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
         rusqlite::params![
             input.anggaran_id, input.jenis, input.nomor,
-            input.tanggal, input.surat_edaran_id, data_json
+            input.tanggal, input.surat_edaran_id, data_json, rekam.id
         ],
     ).map_err(|e| e.to_string())?;
-    let id = conn.last_insert_rowid();
-    conn.execute(
+    let id = tx.last_insert_rowid();
+    tx.execute(
         "INSERT INTO jejak_rekam (anggaran_id, entitas, entitas_id, aksi, pesan)
          VALUES (?1, 'penetapan', ?2, 'tetapkan', ?3)",
         rusqlite::params![input.anggaran_id, id, format!("Ditetapkan sebagai {}", input.jenis)],
     ).map_err(|e| e.to_string())?;
+    tx.commit().map_err(|e| e.to_string())?;
     conn.query_row(
-        "SELECT id, anggaran_id, jenis, nomor, tanggal, surat_edaran_id, created_at
+        "SELECT id, anggaran_id, jenis, nomor, tanggal, surat_edaran_id, created_at, rekam_id
          FROM penetapan WHERE id = ?1",
         rusqlite::params![id],
         |row| Ok(Penetapan {
@@ -189,44 +208,9 @@ pub fn tetapkan(conn: &Connection, input: TetapkanInput) -> Result<Penetapan, St
             tanggal: row.get(4)?,
             surat_edaran_id: row.get(5)?,
             created_at: row.get(6)?,
+            rekam_id: row.get(7)?,
         }),
     ).map_err(|e| e.to_string())
-}
-
-fn ambil_snapshot(conn: &Connection, anggaran_id: i64) -> Result<String, String> {
-    let anggaran = get_by_id(conn, anggaran_id)?;
-    let mut stmt = conn.prepare(
-        "SELECT ask.id, ask.master_sub_kegiatan_id, msk.kode, msk.uraian, ask.pagu,
-            COALESCE((
-                SELECT SUM(ri.volume * COALESCE(ri.koef2,1.0) * COALESCE(ri.koef3,1.0)
-                    * COALESCE(ri.koef4,1.0) * ri.harga * (1.0 + ri.ppn/100.0))
-                FROM rincian_rekening rrek
-                JOIN rincian_pengelompokan rp ON rp.rincian_rekening_id = rrek.id
-                JOIN rincian_keterangan rk ON rk.rincian_pengelompokan_id = rp.id
-                JOIN rincian_item ri ON ri.rincian_keterangan_id = rk.id
-                WHERE rrek.anggaran_sub_kegiatan_id = ask.id
-            ), 0.0)
-         FROM anggaran_sub_kegiatan ask
-         JOIN master_sub_kegiatan msk ON msk.id = ask.master_sub_kegiatan_id
-         WHERE ask.anggaran_id = ?1 ORDER BY msk.kode"
-    ).map_err(|e| e.to_string())?;
-    let sub_kegiatan: Vec<serde_json::Value> = stmt.query_map(
-        rusqlite::params![anggaran_id], |row| {
-            Ok(serde_json::json!({
-                "ask_id": row.get::<_,i64>(0)?,
-                "master_sub_kegiatan_id": row.get::<_,i64>(1)?,
-                "kode": row.get::<_,String>(2)?,
-                "uraian": row.get::<_,String>(3)?,
-                "pagu": row.get::<_,f64>(4)?,
-                "total_rincian": row.get::<_,f64>(5)?,
-            }))
-        }
-    ).map_err(|e| e.to_string())?
-    .filter_map(|r| r.ok()).collect();
-    Ok(serde_json::json!({
-        "anggaran": {"id": anggaran.id, "tahun_anggaran_id": anggaran.tahun_anggaran_id, "tahap": anggaran.tahap.as_str()},
-        "sub_kegiatan": sub_kegiatan,
-    }).to_string())
 }
 
 #[derive(Debug, serde::Serialize, serde::Deserialize)]
@@ -302,13 +286,14 @@ pub fn bandingkan_penetapan(conn: &Connection, id_a: i64, id_b: i64) -> Result<P
 
 fn get_penetapan_by_id(conn: &Connection, id: i64) -> Result<Penetapan, String> {
     conn.query_row(
-        "SELECT id, anggaran_id, jenis, nomor, tanggal, surat_edaran_id, created_at
+        "SELECT id, anggaran_id, jenis, nomor, tanggal, surat_edaran_id, created_at, rekam_id
          FROM penetapan WHERE id = ?1",
         rusqlite::params![id],
         |row| Ok(Penetapan {
             id: row.get(0)?, anggaran_id: row.get(1)?, jenis: row.get(2)?,
             nomor: row.get(3)?, tanggal: row.get(4)?, surat_edaran_id: row.get(5)?,
             created_at: row.get(6)?,
+            rekam_id: row.get(7)?,
         }),
     ).map_err(|e| e.to_string())
 }

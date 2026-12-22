@@ -43,6 +43,9 @@
   }
 
   onMount(() => {
+    // Halaman Tahun Anggaran memberi tahu bila daftar/tahun aktif berubah
+    const segarkan = () => muatTahun();
+    window.addEventListener("tahun-berubah", segarkan);
     const saved = localStorage.getItem("aerarium-theme") || "dark";
     theme = saved as "dark"|"light";
     document.documentElement.setAttribute("data-theme", saved);
@@ -54,19 +57,43 @@
     localStorage.setItem("aerarium-theme", theme);
   }
 
-  const navGroups = [
+  const navGroups: { label: string | null; items: { href: string; label: string; ikon: string }[] }[] = [
     {
       label: null,
       items: [
-        { href: "/", label: "Dashboard" },
-        { href: "/tahun-anggaran", label: "Tahun Anggaran" },
-        { href: "/anggaran", label: "Anggaran" },
-        { href: "/ssh", label: "Database SHS" },
-        { href: "/kode-barang", label: "Kode Barang BMD" },
-        { href: "/master-data", label: "Master Data" },
-      ]
+        { href: "/", label: "Dashboard", ikon: "◫" },
+      ],
+    },
+    {
+      label: "Penyusunan",
+      items: [
+        { href: "/anggaran", label: "Anggaran", ikon: "◉" },
+        { href: "/anggaran/sub", label: "Rincian Belanja", ikon: "☰" },
+        { href: "/anggaran/bandingkan", label: "Bandingkan", ikon: "⇄" },
+      ],
+    },
+    {
+      label: "Data Referensi",
+      items: [
+        { href: "/ssh", label: "Database SHS", ikon: "◈" },
+        { href: "/kode-barang", label: "Kode Barang BMD", ikon: "#" },
+        { href: "/master-data", label: "Master Data", ikon: "▤" },
+        { href: "/tahun-anggaran", label: "Tahun Anggaran", ikon: "▦" },
+      ],
     },
   ];
+
+  // Menu aktif = href terpanjang yang menjadi awalan path saat ini,
+  // jadi /anggaran/sub/12 tetap menyorot "Rincian Belanja".
+  let hrefAktif = $derived.by(() => {
+    const path = $page.url.pathname;
+    let terbaik = "";
+    for (const g of navGroups) for (const it of g.items) {
+      const cocok = it.href === "/" ? path === "/" : path === it.href || path.startsWith(it.href + "/");
+      if (cocok && it.href.length > terbaik.length) terbaik = it.href;
+    }
+    return terbaik;
+  });
 </script>
 
 <div style="display:flex; height:100vh; overflow:hidden;">
@@ -99,14 +126,16 @@
       {/if}
     </div>
 
-    <nav style="flex:1; padding:12px 8px; overflow-y:auto;">
-      {#each navGroups[0].items as item}
-        <a
-          href={item.href}
-          class="nav-item {$page.url.pathname === item.href ? 'active' : ''}"
-        >
-          {item.label}
-        </a>
+    <nav style="flex:1; padding:8px 8px 12px; overflow-y:auto;">
+      {#each navGroups as grup}
+        {#if grup.label}
+          <div class="nav-grup">{grup.label}</div>
+        {/if}
+        {#each grup.items as item}
+          <a href={item.href} class="nav-item {hrefAktif === item.href ? 'active' : ''}" aria-current={hrefAktif === item.href ? "page" : undefined}>
+            <span class="nav-ikon" aria-hidden="true">{item.ikon}</span>{item.label}
+          </a>
+        {/each}
       {/each}
     </nav>
 

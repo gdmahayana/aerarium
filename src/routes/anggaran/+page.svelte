@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tanya } from "$lib/stores/confirm";
   import { invoke } from "@tauri-apps/api/core";
   import { onMount } from "svelte";
   import { goto } from "$app/navigation";
@@ -27,6 +28,19 @@
     nomor: string | null;
     tanggal: string | null;
     surat_edaran_id: number | null;
+    created_at: string;
+  }
+  interface Rekam {
+    id: number;
+    anggaran_id: number;
+    jenis: "manual" | "otomatis" | "penetapan";
+    pesan: string;
+    tahap: string;
+    total_pagu: number;
+    total_rincian: number;
+    jumlah_sub_kegiatan: number;
+    jumlah_item: number;
+    created_at: string;
   }
   interface AnggaranSubKegiatan {
     id: number;
@@ -49,6 +63,15 @@
   let suratEdaran = $state<SuratEdaran[]>([]);
   let penetapan = $state<Penetapan[]>([]);
   let summary = $state<[number, number, number] | null>(null);
+  let rekamList = $state<Rekam[]>([]);
+  let pesanRekam = $state("");
+  let tampilSemuaRekam = $state(false);
+
+  const jenisRekamConfig: Record<string, { label: string; warna: string }> = {
+    manual:    { label: "Manual",    warna: "#0369a1" },
+    otomatis:  { label: "Otomatis",  warna: "#6b7280" },
+    penetapan: { label: "Penetapan", warna: "#065f46" },
+  };
   let loading = $state(true);
   let showFormSE = $state(false);
   let showFormPenetapan = $state(false);
@@ -73,9 +96,10 @@
       invoke<[number, number, number]>("get_dashboard_summary", { tahunAnggaranId: tahunAktif.id }),
     ]);
     if (anggaran) {
-      [suratEdaran, penetapan] = await Promise.all([
+      [suratEdaran, penetapan, rekamList] = await Promise.all([
         invoke<SuratEdaran[]>("get_surat_edaran", { anggaranId: anggaran.id }),
         invoke<Penetapan[]>("get_penetapan", { anggaranId: anggaran.id }),
+        invoke<Rekam[]>("get_rekam", { anggaranId: anggaran.id }),
       ]);
     }
   }
@@ -83,9 +107,11 @@
   async function updateTahap(tahap: string) {
     if (!anggaran) return;
     try {
+      if (anggaran.tahap === tahap) return;
       await invoke("update_tahap_anggaran", { id: anggaran.id, tahap });
       anggaran = { ...anggaran, tahap };
-      toast.success("Tahap diperbarui");
+      rekamList = await invoke<Rekam[]>("get_rekam", { anggaranId: anggaran.id });
+      toast.success("Tahap diperbarui · kondisi saat ini direkam otomatis");
     } catch(e) { toast.error(String(e)); }
   }
 
@@ -105,7 +131,7 @@
   }
 
   async function hapusSE(id: number) {
-    if (!confirm("Hapus Surat Edaran ini?")) return;
+    if (!(await tanya("Hapus Surat Edaran ini?"))) return;
     try {
       await invoke("hapus_surat_edaran", { id });
       await muat();
@@ -114,6 +140,11 @@
 
   async function buatPenetapan() {
     if (!anggaran || !formPenetapan.jenis) return;
+    const ok = await tanya(
+      `Tetapkan kondisi anggaran saat ini sebagai ${formPenetapan.jenis}${formPenetapan.nomor ? " nomor " + formPenetapan.nomor : ""}? Salinan penuhnya disimpan permanen dan tidak bisa diubah atau dihapus.`,
+      { title: "Tetapkan " + formPenetapan.jenis, confirmLabel: "Tetapkan", danger: false },
+    );
+    if (!ok) return;
     submitting = true;
     try {
       await invoke("tetapkan", {
@@ -133,11 +164,36 @@
     finally { submitting = false; }
   }
 
-  function formatRp(n: number) {
-    if (n >= 1_000_000_000) return "Rp " + (n/1_000_000_000).toFixed(1) + " M";
-    if (n >= 1_000_000) return "Rp " + (n/1_000_000).toFixed(1) + " jt";
-    return new Intl.NumberFormat("id-ID", { style:"currency", currency:"IDR", minimumFractionDigits:0 }).format(n);
+  async function buatRekam() {
+    if (!anggaran || !pesanRekam.trim()) return;
+    submitting = true;
+    try {
+      await invoke("buat_rekam", { anggaranId: anggaran.id, pesan: pesanRekam.trim() });
+      pesanRekam = "";
+      rekamList = await invoke<Rekam[]>("get_rekam", { anggaranId: anggaran.id });
+      toast.success("Kondisi anggaran direkam");
+    } catch(e) { toast.error(String(e)); }
+    finally { submitting = false; }
   }
+
+  // created_at dari SQLite adalah UTC tanpa zona waktu
+  function waktuLokal(s: string) {
+    const d = new Date(s.replace(" ", "T") + "Z");
+    if (isNaN(d.getTime())) return s;
+    return d.toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" });
+  }
+
+  function formatSelisih(n: number) {
+    if (Math.abs(n) < 0.5) return "tidak berubah";
+    return (n > 0 ? "+" : "−") + formatRp(Math.abs(n)).replace(/^Rp\s?/, "Rp ");
+  }
+
+  let rekamTampil = $derived(tampilSemuaRekam ? rekamList : rekamList.slice(0, 8));
+
+  function formatRp(n: number) {
+    return new Intl.NumberFormat("id-ID", { style:"currency", currency:"IDR", minimumFractionDigits:0, maximumFractionDigits:0 }).format(n);
+  }
+
 </script>
 
 <div class="page-header">
@@ -248,9 +304,10 @@
             {/each}
           </select>
           <div style="display:flex; gap:8px;">
-            <button onclick={buatPenetapan} disabled={submitting} class="btn btn-primary" style="font-size:11px;">Simpan Snapshot</button>
+            <button onclick={buatPenetapan} disabled={submitting} class="btn btn-primary" style="font-size:11px;">Tetapkan</button>
             <button onclick={() => showFormPenetapan = false} class="btn btn-ghost" style="font-size:11px;">Batal</button>
           </div>
+          <p style="font-size:11px; color:var(--text-3); margin:8px 0 0;">Salinan penuh anggaran saat ini (sampai level item) disimpan dan tidak bisa diubah. Rincian tetap bisa diedit sesudahnya — perubahan akan terlihat sebagai selisih terhadap penetapan ini.</p>
         </div>
       {/if}
       {#if penetapan.length === 0}
@@ -266,15 +323,67 @@
           </div>
         {/each}
         {#if penetapan.length >= 2}
-          <a href="/anggaran/bandingkan" class="btn btn-ghost" style="font-size:11px; margin-top:8px; display:inline-block;">⇄ Bandingkan Penetapan</a>
+          <a href="/anggaran/bandingkan" class="btn btn-ghost" style="font-size:11px; margin-top:8px; display:inline-block;">⇄ Bandingkan</a>
         {/if}
       {/if}
     </div>
   </div>
 
+  <!-- Riwayat Rekam -->
+  <div class="card" style="padding:16px; margin-bottom:24px;">
+    <div style="display:flex; align-items:baseline; justify-content:space-between; gap:12px; margin-bottom:12px; flex-wrap:wrap;">
+      <div style="font-size:13px; font-weight:600;">Riwayat Rekam <span style="font-size:11px; color:var(--text-3); font-weight:400;">(titik simpan — salinan penuh, tidak bisa diubah)</span></div>
+      <div style="font-size:11px; color:var(--text-3);">{rekamList.length} rekam</div>
+    </div>
+
+    <div style="display:flex; gap:8px; margin-bottom:12px;">
+      <input
+        class="input" style="flex:1;"
+        bind:value={pesanRekam}
+        placeholder="Catatan rekam, mis. sebelum asistensi TAPD, setelah rasionalisasi pagu..."
+        onkeydown={(e) => { if (e.key === 'Enter') buatRekam(); }}
+      />
+      <button onclick={buatRekam} disabled={submitting || !pesanRekam.trim()} class="btn btn-primary" style="white-space:nowrap;">● Rekam</button>
+    </div>
+
+    {#if rekamList.length === 0}
+      <p style="font-size:12px; color:var(--text-3); margin:0;">Belum ada rekam. Rekam dibuat manual di sini, dan otomatis setiap ganti tahap atau saat penetapan.</p>
+    {:else}
+      <div style="display:flex; flex-direction:column;">
+        {#each rekamTampil as r, i}
+          {@const cfg = jenisRekamConfig[r.jenis]}
+          {@const sebelum = rekamList[rekamList.indexOf(r) + 1]}
+          <div style="display:flex; gap:12px; padding:10px 0; border-top:{i === 0 ? 'none' : '1px solid var(--border)'};">
+            <div style="padding-top:2px;">
+              <span style="font-size:10px; font-weight:700; padding:2px 6px; border-radius:3px; background:{cfg.warna}; color:#fff; white-space:nowrap;">{cfg.label}</span>
+            </div>
+            <div style="flex:1; min-width:0;">
+              <div style="font-size:13px; font-weight:600; color:var(--text);">{r.pesan}</div>
+              <div style="font-size:11px; color:var(--text-3); margin-top:2px;">
+                {waktuLokal(r.created_at)} · tahap {tahapConfig[r.tahap]?.label ?? r.tahap} · {r.jumlah_sub_kegiatan} sub kegiatan · {r.jumlah_item} item
+              </div>
+            </div>
+            <div style="text-align:right; white-space:nowrap;">
+              <div style="font-size:13px; font-weight:700;">{formatRp(r.total_rincian)}</div>
+              <div style="font-size:11px; color:var(--text-3);">
+                {#if sebelum}{formatSelisih(r.total_rincian - sebelum.total_rincian)}{:else}rekam pertama{/if}
+              </div>
+            </div>
+          </div>
+        {/each}
+      </div>
+      {#if rekamList.length > 8}
+        <button onclick={() => tampilSemuaRekam = !tampilSemuaRekam} class="btn btn-ghost" style="font-size:11px; margin-top:8px;">
+          {tampilSemuaRekam ? "Tampilkan lebih sedikit" : `Tampilkan semua (${rekamList.length})`}
+        </button>
+      {/if}
+    {/if}
+  </div>
+
   <!-- Navigasi ke rincian -->
   <div style="display:flex; gap:10px;">
     <a href="/anggaran/sub" class="btn btn-primary">📋 Susun Rincian Belanja →</a>
-    <a href="/anggaran/bandingkan" class="btn btn-ghost">⇄ Bandingkan Penetapan</a>
+    <a href="/anggaran/bandingkan" class="btn btn-ghost">⇄ Bandingkan</a>
+    <a href="/anggaran/petakan" class="btn btn-ghost">⇢ Petakan SHS Rencana → Resmi</a>
   </div>
 {/if}

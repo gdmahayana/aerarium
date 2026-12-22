@@ -70,6 +70,11 @@ pub fn hapus(conn: &Connection, id: i64) -> Result<(), String> {
     )?;
     let shs = hitung("SELECT COUNT(*) FROM shs WHERE tahun_anggaran_id = ?1")?;
     let sumber_dana = hitung("SELECT COUNT(*) FROM sumber_dana WHERE tahun_anggaran_id = ?1")?;
+    let rekam = hitung(
+        "SELECT COUNT(*) FROM rekam r
+         JOIN anggaran a ON a.id = r.anggaran_id
+         WHERE a.tahun_anggaran_id = ?1",
+    )?;
 
     let mut isi = Vec::new();
     if sub_kegiatan > 0 { isi.push(format!("{} sub kegiatan", sub_kegiatan)); }
@@ -77,6 +82,7 @@ pub fn hapus(conn: &Connection, id: i64) -> Result<(), String> {
     if penetapan > 0 { isi.push(format!("{} penetapan", penetapan)); }
     if shs > 0 { isi.push(format!("{} item SHS", shs)); }
     if sumber_dana > 0 { isi.push(format!("{} sumber dana", sumber_dana)); }
+    if rekam > 0 { isi.push(format!("{} rekam", rekam)); }
     if !isi.is_empty() {
         return Err(format!(
             "Tahun anggaran tidak bisa dihapus karena masih berisi {}",

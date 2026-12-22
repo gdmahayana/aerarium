@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Modal from "$lib/components/Modal.svelte";
+  import { tanya } from "$lib/stores/confirm";
   import { invoke } from "@tauri-apps/api/core";
   import { toast } from "$lib/stores/toast";
   import { onMount } from "svelte";
@@ -63,12 +65,6 @@
 
   $effect(() => { cari; filterJenis; tabAktif; halaman = 1; });
 
-  let shsTampil = $derived(
-    shsFiltered.slice((halaman - 1) * perHalaman, halaman * perHalaman)
-  );
-
-  let totalHalaman = $derived(Math.ceil(shsFiltered.length / perHalaman));
-
   let shsFiltered = $derived(
     shsList.filter(s =>
       s.sumber === tabAktif &&
@@ -78,6 +74,13 @@
         s.kode.toLowerCase().includes(cari.toLowerCase()))
     )
   );
+
+  let shsTampil = $derived(
+    shsFiltered.slice((halaman - 1) * perHalaman, halaman * perHalaman)
+  );
+
+  let totalHalaman = $derived(Math.ceil(shsFiltered.length / perHalaman));
+
 
   let totalRencana = $derived(shsList.filter(s => s.sumber === "rencana").length);
   let jenisTersedia = $derived([...new Set(shsList.filter(s => s.sumber === tabAktif).map(s => s.jenis))].sort());
@@ -117,7 +120,7 @@
   }
 
   async function hapus(id: number, uraian: string) {
-    if (!confirm('Hapus ' + uraian + '?')) return;
+    if (!(await tanya(`Hapus SHS "${uraian}"?`))) return;
     try {
       await invoke("hapus_shs", { id });
       shsList = shsList.filter(s => s.id !== id);
@@ -186,10 +189,7 @@
 </script>
 
 <!-- Modal pilih jenis sebelum import -->
-{#if showModalImport}
-  <div style="position:fixed; inset:0; background:rgba(0,0,0,0.6); z-index:100; display:flex; align-items:center; justify-content:center;" onclick={() => showModalImport = false}>
-    <div style="background:var(--surface); border:1px solid var(--border); border-radius:10px; width:400px; padding:24px;" onclick={(e) => e.stopPropagation()}>
-      <h3 style="font-size:15px; font-weight:700; margin:0 0 8px;">Import SHS Resmi</h3>
+<Modal open={showModalImport} judul="Import SHS Resmi" lebar={420} onclose={() => showModalImport = false}>
       <p style="font-size:12px; color:var(--text-3); margin:0 0 20px;">Pilih jenis SHS sesuai file Excel yang akan diimport. Format kolom mengikuti export SIPD.</p>
 
       <div class="label" style="margin-bottom:10px;">Jenis SHS</div>
@@ -216,9 +216,7 @@
         </button>
         <button onclick={() => showModalImport = false} class="btn btn-ghost">Batal</button>
       </div>
-    </div>
-  </div>
-{/if}
+</Modal>
 
 <div class="page-header">
   <h2>Database SHS</h2>

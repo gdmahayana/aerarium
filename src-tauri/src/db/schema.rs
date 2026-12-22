@@ -52,10 +52,36 @@ pub fn create_tables(conn: &Connection) -> Result<()> {
             tanggal TEXT,
             surat_edaran_id INTEGER,
             data_json TEXT NOT NULL,
+            rekam_id INTEGER,
             created_at TEXT DEFAULT CURRENT_TIMESTAMP,
             FOREIGN KEY (anggaran_id) REFERENCES anggaran(id),
-            FOREIGN KEY (surat_edaran_id) REFERENCES surat_edaran(id)
+            FOREIGN KEY (surat_edaran_id) REFERENCES surat_edaran(id),
+            FOREIGN KEY (rekam_id) REFERENCES rekam(id)
         );
+
+        -- REKAM: titik simpan anggaran, salinan penuh sampai level item.
+        -- Tidak bisa diubah (lihat trigger di bawah).
+        CREATE TABLE IF NOT EXISTS rekam (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            anggaran_id INTEGER NOT NULL,
+            jenis TEXT NOT NULL CHECK(jenis IN ('manual','otomatis','penetapan')),
+            pesan TEXT NOT NULL,
+            tahap TEXT NOT NULL,
+            total_pagu REAL NOT NULL DEFAULT 0,
+            total_rincian REAL NOT NULL DEFAULT 0,
+            jumlah_sub_kegiatan INTEGER NOT NULL DEFAULT 0,
+            jumlah_item INTEGER NOT NULL DEFAULT 0,
+            data_json TEXT NOT NULL,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (anggaran_id) REFERENCES anggaran(id)
+        );
+        CREATE INDEX IF NOT EXISTS idx_rekam_anggaran ON rekam(anggaran_id);
+
+        CREATE TRIGGER IF NOT EXISTS rekam_tidak_bisa_diubah
+        BEFORE UPDATE ON rekam
+        BEGIN
+            SELECT RAISE(ABORT, 'Rekam bersifat tetap dan tidak bisa diubah');
+        END;
 
         CREATE TABLE IF NOT EXISTS shs (
             id INTEGER PRIMARY KEY AUTOINCREMENT,

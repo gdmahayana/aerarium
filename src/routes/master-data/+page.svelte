@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tanya } from "$lib/stores/confirm";
   import { invoke } from "@tauri-apps/api/core";
   import { toast } from "$lib/stores/toast";
   import { onMount } from "svelte";
@@ -129,7 +130,7 @@
   }
 
   async function hapusRekeningMaster(id: number) {
-    if (!confirm("Hapus rekening ini dari master data?")) return;
+    if (!(await tanya("Hapus rekening ini dari master data?"))) return;
     try {
       await invoke("hapus_rekening", { id });
       await loadRekening();
