@@ -1,6 +1,7 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
   import { toast } from "$lib/stores/toast";
+  import { bacaRekening } from "$lib/rekening";
   import { onMount } from "svelte";
 
   interface MasterProgram {
@@ -104,15 +105,13 @@
     submittingRekening = true;
     importResult = "";
     try {
-      const lines = importCsv.trim().split(String.fromCharCode(10));
-      const rows = lines
-        .map((r: string) => r.replace(String.fromCharCode(13), "").split(",").map((s: string) => s.trim()))
-        .filter((r: string[]) => r.length >= 2 && r[0] && r[1])
-        .map((r: string[]) => [r[0], r[1]] as [string, string]);
-
-      if (rows.length === 0) { importResult = "❌ Tidak ada data valid."; return; }
-      const count = await invoke<number>("import_rekening_bulk", { data: rows });
-      importResult = "✅ " + count + " rekening berhasil diimport.";
+      const { data, dilewati } = bacaRekening(importCsv);
+      if (data.length === 0) {
+        importResult = "❌ Tidak ada rekening yang dikenali. Untuk sub kegiatan, pakai tab Program & Kegiatan.";
+        return;
+      }
+      const count = await invoke<number>("import_rekening_bulk", { data });
+      toast.success(`${count} rekening baru diimpor` + (dilewati ? `, ${dilewati} baris dilewati karena bukan rekening` : ""), 8000);
       importCsv = "";
       showImportRekening = false;
       await loadRekening();

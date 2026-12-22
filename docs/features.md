@@ -32,6 +32,8 @@ Status: 🚧
 ### Import Nomenklatur
 Status: ✅
 
+- Katalog urusan 2.13 (Pemberdayaan Masyarakat dan Desa) terpasang otomatis satu kali,
+  tanpa menimpa isian yang sudah ada
 - Import program, kegiatan, dan sub kegiatan beserta kinerja, indikator, dan satuan
   dari CSV nomenklatur Kemendagri (Master Data → Impor Nomenklatur)
 - Katalog tidak terikat tahun; sub kegiatan tiap tahun dipilih di anggaran sesuai Renja
