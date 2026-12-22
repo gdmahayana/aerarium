@@ -5,10 +5,13 @@
 //! keterangan > item. Penetapan format lama (sebelum ada rekam)
 //! hanya punya tingkat sub kegiatan, jadi perbandingannya berhenti di situ.
 
+use std::collections::BTreeMap;
+
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use crate::commands::rekening::{belum_bernama, Kamus};
 use crate::commands::{anggaran, ruang_kerja};
 use crate::models::ruang_kerja::Isi;
 
@@ -142,6 +145,7 @@ fn kunci(tingkat: usize, v: &Value, anggaran_sama: bool) -> String {
 
 fn label(tingkat: usize, v: &Value) -> String {
     match tingkat {
+        0 | 1 if belum_bernama(&teks(v, "kode"), &teks(v, "uraian")) => teks(v, "kode"),
         0 | 1 => format!("{} — {}", teks(v, "kode"), teks(v, "uraian")),
         2 => format!("# {}", teks(v, "label")),
         3 => format!("- {}", teks(v, "label")),
@@ -207,14 +211,16 @@ fn perubahan_item(a: &Value, b: &Value) -> Vec<String> {
     out
 }
 
-#[derive(Default, Serialize, Debug, Clone, Copy)]
+#[derive(Default, Serialize, Debug, Clone, Copy, PartialEq)]
 pub struct Ringkasan {
     pub tambah: i64,
     pub hapus: i64,
     pub ubah: i64,
 }
 
-fn hitung_item(node: &Value, r: &mut Ringkasan) {
+/// Jumlah item yang berubah di bawah tiap simpul, dicatat di `ringkasan` simpul itu.
+fn hitung_item(node: &mut Value) -> Ringkasan {
+    let mut r = Ringkasan::default();
     if node["tingkat"] == "item" {
         match node["status"].as_str() {
             Some("tambah") => r.tambah += 1,
@@ -222,12 +228,72 @@ fn hitung_item(node: &Value, r: &mut Ringkasan) {
             Some("ubah") => r.ubah += 1,
             _ => {}
         }
+        return r;
     }
-    if let Some(anak) = node["anak"].as_array() {
-        for a in anak {
-            hitung_item(a, r);
+    for a in node["anak"].as_array_mut().into_iter().flatten() {
+        let n = hitung_item(a);
+        r.tambah += n.tambah;
+        r.hapus += n.hapus;
+        r.ubah += n.ubah;
+    }
+    node["ringkasan"] = json!(r);
+    r
+}
+
+/// Rekam menyimpan nama rekening saat itu, yang mungkin belum ada. Pakai nama
+/// yang sekarang diketahui bila begitu.
+fn lengkapi_nama(data: &mut Value, kamus: &Kamus) {
+    for sub in data["sub_kegiatan"].as_array_mut().into_iter().flatten() {
+        for rek in sub["rekening"].as_array_mut().into_iter().flatten() {
+            let kode = teks(rek, "kode");
+            if belum_bernama(&kode, &teks(rek, "uraian")) {
+                if let Some(nama) = kamus.nama(&kode) {
+                    rek["uraian"] = json!(nama);
+                }
+            }
         }
     }
+}
+
+/// Satu baris rekap: jumlah semua sub kegiatan untuk satu tingkat kode rekening.
+#[derive(Serialize, Debug, Clone, PartialEq)]
+pub struct RekapRekening {
+    pub kode: String,
+    /// 1 = akun, sampai 6 = sub rincian objek
+    pub level: usize,
+    pub tingkat: &'static str,
+    pub uraian: Option<String>,
+    pub a: f64,
+    pub b: f64,
+    pub selisih: f64,
+    /// Nilainya berubah, atau ada rekening di bawahnya yang nilainya berubah
+    pub berubah: bool,
+}
+
+fn rekap_rekening(a: &Value, b: &Value, kamus: &Kamus) -> Vec<RekapRekening> {
+    let mut nilai = BTreeMap::<String, [f64; 2]>::new();
+    for (i, sisi) in [a, b].into_iter().enumerate() {
+        for sub in daftar(Some(sisi), "sub_kegiatan") {
+            for rek in daftar(Some(sub), "rekening") {
+                nilai.entry(teks(rek, "kode")).or_default()[i] += rek["total"].as_f64().unwrap_or(0.0);
+            }
+        }
+    }
+    let mut hasil = BTreeMap::<String, RekapRekening>::new();
+    for (kode, [a, b]) in nilai {
+        let berubah = (a - b).abs() > 0.5;
+        for (i, j) in kamus.jenjang(&kode).into_iter().enumerate() {
+            let r = hasil.entry(j.kode.clone()).or_insert(RekapRekening {
+                kode: j.kode, level: i + 1, tingkat: j.tingkat, uraian: j.uraian,
+                a: 0.0, b: 0.0, selisih: 0.0, berubah: false,
+            });
+            r.a += a;
+            r.b += b;
+            r.selisih = r.b - r.a;
+            r.berubah |= berubah;
+        }
+    }
+    hasil.into_values().collect()
 }
 
 fn daftar<'a>(v: Option<&'a Value>, kunci_anak: &str) -> Vec<&'a Value> {
@@ -328,6 +394,9 @@ fn simpul(
         "perubahan": perubahan,
         "anak": anak,
     });
+    if tingkat <= 1 {
+        n["kode"] = json!(teks(wakil, "kode"));
+    }
     if tingkat == 0 {
         n["pagu_a"] = json!(va.map(|v| v["pagu"].as_f64().unwrap_or(0.0)));
         n["pagu_b"] = json!(vb.map(|v| v["pagu"].as_f64().unwrap_or(0.0)));
@@ -347,6 +416,8 @@ pub struct HasilBandingkan {
     pub total_rincian_b: f64,
     pub ringkasan_item: Ringkasan,
     pub sub_kegiatan: Vec<Value>,
+    /// Kosong bila `sampai_item` false
+    pub rekap_rekening: Vec<RekapRekening>,
 }
 
 fn jumlah(data: &Value, k: &str) -> f64 {
@@ -357,12 +428,15 @@ fn jumlah(data: &Value, k: &str) -> f64 {
 }
 
 pub fn bandingkan(conn: &Connection, a: Sumber, b: Sumber) -> Result<HasilBandingkan, String> {
-    let sa = muat_sisi(conn, &a)?;
-    let sb = muat_sisi(conn, &b)?;
+    let mut sa = muat_sisi(conn, &a)?;
+    let mut sb = muat_sisi(conn, &b)?;
+    let kamus = Kamus::muat(conn).map_err(|e| e.to_string())?;
+    lengkapi_nama(&mut sa.data, &kamus);
+    lengkapi_nama(&mut sb.data, &kamus);
     let anggaran_sama = sa.anggaran_id == sb.anggaran_id;
     let dalam = sa.penuh && sb.penuh;
 
-    let sub = bandingkan_tingkat(
+    let mut sub = bandingkan_tingkat(
         0,
         &daftar(Some(&sa.data), "sub_kegiatan"),
         &daftar(Some(&sb.data), "sub_kegiatan"),
@@ -370,9 +444,18 @@ pub fn bandingkan(conn: &Connection, a: Sumber, b: Sumber) -> Result<HasilBandin
         dalam,
     );
     let mut ringkasan = Ringkasan::default();
-    for s in &sub {
-        hitung_item(s, &mut ringkasan);
+    for s in &mut sub {
+        let n = hitung_item(s);
+        ringkasan.tambah += n.tambah;
+        ringkasan.hapus += n.hapus;
+        ringkasan.ubah += n.ubah;
+        for rek in s["anak"].as_array_mut().into_iter().flatten() {
+            let mut induk = kamus.jenjang(rek["kode"].as_str().unwrap_or(""));
+            induk.pop();
+            rek["induk"] = json!(induk);
+        }
     }
+    let rekap_rekening = if dalam { rekap_rekening(&sa.data, &sb.data, &kamus) } else { Vec::new() };
 
     Ok(HasilBandingkan {
         label_a: sa.label,
@@ -384,6 +467,7 @@ pub fn bandingkan(conn: &Connection, a: Sumber, b: Sumber) -> Result<HasilBandin
         total_rincian_b: jumlah(&sb.data, "total_rincian"),
         ringkasan_item: ringkasan,
         sub_kegiatan: sub,
+        rekap_rekening,
     })
 }
 
@@ -459,6 +543,45 @@ mod tests {
         assert_eq!(cari(s1, "Map").unwrap()["status"], "sama");
         // Sub kegiatan tanpa perubahan
         assert_eq!(h.sub_kegiatan[1]["status"], "sama");
+    }
+
+    #[test]
+    fn rekening_bernama_dan_direkap_bertingkat() {
+        let conn = db_berisi();
+        // Keadaan database yang rekeningnya berasal dari impor SHS versi lama
+        conn.execute_batch(
+            "INSERT INTO rekening (kode, uraian, level) VALUES
+                ('5.1.02.01.001.00024', '5.1.02.01.001.00024', 6),
+                ('5.1.02.01.001.00029', '5.1.02.01.001.00029', 6);
+             UPDATE rincian_rekening SET rekening_id = 2;
+             INSERT INTO rincian_rekening (anggaran_sub_kegiatan_id, rekening_id) VALUES (2, 3);
+             INSERT INTO rincian_pengelompokan (rincian_rekening_id, label) VALUES (2, 'IT');
+             INSERT INTO rincian_keterangan (rincian_pengelompokan_id, label) VALUES (2, 'IT');
+             INSERT INTO rincian_item (rincian_keterangan_id, uraian, volume, satuan, harga, ppn)
+                VALUES (2, 'Tinta', 4, 'botol', 6000, 0);",
+        ).unwrap();
+        let id = ruang_kerja::rekam(&conn, 1, None).unwrap();
+        // Geser 6.000 antar rekening
+        conn.execute_batch(
+            "UPDATE rincian_item SET volume = 14 WHERE uraian = 'Pena';
+             UPDATE rincian_item SET volume = 3 WHERE uraian = 'Tinta';",
+        ).unwrap();
+        let h = bandingkan(&conn, Sumber::Rekam { id }, Sumber::Sekarang { anggaran_id: 1 }).unwrap();
+
+        let rek = &h.sub_kegiatan[0]["anak"][0];
+        assert_eq!(rek["label"], "5.1.02.01.001.00024 — Belanja Alat/Bahan untuk Kegiatan Kantor-Alat Tulis Kantor");
+        assert_eq!(rek["induk"].as_array().unwrap().len(), 5);
+        assert_eq!(rek["induk"][4]["uraian"], "Belanja Barang Pakai Habis");
+        assert_eq!(rek["ringkasan"], json!({"tambah": 0, "hapus": 0, "ubah": 1}));
+
+        let rekap = |kode: &str| h.rekap_rekening.iter().find(|r| r.kode == kode).unwrap();
+        assert_eq!(h.rekap_rekening.len(), 7);
+        assert_eq!((rekap("5").a, rekap("5").b), (570_000.0, 570_000.0));
+        assert!(rekap("5").berubah);
+        assert_eq!(rekap("5.1.02.01.001").selisih, 0.0);
+        assert_eq!(rekap("5.1.02.01.001.00024").selisih, 6_000.0);
+        assert_eq!(rekap("5.1.02.01.001.00029").selisih, -6_000.0);
+        assert_eq!(rekap("5.1.02.01.001.00029").level, 6);
     }
 
     #[test]

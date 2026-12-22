@@ -1,3 +1,20 @@
+/** Satu tingkat kode rekening, dari akun sampai sub rincian objek. */
+export interface Jenjang { kode: string; tingkat: string; uraian: string | null; }
+
+/** Nama induk rekening berurutan, mis. "Belanja Daerah › Belanja Operasi › ...". */
+export function barisInduk(induk: Jenjang[]): string {
+  return induk.map((j) => j.uraian ?? j.kode).join(" › ");
+}
+
+/** Sama seperti `barisInduk`, dari kode dan daftar nama rekening. */
+export function indukRekening(kode: string, nama: Map<string, string>): string {
+  const bagian = kode.split(".");
+  return bagian.slice(0, -1).map((_, i) => {
+    const k = bagian.slice(0, i + 1).join(".");
+    return nama.get(k) ?? k;
+  }).join(" › ");
+}
+
 /**
  * Baca tempelan `kode<pemisah>uraian` per baris. Pemisah: tab, titik koma, atau koma.
  * Hanya pemisah pertama yang dipakai, jadi uraian boleh mengandung koma.

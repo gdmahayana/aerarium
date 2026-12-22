@@ -1,4 +1,5 @@
 use rusqlite::Connection;
+use crate::commands::rekening::Kamus;
 use crate::models::rincian::{
     SumberDana, TambahSumberDanaInput,
     RincianRekening, TambahRincianRekeningInput,
@@ -50,9 +51,12 @@ pub fn get_rincian_rekening(conn: &Connection, anggaran_sub_kegiatan_id: i64) ->
             ORDER BY rr.urutan
         ")
         .map_err(|e| e.to_string())?;
+    let kamus = Kamus::muat(conn).map_err(|e| e.to_string())?;
     let result = stmt
         .query_map(rusqlite::params![anggaran_sub_kegiatan_id], |row| {
+            let kode: Option<String> = row.get(3)?;
             Ok(RincianRekening {
+                jenjang: kode.as_deref().map(|k| kamus.jenjang(k)).unwrap_or_default(),
                 id: row.get(0)?,
                 anggaran_sub_kegiatan_id: row.get(1)?,
                 rekening_id: row.get(2)?,

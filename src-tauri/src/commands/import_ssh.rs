@@ -181,35 +181,7 @@ fn populate_rekening_dari_shs(conn: &rusqlite::Connection) -> Result<(), String>
         let segmen: Vec<&str> = kode.split('.').collect();
         for i in 1..=segmen.len() {
             let kode_parent = segmen[..i].join(".");
-            let level = i as i32;
-            // Uraian level 1-4 standar Permendagri 90/2019
-            let uraian = match (level, kode_parent.as_str()) {
-                (1, _) => "Belanja".to_string(),
-                (2, "5.1") => "Belanja Operasi".to_string(),
-                (2, "5.2") => "Belanja Modal".to_string(),
-                (2, "5.3") => "Belanja Tidak Terduga".to_string(),
-                (3, "5.1.01") => "Belanja Pegawai".to_string(),
-                (3, "5.1.02") => "Belanja Barang dan Jasa".to_string(),
-                (3, "5.1.03") => "Belanja Bunga".to_string(),
-                (3, "5.1.04") => "Belanja Subsidi".to_string(),
-                (3, "5.1.05") => "Belanja Hibah".to_string(),
-                (3, "5.1.06") => "Belanja Bantuan Sosial".to_string(),
-                (3, "5.2.01") => "Belanja Modal Tanah".to_string(),
-                (3, "5.2.02") => "Belanja Modal Peralatan dan Mesin".to_string(),
-                (3, "5.2.03") => "Belanja Modal Gedung dan Bangunan".to_string(),
-                (3, "5.2.04") => "Belanja Modal Jalan, Jaringan, dan Irigasi".to_string(),
-                (3, "5.2.05") => "Belanja Modal Aset Tetap Lainnya".to_string(),
-                (3, "5.3.01") => "Belanja Tidak Terduga".to_string(),
-                (2, k) => format!("Kelompok {}", k),
-                (3, k) => format!("Jenis {}", k),
-                (4, k) => format!("Objek {}", k),
-                (5, k) => format!("Rincian Objek {}", k),
-                (_, k) => k.to_string(),
-            };
-            conn.execute(
-                "INSERT OR IGNORE INTO rekening (kode, uraian, level) VALUES (?1, ?2, ?3)",
-                rusqlite::params![kode_parent, uraian, level],
-            ).map_err(|e| e.to_string())?;
+            super::rekening::simpan(conn, &kode_parent, "").map_err(|e| e.to_string())?;
         }
     }
     Ok(())

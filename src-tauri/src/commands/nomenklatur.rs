@@ -61,10 +61,10 @@ pub fn impor(conn: &Connection, path: &str, timpa: bool) -> Result<HasilImpor, S
 }
 
 const KATALOG_BAWAAN: &str = include_str!("../data/nomenklatur-2.13.csv");
-/// Naikkan bila isi katalog bawaan berubah. Dicatat di `PRAGMA user_version`.
-const VERSI_KATALOG: i64 = 1;
+/// Dicatat di `PRAGMA user_version`: 1 = nomenklatur, 2 = ditambah kode rekening.
+const VERSI_KATALOG: i64 = 2;
 
-/// Isi Master Data dengan katalog bawaan (urusan 2.13), sekali per database.
+/// Isi Master Data dengan katalog bawaan (urusan 2.13 dan kode rekening), sekali per database.
 /// Isian yang sudah ada tidak ditimpa, dan yang kemudian dihapus tidak kembali.
 pub fn pasang_katalog_bawaan(conn: &mut Connection) -> rusqlite::Result<()> {
     let terpasang = |c: &Connection| c.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0));
@@ -73,11 +73,15 @@ pub fn pasang_katalog_bawaan(conn: &mut Connection) -> rusqlite::Result<()> {
     }
     // Beberapa perintah bisa membuka database bersamaan saat aplikasi dimulai
     let tx = conn.transaction_with_behavior(rusqlite::TransactionBehavior::Immediate)?;
-    if terpasang(&tx)? >= VERSI_KATALOG {
+    let versi = terpasang(&tx)?;
+    if versi >= VERSI_KATALOG {
         return Ok(());
     }
-    let baris = baca_csv(KATALOG_BAWAAN).expect("katalog bawaan harus sah");
-    terapkan_sql(&tx, &baris, false)?;
+    if versi < 1 {
+        let baris = baca_csv(KATALOG_BAWAAN).expect("katalog bawaan harus sah");
+        terapkan_sql(&tx, &baris, false)?;
+    }
+    super::rekening::pasang_katalog(&tx)?;
     tx.pragma_update(None, "user_version", VERSI_KATALOG)?;
     tx.commit()
 }

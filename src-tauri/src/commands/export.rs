@@ -1,5 +1,8 @@
 use rusqlite::Connection;
 use rust_xlsxwriter::*;
+use serde_json::Value;
+
+use super::bandingkan::HasilBandingkan;
 
 pub fn export_shs_rencana(conn: &Connection, tahun_anggaran_id: i64, output_path: &str) -> Result<usize, String> {
     let mut stmt = conn.prepare(
@@ -463,4 +466,94 @@ pub fn export_shs_resmi(conn: &Connection, tahun_anggaran_id: i64, output_path: 
 
     workbook.save(output_path).map_err(|e| e.to_string())?;
     Ok(count)
+}
+
+/// Hasil Bandingkan ke Excel: lembar rincian perubahan dan rekap per rekening.
+pub fn export_bandingkan(h: &HasilBandingkan, hanya_berubah: bool, output_path: &str) -> Result<(), String> {
+    buku_bandingkan(h, hanya_berubah)
+        .and_then(|mut buku| buku.save(output_path))
+        .map_err(|e| e.to_string())
+}
+
+fn buku_bandingkan(h: &HasilBandingkan, hanya_berubah: bool) -> Result<Workbook, XlsxError> {
+    let mut buku = Workbook::new();
+    let kepala = Format::new()
+        .set_bold()
+        .set_background_color(Color::RGB(0x1e3a5f))
+        .set_font_color(Color::White)
+        .set_border(FormatBorder::Thin)
+        .set_text_wrap();
+    let judul = Format::new().set_bold().set_font_size(13);
+
+    let tulis_kepala = |lembar: &mut Worksheet, nama: &str, kolom: &[(&str, f64)]| -> Result<(), XlsxError> {
+        lembar.write_with_format(0, 0, nama, &judul)?;
+        lembar.write(1, 0, format!("A = {}", h.label_a))?;
+        lembar.write(2, 0, format!("B = {}", h.label_b))?;
+        for (i, (k, lebar)) in kolom.iter().enumerate() {
+            lembar.write_with_format(4, i as u16, *k, &kepala)?;
+            lembar.set_column_width(i as u16, *lebar)?;
+        }
+        lembar.set_freeze_panes(5, 0)?;
+        Ok(())
+    };
+    // Baris berjenjang: menjorok menurut tingkat, tebal untuk tingkat atas
+    let teks = |tingkat: usize, tebal: bool| {
+        let f = Format::new().set_border(FormatBorder::Thin).set_text_wrap().set_indent(tingkat as u8);
+        if tebal { f.set_bold() } else { f }
+    };
+    let angka = |tebal: bool, selisih: bool| {
+        let f = Format::new()
+            .set_border(FormatBorder::Thin)
+            .set_num_format(if selisih { "+#,##0;-#,##0;0" } else { "#,##0" });
+        if tebal { f.set_bold() } else { f }
+    };
+
+    let lembar = buku.add_worksheet().set_name("Rincian perubahan")?;
+    tulis_kepala(lembar, "Perbandingan per sub kegiatan", &[
+        ("Uraian", 70.0), ("A (Rp)", 18.0), ("B (Rp)", 18.0), ("Selisih (Rp)", 18.0),
+        ("Status", 11.0), ("Perubahan", 50.0),
+    ])?;
+    let mut baris = 5;
+    let mut antre: Vec<(usize, &Value)> = h.sub_kegiatan.iter().rev().map(|n| (0, n)).collect();
+    while let Some((tingkat, n)) = antre.pop() {
+        let status = n["status"].as_str().unwrap_or("");
+        if hanya_berubah && status == "sama" {
+            continue;
+        }
+        let tebal = tingkat <= 1;
+        lembar.write_with_format(baris, 0, n["label"].as_str().unwrap_or(""), &teks(tingkat, tebal))?;
+        for (kolom, k) in [(1, "a"), (2, "b"), (3, "selisih")] {
+            match n[k].as_f64() {
+                Some(v) => lembar.write_with_format(baris, kolom, v.round(), &angka(tebal, k == "selisih"))?,
+                None => lembar.write_blank(baris, kolom, &angka(tebal, false))?,
+            };
+        }
+        let status = match status { "tambah" => "baru", "hapus" => "dihapus", "ubah" => "berubah", s => s };
+        lembar.write_with_format(baris, 4, status, &teks(0, false))?;
+        let perubahan: Vec<&str> =
+            n["perubahan"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+        lembar.write_with_format(baris, 5, perubahan.join("; "), &teks(0, false))?;
+        baris += 1;
+        antre.extend(n["anak"].as_array().into_iter().flatten().rev().map(|a| (tingkat + 1, a)));
+    }
+
+    if h.sampai_item {
+        let lembar = buku.add_worksheet().set_name("Rekap per rekening")?;
+        tulis_kepala(lembar, "Rekap per rekening, semua sub kegiatan", &[
+            ("Kode rekening", 24.0), ("Tingkat", 18.0), ("Uraian", 70.0),
+            ("A (Rp)", 18.0), ("B (Rp)", 18.0), ("Selisih (Rp)", 18.0),
+        ])?;
+        let tampil = h.rekap_rekening.iter().filter(|r| r.berubah || !hanya_berubah);
+        for (i, r) in tampil.enumerate() {
+            let (baris, tebal) = (i as u32 + 5, r.level <= 3);
+            lembar.write_with_format(baris, 0, r.kode.as_str(), &teks(0, tebal))?;
+            lembar.write_with_format(baris, 1, r.tingkat, &teks(0, tebal))?;
+            let uraian = r.uraian.as_deref().unwrap_or("(nama belum ada di Master Data)");
+            lembar.write_with_format(baris, 2, uraian, &teks(r.level - 1, tebal))?;
+            lembar.write_with_format(baris, 3, r.a.round(), &angka(tebal, false))?;
+            lembar.write_with_format(baris, 4, r.b.round(), &angka(tebal, false))?;
+            lembar.write_with_format(baris, 5, r.selisih.round(), &angka(tebal, true))?;
+        }
+    }
+    Ok(buku)
 }

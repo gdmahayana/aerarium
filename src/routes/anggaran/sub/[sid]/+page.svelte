@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { barisInduk, type Jenjang } from "$lib/rekening";
   import Modal from "$lib/components/Modal.svelte";
   import { tanya } from "$lib/stores/confirm";
   import { invoke } from "@tauri-apps/api/core";
@@ -44,6 +45,7 @@
     id: number;
     rekening_kode: string | null;
     rekening_uraian: string | null;
+    jenjang: Jenjang[];
     pengelompokanList: RincianPengelompokan[];
   }
 
@@ -760,7 +762,10 @@
       <div style="padding:12px 20px; background:var(--surface-2); border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center;">
         <div style="display:flex; align-items:baseline; gap:12px;">
           <span style="font-size:11px; font-family:monospace; color:var(--text-3);">{rek.rekening_kode}</span>
-          <span style="font-size:13px; font-weight:600; color:var(--text);">{rek.rekening_uraian}</span>
+          <div>
+            <div style="font-size:13px; font-weight:600; color:var(--text);">{rek.rekening_uraian}</div>
+            <div style="font-size:11px; color:var(--text-2); margin-top:2px;">{barisInduk(rek.jenjang.slice(0, -1))}</div>
+          </div>
         </div>
         <div style="display:flex; gap:6px;">
           <button onclick={() => { activeRekId = rek.id; showFormPg = true; activePgId = null; showFormKet = false; }} class="btn btn-ghost" style="font-size:11px;">+ Pengelompokan</button>
