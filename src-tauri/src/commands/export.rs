@@ -162,7 +162,7 @@ pub fn export_kertas_kerja(
                 dsk_id:           row.get(6)?,
                 dsk_pagu:         row.get(7)?,
                 rek_kode:         row.get(8)?,
-                rek_uraian:       row.get(9)?,
+                rek_uraian:       super::rekening::uraian_tampil(&row.get::<_, String>(8)?, row.get(9)?),
                 peng_label:       row.get(10)?,
                 peng_jenis:       row.get(11)?,
                 ket_label:        row.get(12)?,

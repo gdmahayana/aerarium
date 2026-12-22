@@ -3,6 +3,7 @@
   import { toast } from "$lib/stores/toast";
   import { onMount } from "svelte";
   import { page } from "$app/stores";
+  import { barisInduk, type Jenjang } from "$lib/rekening";
 
   interface RincianItem {
     id: number;
@@ -21,7 +22,7 @@
   }
   interface RincianKeterangan { id: number; label: string; items: RincianItem[]; }
   interface RincianPengelompokan { id: number; label: string; jenis: string; keteranganList: RincianKeterangan[]; }
-  interface RincianRekening { id: number; rekening_kode: string | null; rekening_uraian: string | null; pengelompokanList: RincianPengelompokan[]; }
+  interface RincianRekening { id: number; rekening_kode: string | null; rekening_uraian: string | null; jenjang: Jenjang[]; pengelompokanList: RincianPengelompokan[]; }
 
   const sid = $derived(Number($page.params.sid));
 
@@ -88,6 +89,7 @@
       <div style="padding:8px 16px; background:#0ea5e908; border-bottom:1px solid var(--border);">
         <span style="font-size:11px; font-family:monospace; color:var(--text-3); margin-right:10px;">{rek.rekening_kode}</span>
         <span style="font-size:12px; font-weight:600; color:var(--text);">{rek.rekening_uraian}</span>
+        <div style="font-size:11px; color:var(--text-2); margin-top:2px;">{barisInduk(rek.jenjang.slice(0, -1))}</div>
       </div>
 
       {#each rek.pengelompokanList as pg}

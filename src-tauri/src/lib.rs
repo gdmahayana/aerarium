@@ -288,6 +288,30 @@ fn get_semua_rekening() -> Result<Vec<RekeningItem>, String> {
 }
 
 #[tauri::command]
+fn get_nama_rekening() -> Result<std::collections::HashMap<String, String>, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::rekening::Kamus::muat(&conn).map(|k| k.semua()).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn get_pohon_kode(tahun_anggaran_id: i64) -> Result<Vec<commands::rujukan_kode::Simpul>, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::rujukan_kode::pohon(&conn, tahun_anggaran_id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn get_rinci_kode(tahun_anggaran_id: i64, kode: String) -> Result<Option<commands::rujukan_kode::Rinci>, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::rujukan_kode::rinci(&conn, tahun_anggaran_id, &kode).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn cari_shs_kode(tahun_anggaran_id: i64, kata: String) -> Result<Vec<commands::rujukan_kode::ShsRingkas>, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::rujukan_kode::cari_shs(&conn, tahun_anggaran_id, &kata).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn import_rekening_bulk(data: Vec<(String, String)>) -> Result<usize, String> {
     let conn = db::init_db().map_err(|e| e.to_string())?;
     let mut count = 0;
@@ -730,6 +754,10 @@ pub fn run() {
             // Rekening
             get_semua_rekening,
             import_rekening_bulk,
+            get_nama_rekening,
+            get_pohon_kode,
+            get_rinci_kode,
+            cari_shs_kode,
             hapus_rekening,
             update_rekening_uraian,
             cari_rekening,
