@@ -387,3 +387,24 @@ fn rekam_bercabang_v13_mendapat_jenis_tanpa_kehilangan_cabang() {
     assert_eq!(angka(&conn, "SELECT rekam_dasar_id FROM uji_coba"), 4);
     assert_eq!(bentuk(&conn), bentuk(&db_baru()));
 }
+
+#[test]
+fn harga_yang_tercatat_sebagai_rekening_dihapus_kecuali_yang_dipakai() {
+    let conn = db_baru();
+    conn.execute_batch("
+        INSERT INTO tahun_anggaran (id, tahun) VALUES (1, 2027);
+        INSERT INTO anggaran (id, tahun_anggaran_id) VALUES (1, 1);
+        INSERT INTO master_program (id, kode, uraian) VALUES (1, '1', 'P');
+        INSERT INTO master_kegiatan (id, master_program_id, kode, uraian) VALUES (1, 1, '1.1', 'K');
+        INSERT INTO master_sub_kegiatan (id, master_kegiatan_id, kode, uraian) VALUES (1, 1, '1.1.1', 'S');
+        INSERT INTO anggaran_sub_kegiatan (id, anggaran_id, master_sub_kegiatan_id) VALUES (1, 1, 1);
+        INSERT INTO rekening (id, kode, uraian, level) VALUES
+            (900, '45000', 'Belanja', 1), (901, '1234.5', 'Kelompok 1234.5', 2), (902, 'Harga Satuan (Rp)', 'Belanja', 1),
+            (903, '5.9', 'Kelompok 5.9', 2), (904, '7500', 'Belanja', 1), (905, '8400', 'Nama sendiri', 1);
+        INSERT INTO rincian_rekening (anggaran_sub_kegiatan_id, rekening_id) VALUES (1, 904);
+        DELETE FROM migrasi WHERE versi >= 16;
+    ").unwrap();
+    siapkan(&conn, None).unwrap();
+    assert_eq!(angka(&conn, "SELECT COUNT(*) FROM rekening WHERE id IN (900, 901, 902)"), 0);
+    assert_eq!(angka(&conn, "SELECT COUNT(*) FROM rekening WHERE id IN (903, 904, 905)"), 3);
+}

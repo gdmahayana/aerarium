@@ -176,12 +176,7 @@ fn bersihkan_bergeser(conn: &Connection, tahun_id: i64, jenis: &str) -> rusqlite
         n += conn.execute("DELETE FROM shs WHERE id = ?1", [id])?;
     }
     if n > 0 {
-        // Harga yang sempat tercatat sebagai rekening. Akun rekening selalu satu angka.
-        conn.execute(
-            "DELETE FROM rekening WHERE kode <> '' AND kode NOT GLOB '[0-9]' AND kode NOT GLOB '[0-9].*' AND uraian = kode
-                AND id NOT IN (SELECT rekening_id FROM rincian_rekening)",
-            [],
-        )?;
+        super::rekening::bersihkan_bukan_kode(conn)?;
         let kelompok: Vec<(i64, String)> = conn
             .prepare("SELECT id, uraian FROM kode_barang")?
             .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
@@ -351,7 +346,8 @@ fn populate_rekening_dari_shs(conn: &rusqlite::Connection) -> Result<(), String>
         .filter_map(|r| r.ok())
         .collect();
 
-    for kode in kode_list {
+    // SHS jenis lain yang masih bergeser menyimpan harga di kolom rekeningnya
+    for kode in kode_list.iter().filter(|k| super::rekening::kode_sah(k)) {
         let segmen: Vec<&str> = kode.split('.').collect();
         for i in 1..=segmen.len() {
             let kode_parent = segmen[..i].join(".");
@@ -577,8 +573,8 @@ mod tests {
                 (51, 1, 'SSH', 'resmi', '1.1.12', 'Meja', NULL, 'Buah', 0, '9'),
                 (52, 1, 'SBU', 'resmi', 'ID Standar Harga', 'Kode', 'Uraian', 'Spesifikasi', 0, 'Uraian Kelompok'),
                 (53, 1, 'SBU', 'resmi', '8.1.02.09', 'Honor lama', NULL, 'Kali', 90, '70');
-            INSERT INTO shs_rekening (shs_id, kode_rekening) VALUES (50, '329400');
-            INSERT INTO rekening (kode, uraian, level) VALUES ('329400', '329400', 1), ('Harga Satuan (Rp)', 'Harga Satuan (Rp)', 1);
+            INSERT INTO shs_rekening (shs_id, kode_rekening) VALUES (50, '329400'), (51, '7500');
+            INSERT INTO rekening (kode, uraian, level) VALUES ('329400', '329400', 1), ('45000', 'Belanja', 1), ('Harga Satuan (Rp)', 'Harga Satuan (Rp)', 1);
             INSERT INTO kode_barang (kode, uraian) VALUES ('1', '8.1.02'), ('No', 'Kode Kelompok');
             UPDATE rincian_item SET shs_id = 50;
         ").unwrap();
@@ -594,7 +590,7 @@ mod tests {
         assert_eq!(s.kode_rekening.as_deref(), Some("5.1.02"));
         let n = |sql: &str| conn.query_row(sql, [], |r| r.get::<_, i64>(0)).unwrap();
         assert_eq!(get_shs_rekening(&conn, s.id).unwrap(), ["5.1.02", "5.1.03"]);
-        assert_eq!(n("SELECT COUNT(*) FROM rekening WHERE kode IN ('329400', 'Harga Satuan (Rp)', '100')"), 0);
+        assert_eq!(n("SELECT COUNT(*) FROM rekening WHERE kode IN ('329400', '45000', '7500', 'Harga Satuan (Rp)', '100')"), 0);
         assert_eq!(n("SELECT COUNT(*) FROM kode_barang"), 1);
         assert_eq!(n("SELECT COUNT(*) FROM shs WHERE id = 51"), 1);
         assert_eq!(n("SELECT COUNT(*) FROM rincian_item WHERE harga = 100"), 1);

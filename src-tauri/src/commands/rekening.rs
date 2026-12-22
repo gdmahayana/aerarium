@@ -56,6 +56,27 @@ pub fn belum_bernama(kode: &str, uraian: &str) -> bool {
     uraian.is_empty() || sisa == kode.trim() || (!kode.contains('.') && uraian == "Belanja")
 }
 
+/// Kode dalam bagan akun: angka bertingkat yang akunnya satu angka, 1 sampai 9.
+/// Harga seperti `45000` bukan kode.
+pub fn kode_sah(kode: &str) -> bool {
+    let mut bagian = kode.trim().split('.');
+    bagian.next().is_some_and(|a| a.len() == 1 && matches!(a.as_bytes()[0], b'1'..=b'9'))
+        && bagian.all(|b| !b.is_empty() && b.bytes().all(|c| c.is_ascii_digit()))
+}
+
+/// Impor SHS yang kolomnya bergeser mencatat harga dan judul kolom sebagai rekening.
+/// Yang dipakai rincian atau sudah diberi nama tidak dihapus.
+pub fn bersihkan_bukan_kode(conn: &Connection) -> rusqlite::Result<()> {
+    let calon: Vec<(i64, String, String)> = conn
+        .prepare("SELECT id, kode, uraian FROM rekening WHERE id NOT IN (SELECT rekening_id FROM rincian_rekening)")?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+        .collect::<rusqlite::Result<_>>()?;
+    for (id, ..) in calon.iter().filter(|(_, kode, uraian)| !kode_sah(kode) && belum_bernama(kode, uraian)) {
+        conn.execute("DELETE FROM rekening WHERE id = ?1", [id])?;
+    }
+    Ok(())
+}
+
 /// Untuk ditampilkan di sebelah kodenya, supaya kode tidak muncul dua kali.
 pub fn uraian_tampil(kode: &str, uraian: String) -> String {
     if belum_bernama(kode, &uraian) {

@@ -21,9 +21,10 @@ pub const DAFTAR: &[Migrasi] = &[
     Migrasi { versi: 13, deskripsi: "Tambah kinerja, indikator, satuan di master_sub_kegiatan", jalankan: v13 },
     Migrasi { versi: 14, deskripsi: "Satukan rekam: jenis, tahap, dan rekam_id di penetapan", jalankan: v14 },
     Migrasi { versi: 15, deskripsi: "Cocokkan item rincian dengan SHS yang sudah ada", jalankan: v15 },
+    Migrasi { versi: 16, deskripsi: "Hapus harga yang tercatat sebagai rekening", jalankan: v16 },
 ];
 
-pub const VERSI_TERBARU: i64 = 15;
+pub const VERSI_TERBARU: i64 = 16;
 
 pub fn kolom_ada(conn: &Connection, tabel: &str, kolom: &str) -> Result<bool> {
     conn.query_row(
@@ -429,6 +430,12 @@ fn v15(conn: &Connection) -> Result<()> {
         crate::commands::tautan_shs::cocokkan(conn, id)?;
     }
     Ok(())
+}
+
+/// Versi lama menamai semua akun "Belanja", termasuk harga dari impor SHS yang bergeser,
+/// sehingga pembersihan saat impor ulang melewatkannya.
+fn v16(conn: &Connection) -> Result<()> {
+    crate::commands::rekening::bersihkan_bukan_kode(conn)
 }
 
 fn arsipkan_dokumen(conn: &Connection) -> Result<()> {
