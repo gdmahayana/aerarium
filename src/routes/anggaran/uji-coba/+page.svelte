@@ -235,16 +235,18 @@
     {#each rekamTampil as r (r.id)}
       <div class="baris">
         <div style="flex:1; min-width:0;">
-          <div style="font-size:13px; font-weight:{r.otomatis ? 400 : 600}; overflow-wrap:anywhere;">{r.pesan ?? "(tanpa pesan)"}</div>
+          <div style="font-size:13px; font-weight:{r.jenis === "otomatis" ? 400 : 600}; overflow-wrap:anywhere;">{r.pesan ?? "(tanpa pesan)"}</div>
           <div style="font-size:11px; color:var(--text-2);">
-            {formatWaktu(r.created_at)}{r.otomatis ? ", otomatis" : ""}{semuaRekam ? ", " + cabangRekam(r) : ""}
+            {formatWaktu(r.created_at)}{r.jenis === "manual" ? "" : ", " + r.jenis}{semuaRekam ? ", " + cabangRekam(r) : ""}
           </div>
         </div>
         {@render angka(r.ringkasan, r.ringkasan.jumlah_item + " item")}
         <div class="aksi">
           <button class="btn btn-ghost kecil" disabled={sibuk} onclick={() => pulihkan(r)}>Pulihkan</button>
           <button class="btn btn-ghost kecil" disabled={sibuk} onclick={() => cobaDari(r)}>Coba dari sini</button>
-          <button class="btn btn-danger kecil" disabled={sibuk} onclick={() => hapusRekam(r)}>Hapus</button>
+          {#if r.jenis !== "penetapan"}
+            <button class="btn btn-danger kecil" disabled={sibuk} onclick={() => hapusRekam(r)}>Hapus</button>
+          {/if}
         </div>
       </div>
     {:else}

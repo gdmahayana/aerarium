@@ -19,9 +19,10 @@ pub const DAFTAR: &[Migrasi] = &[
     Migrasi { versi: 11, deskripsi: "Lepas pagu_indikatif_id dari rincian_item", jalankan: v11 },
     Migrasi { versi: 12, deskripsi: "Tambah rekam dan uji_coba", jalankan: v12 },
     Migrasi { versi: 13, deskripsi: "Tambah kinerja, indikator, satuan di master_sub_kegiatan", jalankan: v13 },
+    Migrasi { versi: 14, deskripsi: "Satukan rekam: jenis, tahap, dan rekam_id di penetapan", jalankan: v14 },
 ];
 
-pub const VERSI_TERBARU: i64 = 13;
+pub const VERSI_TERBARU: i64 = 14;
 
 pub fn kolom_ada(conn: &Connection, tabel: &str, kolom: &str) -> Result<bool> {
     conn.query_row(
@@ -371,6 +372,51 @@ fn v13(conn: &Connection) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// Dua bentuk `rekam` pernah beredar: yang punya cabang (migrasi 12) dan yang punya
+/// jenis serta tahap (build lokal). Keduanya disalin ke satu bentuk, dan data_json
+/// tidak disentuh.
+fn v14(conn: &Connection) -> Result<()> {
+    if kolom_ada(conn, "penetapan", "id")? && !kolom_ada(conn, "penetapan", "rekam_id")? {
+        conn.execute_batch("ALTER TABLE penetapan ADD COLUMN rekam_id INTEGER REFERENCES rekam(id);")?;
+    }
+    let bercabang = kolom_ada(conn, "rekam", "uji_coba_id")?;
+    let berjenis = kolom_ada(conn, "rekam", "jenis")?;
+    let asal = match (bercabang, berjenis) {
+        (true, false) => "uji_coba_id, induk_id, CASE WHEN otomatis THEN 'otomatis' ELSE 'manual' END, NULL",
+        // Tanpa cabang, setiap rekam melanjutkan rekam sebelumnya di anggaran yang sama
+        (false, true) => "NULL, LAG(id) OVER (PARTITION BY anggaran_id ORDER BY id), jenis, tahap",
+        // Belum ada, atau sudah berbentuk akhir
+        _ => return Ok(()),
+    };
+    conn.execute_batch(&format!(r#"
+        CREATE TABLE rekam_new (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            anggaran_id INTEGER NOT NULL,
+            uji_coba_id INTEGER,
+            induk_id INTEGER,
+            jenis TEXT NOT NULL CHECK(jenis IN ('manual','otomatis','penetapan')),
+            pesan TEXT,
+            tahap TEXT,
+            data_json TEXT NOT NULL,
+            total_pagu REAL NOT NULL DEFAULT 0,
+            total_rincian REAL NOT NULL DEFAULT 0,
+            jumlah_sub_kegiatan INTEGER NOT NULL DEFAULT 0,
+            jumlah_item INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (anggaran_id) REFERENCES anggaran(id),
+            FOREIGN KEY (uji_coba_id) REFERENCES uji_coba(id),
+            FOREIGN KEY (induk_id) REFERENCES rekam(id) ON DELETE SET NULL
+        );
+        INSERT INTO rekam_new (id, anggaran_id, uji_coba_id, induk_id, jenis, tahap, pesan, data_json,
+            total_pagu, total_rincian, jumlah_sub_kegiatan, jumlah_item, created_at)
+        SELECT id, anggaran_id, {asal}, pesan, data_json,
+            total_pagu, total_rincian, jumlah_sub_kegiatan, jumlah_item, created_at
+        FROM rekam ORDER BY id;
+        DROP TABLE rekam;
+        ALTER TABLE rekam_new RENAME TO rekam;
+    "#))
 }
 
 fn arsipkan_dokumen(conn: &Connection) -> Result<()> {

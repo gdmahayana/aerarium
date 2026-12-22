@@ -33,17 +33,17 @@ pub fn tambah(conn: &Connection, input: TambahTahunAnggaranInput) -> Result<i64,
 }
 
 pub fn set_aktif(conn: &Connection, id: i64) -> Result<(), String> {
-    // Reset semua ke tidak aktif
-    conn.execute("UPDATE tahun_anggaran SET aktif = 0", [])
+    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    let n = tx
+        .execute("UPDATE tahun_anggaran SET aktif = (id = ?1)", rusqlite::params![id])
         .map_err(|e| e.to_string())?;
-
-    // Set yang dipilih jadi aktif
-    conn.execute(
-        "UPDATE tahun_anggaran SET aktif = 1 WHERE id = ?1",
-        rusqlite::params![id],
-    )
-    .map_err(|e| e.to_string())?;
-
+    let ada: i64 = tx
+        .query_row("SELECT COUNT(*) FROM tahun_anggaran WHERE id = ?1", rusqlite::params![id], |r| r.get(0))
+        .map_err(|e| e.to_string())?;
+    if n == 0 || ada == 0 {
+        return Err("Tahun anggaran tidak ditemukan".to_string());
+    }
+    tx.commit().map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -85,4 +85,61 @@ pub fn hapus(conn: &Connection, id: i64) -> Result<(), String> {
         tx.execute(sql, rusqlite::params![id]).map_err(|e| e.to_string())?;
     }
     tx.commit().map_err(|e| e.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn db_uji() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        crate::db::siapkan(&conn, None).unwrap();
+        conn
+    }
+
+    #[test]
+    fn hapus_tahun_kosong_berhasil() {
+        let conn = db_uji();
+        conn.execute("INSERT INTO tahun_anggaran (tahun) VALUES (2028)", []).unwrap();
+        // get_or_create membuat baris anggaran kosong saat halaman dibuka
+        crate::commands::anggaran::get_or_create(&conn, 1).unwrap();
+        hapus(&conn, 1).unwrap();
+        let n: i64 = conn.query_row("SELECT COUNT(*) FROM tahun_anggaran", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 0);
+    }
+
+    #[test]
+    fn hapus_tahun_berisi_ditolak() {
+        let conn = db_uji();
+        conn.execute_batch(
+            "INSERT INTO tahun_anggaran (tahun) VALUES (2028);
+             INSERT INTO shs (tahun_anggaran_id, sumber, kode, uraian, satuan, harga)
+                VALUES (1, 'resmi', 'X', 'Kertas', 'rim', 50000);",
+        ).unwrap();
+        let err = hapus(&conn, 1).unwrap_err();
+        assert!(err.contains("1 SHS"), "{}", err);
+    }
+}
+
+#[cfg(test)]
+mod tests_aktif {
+    use super::*;
+
+    #[test]
+    fn set_aktif_hanya_satu() {
+        let conn = Connection::open_in_memory().unwrap();
+        crate::db::siapkan(&conn, None).unwrap();
+        conn.execute_batch("INSERT INTO tahun_anggaran (tahun) VALUES (2026), (2027);").unwrap();
+        set_aktif(&conn, 2).unwrap();
+        set_aktif(&conn, 1).unwrap();
+        let aktif: Vec<i64> = conn
+            .prepare("SELECT id FROM tahun_anggaran WHERE aktif = 1").unwrap()
+            .query_map([], |r| r.get(0)).unwrap()
+            .collect::<Result<_, _>>().unwrap();
+        assert_eq!(aktif, vec![1]);
+        assert!(set_aktif(&conn, 99).is_err());
+        // Tahun aktif tetap tidak berubah setelah gagal
+        let masih: i64 = conn.query_row("SELECT id FROM tahun_anggaran WHERE aktif = 1", [], |r| r.get(0)).unwrap();
+        assert_eq!(masih, 1);
+    }
 }

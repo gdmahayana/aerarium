@@ -42,8 +42,9 @@ pub fn create_tables(conn: &Connection) -> Result<()> {
             anggaran_id INTEGER NOT NULL,
             uji_coba_id INTEGER,
             induk_id INTEGER,
+            jenis TEXT NOT NULL CHECK(jenis IN ('manual','otomatis','penetapan')),
             pesan TEXT,
-            otomatis INTEGER NOT NULL DEFAULT 0,
+            tahap TEXT,
             data_json TEXT NOT NULL,
             total_pagu REAL NOT NULL DEFAULT 0,
             total_rincian REAL NOT NULL DEFAULT 0,
@@ -54,6 +55,16 @@ pub fn create_tables(conn: &Connection) -> Result<()> {
             FOREIGN KEY (uji_coba_id) REFERENCES uji_coba(id),
             FOREIGN KEY (induk_id) REFERENCES rekam(id) ON DELETE SET NULL
         );
+        CREATE INDEX IF NOT EXISTS idx_rekam_anggaran ON rekam(anggaran_id);
+
+        -- Isi rekam tetap. induk_id dikecualikan: ia disambung ulang saat sebuah
+        -- rekam bebas dihapus.
+        CREATE TRIGGER IF NOT EXISTS rekam_tidak_bisa_diubah
+        BEFORE UPDATE OF id, anggaran_id, uji_coba_id, jenis, pesan, tahap, data_json, total_pagu,
+            total_rincian, jumlah_sub_kegiatan, jumlah_item, created_at ON rekam
+        BEGIN
+            SELECT RAISE(ABORT, 'Rekam bersifat tetap dan tidak bisa diubah');
+        END;
 
         -- Uji coba (branch): skenario bebas, terpisah dari anggaran utama
         CREATE TABLE IF NOT EXISTS uji_coba (
@@ -95,6 +106,8 @@ pub fn create_tables(conn: &Connection) -> Result<()> {
             surat_edaran_id INTEGER,
             data_json TEXT NOT NULL,
             created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            -- Rekam yang dibuat saat penetapan; NULL untuk penetapan sebelum migrasi 14
+            rekam_id INTEGER REFERENCES rekam(id),
             FOREIGN KEY (anggaran_id) REFERENCES anggaran(id),
             FOREIGN KEY (surat_edaran_id) REFERENCES surat_edaran(id)
         );

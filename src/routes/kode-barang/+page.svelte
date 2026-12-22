@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tanya } from "$lib/stores/confirm";
   import { invoke } from "@tauri-apps/api/core";
   import { toast } from "$lib/stores/toast";
   import { onMount } from "svelte";
@@ -60,7 +61,7 @@
   }
 
   async function hapus(id: number, uraian: string) {
-    if (!(await confirm("Hapus kode barang: " + uraian + "?"))) return;
+    if (!(await tanya(`Hapus kode barang "${uraian}"?`))) return;
     try {
       await invoke("hapus_kode_barang", { id });
       list = list.filter(k => k.id !== id);

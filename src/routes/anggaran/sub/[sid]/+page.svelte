@@ -1,4 +1,6 @@
 <script lang="ts">
+  import Modal from "$lib/components/Modal.svelte";
+  import { tanya } from "$lib/stores/confirm";
   import { invoke } from "@tauri-apps/api/core";
   import { toast } from "$lib/stores/toast";
   import { onMount } from "svelte";
@@ -106,8 +108,14 @@
   let selectedShsId = $state<number | null>(null);
   let tahunAktifId = $state(0);
   let bebasShs = $state(false);
-  let jenisDokumen = $state("");
   let tahapAnggaran = $state("");
+  let adaPenetapan = $state(false);
+  let paguSub = $state(0);
+  let namaSub = $state<{ kode: string; uraian: string } | null>(null);
+  let total = $derived(totalSemua());
+  let lebih = $derived(total > paguSub + 0.5);
+  // Realisasi berjalan sejak DPA ditetapkan, bukan baru di tahap perubahan
+  let realisasiAktif = $derived(adaPenetapan || tahapAnggaran === "perubahan");
   let fItem = $state({
     uraian: "", spesifikasi: "",
     volume: "1", satuan: "",
@@ -206,11 +214,17 @@
       if (ta) {
         tahunAktifId = ta.id;
         const ang = await invoke<any>("get_anggaran", { tahunAnggaranId: ta.id });
-        tahapAnggaran = ang.tahap;
-        // SHS dimuat via search server-side, tidak perlu load semua
-        const askList = await invoke<any[]>("get_anggaran_sub_kegiatan", { anggaranId: ang.id });
-        const ask = askList.find((a: any) => a.id === subId);
-        if (ask) bebasShs = ask.bebas_shs;
+        if (ang) {
+          tahapAnggaran = ang.tahap;
+          const askList = await invoke<any[]>("get_anggaran_sub_kegiatan", { anggaranId: ang.id });
+          const thisAsk = askList.find((a: any) => a.id === subId);
+          if (thisAsk) { bebasShs = thisAsk.bebas_shs; paguSub = thisAsk.pagu; }
+          const ringk = await invoke<any[]>("get_ringkasan_sub_kegiatan", { anggaranId: ang.id });
+          const r = ringk.find((x: any) => x.anggaran_sub_kegiatan_id === subId);
+          if (r) namaSub = { kode: r.kode, uraian: r.uraian };
+          const penetapan = await invoke<any[]>("get_penetapan", { anggaranId: ang.id });
+          adaPenetapan = penetapan.length > 0;
+        }
       }
     } catch(e) { toast.error(String(e)); }
   });
@@ -325,7 +339,7 @@
           shs_id: selectedShsId,
           uraian: fItem.uraian,
           spesifikasi: fItem.spesifikasi || null,
-          volume: parseFloat(fItem.volume) || 1,
+          volume: Number.isFinite(parseFloat(fItem.volume)) ? parseFloat(fItem.volume) : 1,
           satuan: fItem.satuan,
           koef2: fItem.koef2 ? parseFloat(fItem.koef2) : null,
           satuan2: fItem.satuan2 || null,
@@ -371,7 +385,7 @@
         id: editItemId,
         uraian: fEdit.uraian,
         spesifikasi: fEdit.spesifikasi || null,
-        volume: parseFloat(fEdit.volume) || 1,
+        volume: Number.isFinite(parseFloat(fEdit.volume)) ? parseFloat(fEdit.volume) : 1,
         satuan: fEdit.satuan,
         koef2: fEdit.koef2 ? parseFloat(fEdit.koef2) : null,
         satuan2: fEdit.satuan2 || null,
@@ -389,28 +403,28 @@
   }
 
   async function hapusRekening(id: number) {
-    if (!(await confirm('Hapus rekening ini beserta semua isinya?'))) return;
+    if (!(await tanya("Hapus rekening ini beserta semua pengelompokan, keterangan, dan item di dalamnya?"))) return;
     try { await invoke("hapus_rincian_rekening", { id }); await muat(); }
     catch(e) { toast.error(String(e)); }
   }
 
   async function hapusPengelompokan(id: number) {
-    if (!(await confirm('Hapus pengelompokan ini beserta semua isinya?'))) return;
+    if (!(await tanya("Hapus pengelompokan ini beserta semua keterangan dan item di dalamnya?"))) return;
     try { await invoke("hapus_rincian_pengelompokan", { id }); await muat(); }
     catch(e) { toast.error(String(e)); }
   }
 
   async function hapusKeterangan(id: number) {
-    if (!(await confirm('Hapus keterangan ini beserta semua itemnya?'))) return;
+    if (!(await tanya("Hapus keterangan ini beserta semua itemnya?"))) return;
     try { await invoke("hapus_rincian_keterangan", { id }); await muat(); }
     catch(e) { toast.error(String(e)); }
   }
 
   async function hapusItem(id: number, realisasi: number) {
     if (realisasi > 0) {
-      if (!(await confirm("Item ini sudah memiliki realisasi " + formatRp(realisasi) + ". Yakin ingin menghapus?"))) return;
+      if (!(await tanya("Item ini sudah memiliki realisasi " + formatRp(realisasi) + ". Yakin ingin menghapus?", { title: "Item sudah berealisasi" }))) return;
     } else {
-      if (!(await confirm("Hapus item ini?"))) return;
+      if (!(await tanya("Hapus item ini?"))) return;
     }
     try { await invoke("hapus_rincian_item", { id }); await muat(); }
     catch(e) { toast.error(String(e)); }
@@ -426,13 +440,7 @@
 </script>
 
 <!-- Modal Item -->
-{#if showModalItem}
-  <div style="position:fixed; inset:0; background:rgba(0,0,0,0.6); z-index:100; display:flex; align-items:center; justify-content:center;" onclick={() => showModalItem = false}>
-    <div style="background:var(--surface); border:1px solid var(--border); border-radius:10px; width:560px; max-height:90vh; overflow-y:auto; padding:24px;" onclick={(e) => e.stopPropagation()}>
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:20px;">
-        <h3 style="font-size:15px; font-weight:700; color:var(--text); margin:0;">Tambah Item Belanja</h3>
-        <button onclick={() => showModalItem = false} style="background:none; border:none; color:var(--text-3); font-size:18px; cursor:pointer;">×</button>
-      </div>
+<Modal open={showModalItem} judul="Tambah Item Belanja" onclose={() => showModalItem = false}>
 
       <div style="display:flex; flex-direction:column; gap:14px;">
         <!-- Search SHS -->
@@ -586,18 +594,10 @@
           <button onclick={() => showModalItem = false} class="btn btn-ghost">Batal</button>
         </div>
       </div>
-    </div>
-  </div>
-{/if}
+</Modal>
 
 <!-- Modal Edit Item -->
-{#if showModalEdit}
-  <div style="position:fixed; inset:0; background:rgba(0,0,0,0.6); z-index:100; display:flex; align-items:center; justify-content:center;" onclick={() => showModalEdit = false}>
-    <div style="background:var(--surface); border:1px solid var(--border); border-radius:10px; width:560px; max-height:90vh; overflow-y:auto; padding:24px;" onclick={(e) => e.stopPropagation()}>
-      <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:20px;">
-        <h3 style="font-size:15px; font-weight:700; color:var(--text); margin:0;">Edit Item Belanja</h3>
-        <button onclick={() => showModalEdit = false} style="background:none; border:none; color:var(--text-3); font-size:18px; cursor:pointer;">×</button>
-      </div>
+<Modal open={showModalEdit} judul="Edit Item Belanja" onclose={() => showModalEdit = false}>
       <div style="display:flex; flex-direction:column; gap:14px;">
         <div>
           <div class="label" style="margin-bottom:6px;">Komponen <span style="color:var(--accent);">*</span></div>
@@ -651,8 +651,8 @@
             </label>
           </div>
         </div>
-        {#if (tahapAnggaran === "perubahan") && editItemRealisasi > 0}
-          {@const anggaranBaru = (parseFloat(fEdit.volume) || 1) * (parseFloat(fEdit.koef2) || 1) * (parseFloat(fEdit.koef3) || 1) * (parseFloat(fEdit.koef4) || 1) * (parseFloat(fEdit.harga) || 0)}
+        {#if realisasiAktif && editItemRealisasi > 0}
+          {@const anggaranBaru = (Number.isFinite(parseFloat(fEdit.volume)) ? parseFloat(fEdit.volume) : 1) * (parseFloat(fEdit.koef2) || 1) * (parseFloat(fEdit.koef3) || 1) * (parseFloat(fEdit.koef4) || 1) * (parseFloat(fEdit.harga) || 0) * (fEdit.ppn ? 1.11 : 1)}
           <div style="padding:10px 14px; border-radius:6px; background:{anggaranBaru < editItemRealisasi ? '#2d1f00' : '#052e16'}; border:1px solid {anggaranBaru < editItemRealisasi ? '#4a3200' : '#14532d'};">
             <div style="font-size:11px; font-weight:600; color:{anggaranBaru < editItemRealisasi ? '#fbbf24' : '#4ade80'}; margin-bottom:2px;">
               {anggaranBaru < editItemRealisasi ? '⚠ Anggaran baru di bawah realisasi!' : '✓ Anggaran mencukupi realisasi'}
@@ -668,35 +668,45 @@
           <button onclick={() => showModalEdit = false} class="btn btn-ghost">Batal</button>
         </div>
       </div>
-    </div>
-  </div>
-{/if}
+</Modal>
 
 <!-- Header -->
 <div class="page-header">
-  <div style="display:flex; align-items:center; gap:10px;">
-    <a href="/anggaran/sub" class="btn btn-ghost" style="font-size:12px;">← Sub Kegiatan</a>
+  <div><a href="/anggaran/sub" style="font-size:12px; color:var(--text-3); text-decoration:none;">← Daftar sub kegiatan</a></div>
+  {#if namaSub}
+    <div style="font-size:12px; font-family:monospace; color:var(--text-3); margin-top:4px;">{namaSub.kode}</div>
+    <h2 style="margin-top:0;">{namaSub.uraian}</h2>
+  {:else}
     <h2>Rincian Belanja</h2>
+  {/if}
+</div>
+
+<div class="card" style="padding:14px 16px; margin-bottom:16px; display:flex; align-items:center; gap:24px; flex-wrap:wrap;">
+  <div>
+    <div style="font-size:11px; color:var(--text-3);">Pagu</div>
+    <div style="font-size:15px; font-weight:700;">{formatRp(paguSub)}</div>
   </div>
-  <div style="display:flex; align-items:center; gap:16px;">
-    {#if totalSemua() > 0}
-      <div style="text-align:right;">
-        <div style="font-size:11px; color:var(--text-3); margin-bottom:1px;">Anggaran</div>
-        <div style="font-size:13px; font-weight:600; color:var(--text-2);">{formatRp(totalSemua())}</div>
-      </div>
-    {/if}
-    {#if (tahapAnggaran === "perubahan") && totalRealisasiSemua() > 0}
-      <div style="text-align:right;">
-        <div style="font-size:11px; color:var(--text-3); margin-bottom:1px;">Realisasi</div>
-        <div style="font-size:13px; font-weight:600; color:#4ade80;">{formatRp(totalRealisasiSemua())} <span style="font-size:11px; font-weight:400;">({persen(totalRealisasiSemua(), totalSemua())}%)</span></div>
-      </div>
-      <!-- Progress bar -->
-      <div style="width:80px; height:6px; background:var(--surface-2); border-radius:3px; overflow:hidden;">
-        <div style="height:100%; width:{persen(totalRealisasiSemua(), totalSemua())}%; background:#4ade80; border-radius:3px;"></div>
-      </div>
-    {/if}
-    <button onclick={() => { showFormRekening = !showFormRekening; }} class="btn btn-primary" style="font-size:12px;">+ Rekening</button>
+  <div>
+    <div style="font-size:11px; color:var(--text-3);">Total rincian</div>
+    <div style="font-size:15px; font-weight:700; color:{lebih ? '#dc2626' : 'var(--text)'};">{formatRp(total)}</div>
   </div>
+  <div>
+    <div style="font-size:11px; color:var(--text-3);">{lebih ? "Melebihi pagu" : "Sisa pagu"}</div>
+    <div style="font-size:15px; font-weight:700; color:{lebih ? '#dc2626' : '#15803d'};">{formatRp(Math.abs(paguSub - total))}</div>
+  </div>
+  {#if realisasiAktif && totalRealisasiSemua() > 0}
+    <div>
+      <div style="font-size:11px; color:var(--text-3);">Realisasi</div>
+      <div style="font-size:15px; font-weight:700; color:#15803d;">{formatRp(totalRealisasiSemua())} <span style="font-size:11px; font-weight:400;">({persen(totalRealisasiSemua(), total)}%)</span></div>
+    </div>
+  {/if}
+  <div style="flex:1; min-width:120px;">
+    <div style="height:6px; background:var(--surface-2); border-radius:3px; overflow:hidden;">
+      <div style="height:100%; width:{paguSub > 0 ? Math.min(100, total / paguSub * 100) : 0}%; background:{lebih ? '#dc2626' : 'var(--accent)'}; border-radius:3px;"></div>
+    </div>
+  </div>
+  <a href="/anggaran/sub/{subId}/sipd" class="btn btn-ghost" style="font-size:12px;">Tampilan SIPD</a>
+  <button onclick={() => { showFormRekening = !showFormRekening; }} class="btn btn-primary" style="font-size:12px;">+ Rekening</button>
 </div>
 
 
@@ -840,7 +850,7 @@
               <div style="display:flex; align-items:center; gap:8px;">
                 <span style="font-size:13px; font-weight:600; color:var(--text); font-variant-numeric:tabular-nums;">{formatRp(totalItemCalc(item))}</span>
                 <!-- Realisasi — hanya DPA/DPPA -->
-                {#if tahapAnggaran === "perubahan"}
+                {#if realisasiAktif}
                 {#if editRealisasiId === item.id}
                   <input
                     class="input" type="number"

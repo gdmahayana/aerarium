@@ -61,7 +61,8 @@ Status: ✅
 
 - Simpan isi lengkap anggaran sampai item kapan saja, dengan pesan opsional
 - Pulihkan isi dari rekam mana pun; isi sebelumnya direkam otomatis
-- Rekam bebas dihapus. Riwayat resmi (penetapan) terpisah dan akan dikunci tersendiri
+- Isi rekam tidak bisa diubah. Rekam manual dan otomatis bebas dihapus, rekam penetapan tidak
+- Dibuat otomatis saat ganti tahap, penetapan, dan salin dari tahun lain
 
 ### 5. Uji Coba (branch)
 Status: ✅ (perbandingan antar skenario 📋)
@@ -70,6 +71,13 @@ Status: ✅ (perbandingan antar skenario 📋)
 - Tidak ada isian wajib atau peringatan saat mengubah isi
 - Lanjutkan, ubah nama, buang, atau terapkan ke anggaran utama
 - Penetapan dan realisasi hanya dicatat di anggaran utama
+
+### Salin dari Tahun Lain
+Status: ✅
+
+- Salin sub kegiatan dan rinciannya dari penetapan, rekam, atau kondisi terakhir tahun lain
+- SHS dan sumber dana dicocokkan ke tahun tujuan; harga bisa ikut disesuaikan
+- Realisasi tidak disalin, dan sub kegiatan yang sudah berisi dilewati
 
 ### 6. Realization Conflict Engine
 Status: 📋
@@ -100,7 +108,10 @@ Gambaran dampak perubahan sebelum direkam ke dokumen resmi:
 - Ringkasan perubahan keseluruhan
 
 ### 8. Perbandingan Dokumen (Diff)
-Status: 📋
+Status: 🚧
+
+Sudah ada: bandingkan kondisi sekarang, rekam, atau penetapan sampai level item
+(Anggaran → Bandingkan).
 
 Bandingkan dua versi dokumen secara terstruktur:
 - RKA-SKPD v1 vs v2 — perubahan antar SE

@@ -33,6 +33,7 @@ pub fn init_db() -> Result<Connection> {
 /// terbaru; database lama dicadangkan dulu, lalu dimigrasikan bertahap.
 /// `db_path` None (database in-memory) berarti tanpa cadangan.
 pub(crate) fn siapkan(conn: &Connection, db_path: Option<&Path>) -> Result<()> {
+    conn.busy_timeout(std::time::Duration::from_secs(5))?;
     conn.execute_batch("PRAGMA foreign_keys = ON;")?;
 
     if !tabel_ada(conn, "migrasi")? {
@@ -74,12 +75,18 @@ fn versi_skema(conn: &Connection) -> Result<i64> {
     if migrasi::kolom_ada(conn, "rincian_rekening", "dokumen_sub_kegiatan_id")? {
         return Ok(tercatat.min(9));
     }
+    // Build lokal Desember 2026 memakai nomor 11 untuk tabel rekam versinya sendiri,
+    // jadi migrasi 11 yang sebenarnya belum pernah dijalankan di sana.
+    if tabel_ada(conn, "rekam")? && !migrasi::kolom_ada(conn, "rekam", "uji_coba_id")? {
+        return Ok(tercatat.min(10));
+    }
     Ok(tercatat)
 }
 
 fn catat(conn: &Connection, m: &migrasi::Migrasi) -> Result<()> {
     conn.execute(
-        "INSERT OR IGNORE INTO migrasi (versi, deskripsi) VALUES (?1, ?2)",
+        "INSERT INTO migrasi (versi, deskripsi) VALUES (?1, ?2)
+         ON CONFLICT(versi) DO UPDATE SET deskripsi = excluded.deskripsi, diterapkan_at = CURRENT_TIMESTAMP",
         rusqlite::params![m.versi, m.deskripsi],
     )?;
     Ok(())

@@ -13,6 +13,7 @@ pub struct Isi {
 
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
 pub struct IsiSubKegiatan {
+    #[serde(alias = "ask_id")]
     pub id: i64,
     pub master_sub_kegiatan_id: i64,
     pub kode: String,
@@ -31,11 +32,14 @@ pub struct IsiSubKegiatan {
 
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
 pub struct IsiRekening {
+    #[serde(alias = "rincian_rekening_id")]
     pub id: i64,
     pub rekening_id: i64,
     pub kode: String,
     pub uraian: String,
+    #[serde(default)]
     pub level: i64,
+    #[serde(default)]
     pub urutan: i64,
     pub created_at: Option<String>,
     pub pengelompokan: Vec<IsiPengelompokan>,
@@ -43,10 +47,12 @@ pub struct IsiRekening {
 
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
 pub struct IsiPengelompokan {
+    #[serde(alias = "pengelompokan_id")]
     pub id: i64,
     pub label: String,
     pub jenis: String,
     pub sumber_dana_id: Option<i64>,
+    #[serde(default)]
     pub urutan: i64,
     pub created_at: Option<String>,
     pub keterangan: Vec<IsiKeterangan>,
@@ -54,8 +60,10 @@ pub struct IsiPengelompokan {
 
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
 pub struct IsiKeterangan {
+    #[serde(alias = "keterangan_id")]
     pub id: i64,
     pub label: String,
+    #[serde(default)]
     pub urutan: i64,
     pub created_at: Option<String>,
     pub item: Vec<IsiItem>,
@@ -63,6 +71,7 @@ pub struct IsiKeterangan {
 
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
 pub struct IsiItem {
+    #[serde(alias = "item_id")]
     pub id: i64,
     pub shs_id: Option<i64>,
     pub uraian: String,
@@ -78,7 +87,9 @@ pub struct IsiItem {
     pub harga: f64,
     pub ppn: f64,
     pub realisasi: f64,
+    #[serde(default)]
     pub dikunci: bool,
+    #[serde(default)]
     pub urutan: i64,
     pub created_at: Option<String>,
 }
@@ -95,6 +106,35 @@ impl IsiItem {
 }
 
 impl Isi {
+    /// Baca isi yang tersimpan. Rekam dari format versi 2 dibaca apa adanya, tanpa
+    /// menulis ulang datanya: nama id-nya berbeda, dan urutannya hanya tersirat dari
+    /// posisi di dalam daftar.
+    pub fn dari_json(json: &str) -> Result<Isi, serde_json::Error> {
+        #[derive(Deserialize)]
+        struct Format {
+            versi: Option<i64>,
+        }
+        let mut isi: Isi = serde_json::from_str(json)?;
+        if serde_json::from_str::<Format>(json)?.versi == Some(2) {
+            for sub in &mut isi.sub_kegiatan {
+                for (i, rek) in sub.rekening.iter_mut().enumerate() {
+                    rek.urutan = i as i64;
+                    rek.level = rek.kode.split('.').count() as i64;
+                    for (i, pg) in rek.pengelompokan.iter_mut().enumerate() {
+                        pg.urutan = i as i64;
+                        for (i, ket) in pg.keterangan.iter_mut().enumerate() {
+                            ket.urutan = i as i64;
+                            for (i, item) in ket.item.iter_mut().enumerate() {
+                                item.urutan = i as i64;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        Ok(isi)
+    }
+
     pub fn semua_item(&self) -> impl Iterator<Item = &IsiItem> {
         self.sub_kegiatan.iter().flat_map(|s| s.semua_item())
     }
@@ -160,8 +200,11 @@ pub struct Rekam {
     /// None berarti direkam di anggaran utama
     pub uji_coba_id: Option<i64>,
     pub induk_id: Option<i64>,
+    /// manual | otomatis | penetapan
+    pub jenis: String,
     pub pesan: Option<String>,
-    pub otomatis: bool,
+    /// Tahap anggaran saat direkam. None untuk rekam sebelum migrasi 14
+    pub tahap: Option<String>,
     pub ringkasan: Ringkasan,
     pub created_at: String,
 }

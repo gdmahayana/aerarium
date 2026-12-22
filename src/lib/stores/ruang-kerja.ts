@@ -23,8 +23,10 @@ export interface Rekam {
   anggaran_id: number;
   uji_coba_id: number | null;
   induk_id: number | null;
+  jenis: "manual" | "otomatis" | "penetapan";
   pesan: string | null;
-  otomatis: boolean;
+  /** null untuk rekam sebelum tahap ikut dicatat */
+  tahap: string | null;
   ringkasan: Ringkasan;
   created_at: string;
 }
