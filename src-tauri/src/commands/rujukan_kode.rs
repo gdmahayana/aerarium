@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use rusqlite::{params, Connection};
 use serde::Serialize;
 
-use super::rekening::{Jenjang, Kamus};
+use super::rekening::{kode_sah, Jenjang, Kamus};
 
 type Hasil<T> = rusqlite::Result<T>;
 /// Kode sebagai angka per tingkat, jadi `5.1.2` sama dengan `5.1.02` dan urutannya benar.
@@ -172,14 +172,17 @@ pub fn pohon(conn: &Connection, tahun_id: i64) -> Hasil<Vec<Simpul>> {
 
     for sql in ["SELECT kode FROM rekening ORDER BY kode", "SELECT kode FROM kode_barang ORDER BY kode"] {
         for kode in conn.prepare(sql)?.query_map([], |r| r.get::<_, String>(0))? {
-            tambah(&kode?);
+            let kode = kode?;
+            if kode_sah(&kode) {
+                tambah(&kode);
+            }
         }
     }
     let mut jumlah = HashMap::<Kunci, i64>::new();
     for s in baca_shs(conn, tahun_id)? {
         // Satu item dihitung sekali di tiap simpul, walau punya beberapa rekening di bawahnya
         let mut dilewati = BTreeSet::new();
-        for k in s.kelompok.iter().chain(&s.rekening).filter_map(|kode| tambah(kode)) {
+        for k in s.kelompok.iter().chain(&s.rekening).filter(|k| kode_sah(k)).filter_map(|kode| tambah(kode)) {
             dilewati.extend((1..=k.len()).map(|n| k[..n].to_vec()));
         }
         for k in dilewati {
@@ -320,6 +323,19 @@ mod tests {
         assert_eq!((cari("5.1.02.01.001").jumlah_shs, cari("5.1.02.01.001").nilai), (2, 10_500.0));
         assert_eq!(cari("5.1.02.01.001.00036").jumlah_shs, 1);
         assert_eq!(p[0].kode, "1");
+    }
+
+    #[test]
+    fn harga_yang_tercatat_sebagai_kode_tidak_tampil() {
+        let conn = db();
+        let sebelum = pohon(&conn, 1).unwrap().len();
+        conn.execute_batch(
+            "INSERT INTO rekening (kode, uraian, level) VALUES ('45000', 'Belanja', 1);
+             INSERT INTO kode_barang (kode, uraian) VALUES ('12', '1.1.12');
+             INSERT INTO shs_rekening (shs_id, kode_rekening) VALUES (1, '7500'), (1, '1234.5');",
+        )
+        .unwrap();
+        assert_eq!(pohon(&conn, 1).unwrap().len(), sebelum);
     }
 
     #[test]
