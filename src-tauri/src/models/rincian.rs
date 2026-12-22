@@ -32,6 +32,8 @@ pub struct RincianRekening {
     pub jenjang: Vec<Jenjang>,
     pub urutan: i32,
     pub created_at: String,
+    /// Gaji dan tunjangan: angkanya tidak berasal dari SHS
+    pub gaji: bool,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -102,7 +104,12 @@ pub struct RincianItem {
     pub dikunci: bool,
     pub urutan: i32,
     pub created_at: String,
-        pub shs_kode: Option<String>,
+    pub shs_kode: Option<String>,
+    pub shs_uraian: Option<String>,
+    pub shs_satuan: Option<String>,
+    pub shs_harga: Option<f64>,
+    /// resmi | rencana
+    pub shs_sumber: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

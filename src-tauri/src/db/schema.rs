@@ -130,6 +130,9 @@ pub fn create_tables(conn: &Connection) -> Result<()> {
             FOREIGN KEY (tahun_anggaran_id) REFERENCES tahun_anggaran(id)
         );
 
+        CREATE INDEX IF NOT EXISTS idx_shs_tahun_sipd ON shs(tahun_anggaran_id, id_sipd);
+        CREATE INDEX IF NOT EXISTS idx_shs_tahun_kode ON shs(tahun_anggaran_id, kode);
+
         CREATE TABLE IF NOT EXISTS kode_barang (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             kode TEXT NOT NULL UNIQUE,

@@ -6,14 +6,13 @@
 //!
 //! Isinya masuk ke ruang kerja: anggaran utama, atau uji coba yang sedang aktif.
 
-use std::collections::{HashMap, HashSet};
-
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 
 use super::impor_pagu::baca_rupiah;
 use super::nomenklatur::{baca_teks, kunci_kode, pembaca_csv, rapikan};
 use super::ruang_kerja;
+use super::tautan_shs::DaftarShs;
 
 #[derive(Debug)]
 struct Item {
@@ -352,7 +351,9 @@ fn tulis_rincian(
                 )?;
                 let rk_id = conn.last_insert_rowid();
                 for (i_item, item) in ket.item.iter().enumerate() {
-                    let shs_id = shs.cari(item);
+                    // File RKA tidak membawa kode SHS, jadi dicari dari uraiannya
+                    let satuan_item: Vec<&str> = item.koef.iter().map(|k| k.1.as_str()).collect();
+                    let shs_id = shs.cari(&item.uraian, &item.spesifikasi, &satuan_item, item.harga, &rek.kode, false);
                     let koef = |i: usize| item.koef.get(i).map(|k| k.0);
                     let satuan = |i: usize| item.koef.get(i).map(|k| k.1.as_str());
                     conn.execute(
@@ -404,40 +405,6 @@ fn sumber_dana_id(conn: &Connection, tahun_id: i64, nama: &str, hasil: &mut Hasi
     )?;
     hasil.sumber_dana_baru.push(nama.to_string());
     Ok(Some(conn.last_insert_rowid()))
-}
-
-/// SHS setahun, dicari dari uraian, spesifikasi, satuan, dan harga yang sama persis.
-/// File RKA tidak membawa kode SHS, jadi yang tidak persis sama dibiarkan tanpa tautan.
-struct DaftarShs(HashMap<(String, String, String, i64), i64>);
-
-impl DaftarShs {
-    fn kunci(uraian: &str, spesifikasi: &str, satuan: &str, harga: f64) -> (String, String, String, i64) {
-        let teks = |s: &str| s.split_whitespace().collect::<String>().to_lowercase();
-        let spesifikasi = teks(spesifikasi);
-        let spesifikasi = if spesifikasi == "-" { String::new() } else { spesifikasi };
-        (teks(uraian), spesifikasi, teks(satuan), (harga * 100.0).round() as i64)
-    }
-
-    fn muat(conn: &Connection, tahun_id: i64) -> rusqlite::Result<Self> {
-        let mut peta = HashMap::new();
-        // SHS resmi didahulukan
-        let mut stmt = conn.prepare(
-            "SELECT id, uraian, COALESCE(spesifikasi, ''), satuan, harga FROM shs
-             WHERE tahun_anggaran_id = ?1 ORDER BY sumber = 'resmi' DESC, id")?;
-        let mut baris = stmt.query([tahun_id])?;
-        while let Some(r) = baris.next()? {
-            let kunci = Self::kunci(&r.get::<_, String>(1)?, &r.get::<_, String>(2)?, &r.get::<_, String>(3)?, r.get(4)?);
-            peta.entry(kunci).or_insert(r.get(0)?);
-        }
-        Ok(Self(peta))
-    }
-
-    fn cari(&self, item: &Item) -> Option<i64> {
-        let calon: HashSet<i64> = item.koef.iter()
-            .filter_map(|k| self.0.get(&Self::kunci(&item.uraian, &item.spesifikasi, &k.1, item.harga)).copied())
-            .collect();
-        if calon.len() == 1 { calon.into_iter().next() } else { None }
-    }
 }
 
 #[cfg(test)]

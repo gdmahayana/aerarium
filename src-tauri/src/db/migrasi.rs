@@ -20,9 +20,10 @@ pub const DAFTAR: &[Migrasi] = &[
     Migrasi { versi: 12, deskripsi: "Tambah rekam dan uji_coba", jalankan: v12 },
     Migrasi { versi: 13, deskripsi: "Tambah kinerja, indikator, satuan di master_sub_kegiatan", jalankan: v13 },
     Migrasi { versi: 14, deskripsi: "Satukan rekam: jenis, tahap, dan rekam_id di penetapan", jalankan: v14 },
+    Migrasi { versi: 15, deskripsi: "Cocokkan item rincian dengan SHS yang sudah ada", jalankan: v15 },
 ];
 
-pub const VERSI_TERBARU: i64 = 14;
+pub const VERSI_TERBARU: i64 = 15;
 
 pub fn kolom_ada(conn: &Connection, tabel: &str, kolom: &str) -> Result<bool> {
     conn.query_row(
@@ -417,6 +418,17 @@ fn v14(conn: &Connection) -> Result<()> {
         DROP TABLE rekam;
         ALTER TABLE rekam_new RENAME TO rekam;
     "#))
+}
+
+/// Sebelumnya hanya impor rincian yang mencocokkan SHS, sehingga SHS yang diimpor
+/// belakangan tidak pernah terhubung.
+fn v15(conn: &Connection) -> Result<()> {
+    let anggaran: Vec<i64> =
+        conn.prepare("SELECT id FROM anggaran")?.query_map([], |r| r.get(0))?.collect::<Result<_>>()?;
+    for id in anggaran {
+        crate::commands::tautan_shs::cocokkan(conn, id)?;
+    }
+    Ok(())
 }
 
 fn arsipkan_dokumen(conn: &Connection) -> Result<()> {

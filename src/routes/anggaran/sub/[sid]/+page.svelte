@@ -1,6 +1,8 @@
 <script lang="ts">
   import { barisInduk, type Jenjang } from "$lib/rekening";
   import Modal from "$lib/components/Modal.svelte";
+  import PilihShs from "$lib/components/PilihShs.svelte";
+  import { isiDariShs, type Shs, type ShsDipakai } from "$lib/shs";
   import { tanya } from "$lib/stores/confirm";
   import { invoke } from "@tauri-apps/api/core";
   import { toast } from "$lib/stores/toast";
@@ -24,7 +26,12 @@
     ppn: number;
     realisasi: number;
     dikunci: boolean;
+    shs_id: number | null;
     shs_kode: string | null;
+    shs_uraian: string | null;
+    shs_satuan: string | null;
+    shs_harga: number | null;
+    shs_sumber: string | null;
   }
 
   interface RincianKeterangan {
@@ -46,19 +53,8 @@
     rekening_kode: string | null;
     rekening_uraian: string | null;
     jenjang: Jenjang[];
+    gaji: boolean;
     pengelompokanList: RincianPengelompokan[];
-  }
-
-  interface ShsItem {
-    id: number;
-    jenis: string;
-    sumber: string;
-    kode: string;
-    uraian: string;
-    spesifikasi: string | null;
-    satuan: string;
-    harga: number;
-    kode_rekening: string | null;
   }
 
   const subId = $derived(Number($page.params.sid));
@@ -102,12 +98,11 @@
   let fRealisasi = $state("");
   let activeKetId = $state<number | null>(null);
   let koefCount = $state(1);
-  let shsResults = $state<ShsItem[]>([]);
-  let searchTimer = $state<ReturnType<typeof setTimeout> | null>(null);
-  let cariShs = $state("");
-  let sumberShs = $state<"rencana"|"resmi">("rencana");
-  let showShsResults = $state(false);
-  let selectedShsId = $state<number | null>(null);
+  // Rekening tempat item yang sedang diisi, untuk mengurutkan SHS
+  let rekeningItem = $state<RincianRekening | null>(null);
+  let shsItem = $state<ShsDipakai | null>(null);
+  let shsEdit = $state<ShsDipakai | null>(null);
+  let totalSebelumEdit = $state(0);
   let tahunAktifId = $state(0);
   let bebasShs = $state(false);
   let tahapAnggaran = $state("");
@@ -129,15 +124,15 @@
 
 
 
-  let totalItem = $derived(() => {
-    const v1 = parseFloat(fItem.volume) || 0;
-    const v2 = fItem.koef2 ? (parseFloat(fItem.koef2) || 1) : 1;
-    const v3 = fItem.koef3 ? (parseFloat(fItem.koef3) || 1) : 1;
-    const v4 = fItem.koef4 ? (parseFloat(fItem.koef4) || 1) : 1;
-    const h = parseFloat(fItem.harga) || 0;
+  function totalIsian(f: typeof fItem) {
+    const v1 = parseFloat(f.volume) || 0;
+    const v2 = f.koef2 ? (parseFloat(f.koef2) || 1) : 1;
+    const v3 = f.koef3 ? (parseFloat(f.koef3) || 1) : 1;
+    const v4 = f.koef4 ? (parseFloat(f.koef4) || 1) : 1;
+    const h = parseFloat(f.harga) || 0;
     const total = v1 * v2 * v3 * v4 * h;
-    return fItem.ppn ? total * 1.11 : total;
-  });
+    return f.ppn ? total * 1.11 : total;
+  }
 
   function koefString(item: RincianItem) {
     let parts = [item.volume + " " + item.satuan];
@@ -233,46 +228,14 @@
 
 
 
-  async function searchShs(query: string) {
-    if (searchTimer) clearTimeout(searchTimer);
-    if (query.length < 2) { shsResults = []; return; }
-    searchTimer = setTimeout(async () => {
-      try {
-        const ta = await invoke<any[]>("get_tahun_anggaran");
-        const aktif = ta.find((t: any) => t.aktif);
-        if (!aktif) return;
-        shsResults = await invoke<ShsItem[]>("search_shs", {
-          tahunAnggaranId: aktif.id,
-          query,
-          sumber: sumberShs,
-          limit: 20,
-        });
-      } catch(e) { console.error(e); }
-    }, 250);
+  function pilihShsItem(shs: Shs) {
+    isiDariShs(fItem, shs, shsItem);
+    shsItem = shs;
   }
 
-
-
-  async function pilihShs(shs: ShsItem) {
-    fItem.uraian = shs.uraian;
-    fItem.spesifikasi = shs.spesifikasi || "";
-    fItem.satuan = shs.satuan;
-    fItem.harga = String(shs.harga);
-    cariShs = shs.uraian;
-    selectedShsId = shs.id;
-    shsResults = [];
-    showShsResults = false;
-    // Auto-suggest rekening
-    if (shs.kode_rekening && !fRekKode) {
-      const kodeRek = shs.kode_rekening.split(",")[0].trim();
-      fRekKode = kodeRek;
-      // Auto-isi uraian kalau sudah ada di DB
-      try {
-        const hasil = await invoke<[number, string, string][]>("cari_rekening", { query: kodeRek });
-        const exact = hasil.find(([, kode]) => kode === kodeRek);
-        if (exact) fRekUraian = exact[2];
-      } catch(e) {}
-    }
+  function pilihShsEdit(shs: Shs) {
+    isiDariShs(fEdit, shs, shsEdit);
+    shsEdit = shs;
   }
 
   async function tambahRekening() {
@@ -320,13 +283,11 @@
     } catch(e) { toast.error(String(e)); } finally { submitting = false; }
   }
 
-  function bukaModalItem(ketId: number) {
+  function bukaModalItem(ketId: number, rek: RincianRekening) {
     activeKetId = ketId;
+    rekeningItem = rek;
     koefCount = 1;
-    cariShs = "";
-    showShsResults = false;
-    selectedShsId = null;
-    sumberShs = "rencana";
+    shsItem = null;
     fItem = { uraian: "", spesifikasi: "", volume: "1", satuan: "", koef2: "", satuan2: "", koef3: "", satuan3: "", koef4: "", satuan4: "", harga: "", ppn: false };
     showModalItem = true;
   }
@@ -338,7 +299,7 @@
       await invoke("tambah_rincian_item", {
         input: {
           rincian_keterangan_id: activeKetId,
-          shs_id: selectedShsId,
+          shs_id: shsItem?.id ?? null,
           uraian: fItem.uraian,
           spesifikasi: fItem.spesifikasi || null,
           volume: Number.isFinite(parseFloat(fItem.volume)) ? parseFloat(fItem.volume) : 1,
@@ -358,8 +319,19 @@
     } catch(e) { toast.error(String(e)); } finally { submitting = false; }
   }
 
-  function bukaEditItem(item: RincianItem) {
+  function shsDari(item: RincianItem): ShsDipakai | null {
+    if (item.shs_id === null) return null;
+    return {
+      id: item.shs_id, kode: item.shs_kode ?? "", uraian: item.shs_uraian ?? "",
+      satuan: item.shs_satuan ?? "", harga: item.shs_harga ?? 0, sumber: item.shs_sumber ?? "",
+    };
+  }
+
+  function bukaEditItem(item: RincianItem, rek: RincianRekening) {
     editItemId = item.id;
+    rekeningItem = rek;
+    shsEdit = shsDari(item);
+    totalSebelumEdit = totalItemCalc(item);
     koefCountEdit = item.koef4 ? 4 : item.koef3 ? 3 : item.koef2 ? 2 : 1;
     fEdit = {
       uraian: item.uraian,
@@ -385,6 +357,7 @@
     try {
       await invoke("update_rincian_item", {
         id: editItemId,
+        shsId: shsEdit?.id ?? null,
         uraian: fEdit.uraian,
         spesifikasi: fEdit.spesifikasi || null,
         volume: Number.isFinite(parseFloat(fEdit.volume)) ? parseFloat(fEdit.volume) : 1,
@@ -445,61 +418,12 @@
 <Modal open={showModalItem} judul="Tambah Item Belanja" onclose={() => showModalItem = false}>
 
       <div style="display:flex; flex-direction:column; gap:14px;">
-        <!-- Search SHS -->
-        {#if !bebasShs}
-        <div style="position:relative;">
-          <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:6px;">
-            <span class="label">Cari dari Database SHS <span style="font-size:11px; color:var(--text-3); font-weight:400;">(opsional)</span></span>
-            <div style="display:flex; gap:0; border:1px solid var(--border); border-radius:6px; overflow:hidden; font-size:11px;">
-              <button
-                style="padding:4px 10px; background:{sumberShs === 'rencana' ? 'var(--accent)' : 'transparent'}; color:{sumberShs === 'rencana' ? 'white' : 'var(--text-3)'}; border:none; cursor:pointer;"
-                onclick={() => { sumberShs = 'rencana'; cariShs = ''; shsResults = []; selectedShsId = null; }}
-              >Rencana</button>
-              <button
-                style="padding:4px 10px; background:{sumberShs === 'resmi' ? 'var(--accent)' : 'transparent'}; color:{sumberShs === 'resmi' ? 'white' : 'var(--text-3)'}; border:none; cursor:pointer;"
-                onclick={() => { sumberShs = 'resmi'; cariShs = ''; shsResults = []; selectedShsId = null; }}
-              >Resmi</button>
-            </div>
-          </div>
-          <input
-            class="input"
-            bind:value={cariShs}
-            oninput={() => { showShsResults = true; searchShs(cariShs); }}
-            onfocus={() => showShsResults = cariShs.length >= 2}
-            placeholder="Ketik nama barang untuk cari SHS..."
-          />
-          {#if showShsResults && shsResults.length > 0}
-            <div style="position:absolute; top:100%; left:0; right:0; z-index:200; background:var(--surface); border:1px solid var(--border); border-radius:6px; margin-top:4px; max-height:240px; overflow-y:auto; box-shadow:0 4px 16px rgba(0,0,0,0.3);">
-              {#each shsResults as shs}
-                <button
-                  style="width:100%; text-align:left; padding:10px 14px; background:transparent; border:none; border-bottom:1px solid var(--border); cursor:pointer; display:flex; flex-direction:column; gap:2px;"
-                  onmouseenter={(e) => (e.currentTarget as HTMLElement).style.background = 'var(--surface-2)'}
-                  onmouseleave={(e) => (e.currentTarget as HTMLElement).style.background = 'transparent'}
-                  onclick={() => pilihShs(shs)}
-                >
-                  <div style="display:flex; justify-content:space-between; align-items:baseline;">
-                    <span style="font-size:13px; color:var(--text); font-weight:500;">{shs.uraian}</span>
-                    <span style="font-size:12px; color:var(--accent); font-variant-numeric:tabular-nums; margin-left:12px;">{new Intl.NumberFormat("id-ID", {style:"currency",currency:"IDR",minimumFractionDigits:0}).format(shs.harga)}</span>
-                  </div>
-                  <div style="display:flex; gap:8px;">
-                    {#if shs.spesifikasi}
-                      <span style="font-size:11px; color:var(--text-3);">{shs.spesifikasi}</span>
-                    {/if}
-                    <span style="font-size:11px; color:var(--text-3);">— {shs.satuan}</span>
-                    <span style="font-size:11px; color:var(--text-3); font-family:monospace;">{shs.jenis}</span>
-                    <span style="font-size:10px; padding:1px 5px; border-radius:3px; background:{shs.sumber === "rencana" ? "#fff3cd" : "#d1e7dd"}; color:{shs.sumber === "rencana" ? "#856404" : "#0a3622"}; margin-left:4px;">{shs.sumber}</span>
-                  </div>
-                </button>
-              {/each}
-            </div>
-          {:else if showShsResults && cariShs.length >= 2 && shsResults.length === 0}
-            <div style="position:absolute; top:100%; left:0; right:0; z-index:200; background:var(--surface); border:1px solid var(--border); border-radius:6px; margin-top:4px; padding:12px 14px;">
-              <span style="font-size:12px; color:var(--text-3);">Tidak ditemukan di SHS — input manual di bawah</span>
-            </div>
-          {/if}
-        </div>
+        {#if rekeningItem?.gaji}
+          <div style="font-size:12px; color:var(--text-2);">Rekening gaji dan tunjangan diisi langsung, tanpa SHS.</div>
+        {:else if bebasShs}
+          <div style="font-size:12px; color:var(--text-2);">Sub kegiatan ini bebas SHS, jadi harganya diisi langsung.</div>
         {:else}
-        <div style="padding:10px 14px; border-radius:6px; background:#052e16; border:1px solid #14532d; font-size:12px; color:#4ade80; margin-bottom:4px;">✓ Sub kegiatan ini bebas SHS — input harga manual</div>
+          <PilihShs tahunId={tahunAktifId} rekening={rekeningItem?.rekening_kode ?? null} dipakai={shsItem} onpilih={pilihShsItem} onlepas={() => shsItem = null} />
         {/if}
         <div style="border-top:1px solid var(--border); padding-top:14px;">
           <div style="font-size:11px; color:var(--text-3); margin-bottom:10px;">Detail item — terisi otomatis dari SHS atau input manual</div>
@@ -584,7 +508,7 @@
               {#if fItem.ppn} + PPN{/if}
             </div>
             <div style="font-size:15px; font-weight:700; color:var(--text);">
-              {formatRp(totalItem())}
+              {formatRp(totalIsian(fItem))}
             </div>
           </div>
         {/if}
@@ -601,6 +525,9 @@
 <!-- Modal Edit Item -->
 <Modal open={showModalEdit} judul="Edit Item Belanja" onclose={() => showModalEdit = false}>
       <div style="display:flex; flex-direction:column; gap:14px;">
+        {#if !rekeningItem?.gaji && !bebasShs}
+          <PilihShs tahunId={tahunAktifId} rekening={rekeningItem?.rekening_kode ?? null} dipakai={shsEdit} usulan={fEdit.uraian} onpilih={pilihShsEdit} onlepas={() => shsEdit = null} />
+        {/if}
         <div>
           <div class="label" style="margin-bottom:6px;">Komponen <span style="color:var(--accent);">*</span></div>
           <input class="input" bind:value={fEdit.uraian} />
@@ -662,6 +589,13 @@
             <div style="font-size:11px; color:var(--text-3);">Realisasi: {formatRp(editItemRealisasi)}</div>
           </div>
         {/if}
+
+        <div style="background:var(--surface-2); border-radius:6px; padding:12px; display:flex; justify-content:space-between; align-items:center;">
+          <span style="font-size:12px; color:var(--text-2);">
+            Total{#if Math.abs(totalIsian(fEdit) - totalSebelumEdit) >= 0.5}, sebelumnya {formatRp(totalSebelumEdit)}{/if}
+          </span>
+          <span style="font-size:15px; font-weight:700; color:var(--text);">{formatRp(totalIsian(fEdit))}</span>
+        </div>
 
         <div style="display:flex; gap:10px; padding-top:4px;">
           <button onclick={simpanEditItem} disabled={submitting} class="btn btn-primary">
@@ -830,7 +764,7 @@
             <div style="display:flex; gap:10px; align-items:center;">
               <span style="font-size:12px; color:var(--text-2);">{formatRp(totalKeterangan(ket))}</span>
               <div style="display:flex; gap:6px;">
-                <button onclick={() => bukaModalItem(ket.id)} class="btn btn-ghost" style="font-size:11px;">+ Item</button>
+                <button onclick={() => bukaModalItem(ket.id, rek)} class="btn btn-ghost" style="font-size:11px;">+ Item</button>
                 <button onclick={() => hapusKeterangan(ket.id)} class="btn btn-ghost" style="font-size:11px; color:var(--text-3);">Hapus</button>
               </div>
             </div>
@@ -851,6 +785,14 @@
                     <span style="margin-left:8px; font-size:10px; background:var(--surface-2); border:1px solid var(--border); border-radius:3px; padding:1px 6px; color:var(--text-3); letter-spacing:0.03em;" title="Kode SHS — gunakan untuk referensi input SIPD">SIPD: {item.shs_kode}</span>
                   {/if}
                 </div>
+                {#if !rek.gaji && !bebasShs}
+                  {#if item.shs_id === null || item.shs_sumber !== "resmi"}
+                    <div style="font-size:11px; color:#b45309; margin-top:3px;">{item.shs_id === null ? "Belum terhubung ke SHS" : "Masih memakai SHS rencana"}</div>
+                  {/if}
+                  {#if item.shs_harga && Math.abs(item.shs_harga - item.harga) >= 0.005}
+                    <div style="font-size:11px; color:var(--text-2); margin-top:3px;">Harga SHS {formatRp(item.shs_harga)} / {item.shs_satuan}</div>
+                  {/if}
+                {/if}
               </div>
               <div style="display:flex; align-items:center; gap:8px;">
                 <span style="font-size:13px; font-weight:600; color:var(--text); font-variant-numeric:tabular-nums;">{formatRp(totalItemCalc(item))}</span>
@@ -874,7 +816,7 @@
                   >{item.realisasi > 0 ? formatRp(item.realisasi) : 'Realisasi'}</button>
                 {/if}
                 {/if}
-                <button onclick={() => bukaEditItem(item)} class="btn btn-ghost" style="font-size:11px;">Edit</button>
+                <button onclick={() => bukaEditItem(item, rek)} class="btn btn-ghost" style="font-size:11px;">{rek.gaji || bebasShs ? "Edit" : item.shs_id === null ? "Edit / Pilih SHS" : "Edit / Ganti SHS"}</button>
                 <button onclick={() => hapusItem(item.id, item.realisasi)} class="btn btn-ghost" style="font-size:11px; color:var(--text-3);">Hapus</button>
               </div>
             </div>
