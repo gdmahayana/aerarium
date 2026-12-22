@@ -1,0 +1,413 @@
+use rusqlite::{types::ValueRef, Connection, Result};
+use serde_json::{json, Map, Value};
+
+/// Satu langkah migrasi. Dijalankan di dalam transaksi dengan foreign key mati.
+pub struct Migrasi {
+    pub versi: i64,
+    pub deskripsi: &'static str,
+    pub jalankan: fn(&Connection) -> Result<()>,
+}
+
+/// Semua migrasi, urut naik. Versi 1-4 adalah skema awal yang tidak punya langkah.
+pub const DAFTAR: &[Migrasi] = &[
+    Migrasi { versi: 5, deskripsi: "Tambah pagu_indikatif dan pagu_indikatif_id di rincian_item", jalankan: v5 },
+    Migrasi { versi: 6, deskripsi: "Tambah Perubahan DPA-SKPD dan Perubahan DPPA-SKPD ke jenis dokumen", jalankan: v6 },
+    Migrasi { versi: 7, deskripsi: "Hapus jenis Perubahan DPA-SKPD dan Perubahan DPPA-SKPD", jalankan: v7 },
+    Migrasi { versi: 8, deskripsi: "Tambah tabel kode_barang dan shs_rekening", jalankan: v8 },
+    Migrasi { versi: 9, deskripsi: "Rekening populate via import SHS", jalankan: |_| Ok(()) },
+    Migrasi { versi: 10, deskripsi: "Refactor arsitektur: anggaran, surat_edaran, penetapan", jalankan: v10 },
+    Migrasi { versi: 11, deskripsi: "Lepas pagu_indikatif_id dari rincian_item", jalankan: v11 },
+];
+
+pub const VERSI_TERBARU: i64 = 11;
+
+pub fn kolom_ada(conn: &Connection, tabel: &str, kolom: &str) -> Result<bool> {
+    conn.query_row(
+        "SELECT COUNT(*) FROM pragma_table_info(?1) WHERE name = ?2",
+        [tabel, kolom],
+        |row| Ok(row.get::<_, i64>(0)? > 0),
+    )
+}
+
+fn v5(conn: &Connection) -> Result<()> {
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS pagu_indikatif (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            dokumen_id INTEGER NOT NULL,
+            kode_rekening TEXT,
+            uraian TEXT NOT NULL,
+            pagu REAL NOT NULL DEFAULT 0,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (dokumen_id) REFERENCES dokumen(id) ON DELETE CASCADE
+        );",
+    )?;
+    if !kolom_ada(conn, "rincian_item", "pagu_indikatif_id")? {
+        conn.execute_batch(
+            "ALTER TABLE rincian_item ADD COLUMN pagu_indikatif_id INTEGER REFERENCES pagu_indikatif(id) ON DELETE SET NULL;",
+        )?;
+    }
+    Ok(())
+}
+
+fn v6(conn: &Connection) -> Result<()> {
+    conn.execute_batch(r#"
+    CREATE TABLE IF NOT EXISTS dokumen_new (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        tahun_anggaran_id INTEGER NOT NULL,
+        jenis TEXT NOT NULL CHECK(jenis IN (
+            'Kertas Kerja','Pagu Indikatif','RKA-SKPD','DPA-SKPD','RKA-SKPD Perubahan','DPPA-SKPD',
+            'Perubahan DPA-SKPD','Perubahan DPPA-SKPD'
+        )),
+        versi INTEGER NOT NULL DEFAULT 1,
+        nomor_se TEXT,
+        tanggal_se TEXT,
+        status TEXT NOT NULL CHECK(status IN (
+            'draft','konsep','ditetapkan','dikunci','diarsipkan'
+        )) DEFAULT 'draft',
+        asal_id INTEGER,
+        asal_keterangan TEXT,
+        catatan TEXT,
+        ditetapkan_at TEXT,
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (tahun_anggaran_id) REFERENCES tahun_anggaran(id),
+        FOREIGN KEY (asal_id) REFERENCES dokumen(id)
+    );
+
+    INSERT INTO dokumen_new SELECT * FROM dokumen;
+    DROP TABLE dokumen;
+    ALTER TABLE dokumen_new RENAME TO dokumen;
+    "#)
+}
+
+fn v7(conn: &Connection) -> Result<()> {
+    conn.execute_batch(r#"
+    CREATE TABLE IF NOT EXISTS dokumen_new (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        tahun_anggaran_id INTEGER NOT NULL,
+        jenis TEXT NOT NULL CHECK(jenis IN (
+            'Kertas Kerja','Pagu Indikatif','RKA-SKPD','DPA-SKPD','RKA-SKPD Perubahan','DPPA-SKPD'
+        )),
+        versi INTEGER NOT NULL DEFAULT 1,
+        nomor_se TEXT, tanggal_se TEXT,
+        status TEXT NOT NULL CHECK(status IN (
+            'draft','konsep','ditetapkan','dikunci','diarsipkan'
+        )) DEFAULT 'draft',
+        asal_id INTEGER, asal_keterangan TEXT, catatan TEXT,
+        ditetapkan_at TEXT,
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (tahun_anggaran_id) REFERENCES tahun_anggaran(id),
+        FOREIGN KEY (asal_id) REFERENCES dokumen(id)
+    );
+    INSERT INTO dokumen_new SELECT * FROM dokumen
+    WHERE jenis NOT IN ('Perubahan DPA-SKPD','Perubahan DPPA-SKPD');
+    DROP TABLE dokumen;
+    ALTER TABLE dokumen_new RENAME TO dokumen;
+    "#)
+}
+
+fn v8(conn: &Connection) -> Result<()> {
+    conn.execute_batch(r#"
+    CREATE TABLE IF NOT EXISTS kode_barang (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        kode TEXT NOT NULL UNIQUE,
+        uraian TEXT NOT NULL,
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP
+    );
+    CREATE INDEX IF NOT EXISTS idx_kode_barang_kode ON kode_barang(kode);
+
+    CREATE TABLE IF NOT EXISTS shs_rekening (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        shs_id INTEGER NOT NULL,
+        kode_rekening TEXT NOT NULL,
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (shs_id) REFERENCES shs(id) ON DELETE CASCADE
+    );
+    CREATE INDEX IF NOT EXISTS idx_shs_rekening_shs ON shs_rekening(shs_id);
+    CREATE INDEX IF NOT EXISTS idx_shs_rekening_kode ON shs_rekening(kode_rekening);
+    "#)
+}
+
+/// `anggaran` menggantikan `dokumen`. Isi dokumen terakhir tiap tahun menjadi
+/// anggaran berjalan; semua dokumen disalin utuh ke `arsip_dokumen`.
+fn v10(conn: &Connection) -> Result<()> {
+    // Kolom ini belum ada di database dari v0.2.x
+    if !kolom_ada(conn, "dokumen_sub_kegiatan", "bebas_shs")? {
+        conn.execute_batch("ALTER TABLE dokumen_sub_kegiatan ADD COLUMN bebas_shs INTEGER NOT NULL DEFAULT 0;")?;
+    }
+    conn.execute_batch(r#"
+    CREATE TABLE IF NOT EXISTS anggaran (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        tahun_anggaran_id INTEGER NOT NULL UNIQUE,
+        tahap TEXT NOT NULL DEFAULT 'bebas'
+            CHECK(tahap IN ('bebas','ppas','rka','perubahan')),
+        catatan TEXT,
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (tahun_anggaran_id) REFERENCES tahun_anggaran(id)
+    );
+
+    INSERT OR IGNORE INTO anggaran (tahun_anggaran_id, tahap, created_at)
+    SELECT DISTINCT tahun_anggaran_id, 'bebas', MIN(created_at)
+    FROM dokumen GROUP BY tahun_anggaran_id;
+
+    CREATE TABLE IF NOT EXISTS arsip_dokumen (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        anggaran_id INTEGER NOT NULL,
+        dokumen_id_lama INTEGER NOT NULL,
+        jenis TEXT NOT NULL,
+        versi INTEGER NOT NULL,
+        status TEXT NOT NULL,
+        data_json TEXT NOT NULL,
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (anggaran_id) REFERENCES anggaran(id)
+    );
+    "#)?;
+
+    arsipkan_dokumen(conn)?;
+
+    conn.execute_batch(r#"
+    CREATE TABLE IF NOT EXISTS surat_edaran (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        anggaran_id INTEGER NOT NULL,
+        jenis TEXT NOT NULL DEFAULT 'normal'
+            CHECK(jenis IN ('normal','perubahan')),
+        nomor TEXT NOT NULL,
+        tanggal TEXT NOT NULL,
+        catatan TEXT,
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (anggaran_id) REFERENCES anggaran(id)
+    );
+
+    INSERT OR IGNORE INTO surat_edaran (anggaran_id, jenis, nomor, tanggal, created_at)
+    SELECT a.id,
+        CASE WHEN d.jenis IN ('RKA-SKPD Perubahan','DPPA-SKPD') THEN 'perubahan' ELSE 'normal' END,
+        COALESCE(d.nomor_se, '(tidak diketahui)'),
+        COALESCE(d.tanggal_se, d.created_at),
+        d.created_at
+    FROM dokumen d
+    JOIN anggaran a ON a.tahun_anggaran_id = d.tahun_anggaran_id
+    WHERE d.nomor_se IS NOT NULL;
+
+    CREATE TABLE IF NOT EXISTS penetapan (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        anggaran_id INTEGER NOT NULL,
+        jenis TEXT NOT NULL CHECK(jenis IN ('DPA','DPPA')),
+        nomor TEXT,
+        tanggal TEXT,
+        surat_edaran_id INTEGER,
+        data_json TEXT NOT NULL,
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (anggaran_id) REFERENCES anggaran(id),
+        FOREIGN KEY (surat_edaran_id) REFERENCES surat_edaran(id)
+    );
+
+    INSERT OR IGNORE INTO penetapan (anggaran_id, jenis, data_json, created_at)
+    SELECT a.id,
+        CASE WHEN d.jenis = 'DPA-SKPD' THEN 'DPA' ELSE 'DPPA' END,
+        sf.data_json, sf.created_at
+    FROM salinan_final sf
+    JOIN dokumen d ON d.id = sf.dokumen_id
+    JOIN anggaran a ON a.tahun_anggaran_id = d.tahun_anggaran_id
+    WHERE d.jenis IN ('DPA-SKPD','DPPA-SKPD');
+
+    CREATE TABLE IF NOT EXISTS anggaran_sub_kegiatan (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        anggaran_id INTEGER NOT NULL,
+        master_sub_kegiatan_id INTEGER NOT NULL,
+        pagu REAL NOT NULL DEFAULT 0,
+        sumber_dana_id INTEGER,
+        lokasi TEXT,
+        waktu_pelaksanaan TEXT,
+        keluaran TEXT,
+        target_keluaran TEXT,
+        bebas_shs INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        UNIQUE(anggaran_id, master_sub_kegiatan_id),
+        FOREIGN KEY (anggaran_id) REFERENCES anggaran(id),
+        FOREIGN KEY (master_sub_kegiatan_id) REFERENCES master_sub_kegiatan(id),
+        FOREIGN KEY (sumber_dana_id) REFERENCES sumber_dana(id)
+    );
+
+    INSERT OR IGNORE INTO anggaran_sub_kegiatan
+        (anggaran_id, master_sub_kegiatan_id, pagu, sumber_dana_id,
+         lokasi, waktu_pelaksanaan, keluaran, target_keluaran, bebas_shs, created_at)
+    SELECT a.id, dsk.master_sub_kegiatan_id, SUM(dsk.pagu), dsk.sumber_dana_id,
+        dsk.lokasi, dsk.waktu_pelaksanaan, dsk.keluaran, dsk.target_keluaran,
+        dsk.bebas_shs, MIN(dsk.created_at)
+    FROM dokumen_sub_kegiatan dsk
+    JOIN dokumen d ON d.id = dsk.dokumen_id
+    JOIN anggaran a ON a.tahun_anggaran_id = d.tahun_anggaran_id
+    WHERE d.id = (
+        SELECT MAX(d2.id) FROM dokumen d2
+        WHERE d2.tahun_anggaran_id = d.tahun_anggaran_id
+    )
+    -- Skema lama membolehkan sub kegiatan yang sama dua kali; pagunya dijumlahkan
+    GROUP BY a.id, dsk.master_sub_kegiatan_id;
+
+    CREATE TABLE IF NOT EXISTS rincian_rekening_new (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        anggaran_sub_kegiatan_id INTEGER NOT NULL,
+        rekening_id INTEGER NOT NULL,
+        urutan INTEGER NOT NULL DEFAULT 0,
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (anggaran_sub_kegiatan_id) REFERENCES anggaran_sub_kegiatan(id),
+        FOREIGN KEY (rekening_id) REFERENCES rekening(id)
+    );
+
+    INSERT INTO rincian_rekening_new (id, anggaran_sub_kegiatan_id, rekening_id, urutan, created_at)
+    SELECT rr.id, ask.id, rr.rekening_id, rr.urutan, rr.created_at
+    FROM rincian_rekening rr
+    JOIN dokumen_sub_kegiatan dsk ON dsk.id = rr.dokumen_sub_kegiatan_id
+    JOIN dokumen d ON d.id = dsk.dokumen_id
+    JOIN anggaran a ON a.tahun_anggaran_id = d.tahun_anggaran_id
+    JOIN anggaran_sub_kegiatan ask ON ask.anggaran_id = a.id
+        AND ask.master_sub_kegiatan_id = dsk.master_sub_kegiatan_id
+    WHERE d.id = (
+        SELECT MAX(d2.id) FROM dokumen d2
+        WHERE d2.tahun_anggaran_id = d.tahun_anggaran_id
+    );
+
+    UPDATE rincian_item SET pagu_indikatif_id = NULL;
+
+    -- Rincian dokumen yang lebih lama sudah tersalin di arsip_dokumen
+    DELETE FROM rincian_pengelompokan
+        WHERE rincian_rekening_id NOT IN (SELECT id FROM rincian_rekening_new);
+    DELETE FROM rincian_keterangan
+        WHERE rincian_pengelompokan_id NOT IN (SELECT id FROM rincian_pengelompokan);
+    DELETE FROM rincian_item
+        WHERE rincian_keterangan_id NOT IN (SELECT id FROM rincian_keterangan);
+
+    DROP TABLE rincian_rekening;
+    ALTER TABLE rincian_rekening_new RENAME TO rincian_rekening;
+
+    CREATE TABLE IF NOT EXISTS jejak_rekam_new (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        anggaran_id INTEGER NOT NULL,
+        entitas TEXT NOT NULL,
+        entitas_id INTEGER NOT NULL,
+        aksi TEXT NOT NULL,
+        nilai_lama TEXT,
+        nilai_baru TEXT,
+        pesan TEXT,
+        tingkat TEXT NOT NULL DEFAULT 'info'
+            CHECK(tingkat IN ('info','warning','critical')),
+        created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+        FOREIGN KEY (anggaran_id) REFERENCES anggaran(id)
+    );
+
+    INSERT INTO jejak_rekam_new
+        (id, anggaran_id, entitas, entitas_id, aksi, nilai_lama, nilai_baru, pesan, tingkat, created_at)
+    SELECT jr.id, a.id, jr.entitas, jr.entitas_id, jr.aksi,
+        jr.nilai_lama, jr.nilai_baru, jr.pesan, jr.tingkat, jr.created_at
+    FROM jejak_rekam jr
+    JOIN dokumen d ON d.id = jr.dokumen_id
+    JOIN anggaran a ON a.tahun_anggaran_id = d.tahun_anggaran_id;
+
+    DROP TABLE jejak_rekam;
+    ALTER TABLE jejak_rekam_new RENAME TO jejak_rekam;
+
+    DROP TABLE IF EXISTS salinan_final;
+    DROP TABLE IF EXISTS rencana_sementara;
+    DROP TABLE IF EXISTS pagu_indikatif;
+    DROP TABLE IF EXISTS dokumen_sub_kegiatan;
+    DROP TABLE IF EXISTS dokumen;
+    "#)
+}
+
+/// `rincian_item.pagu_indikatif_id` menunjuk tabel yang dihapus migrasi 10. Selama
+/// kolom itu ada, SQLite menolak setiap tambah/hapus item ("no such table").
+fn v11(conn: &Connection) -> Result<()> {
+    if !kolom_ada(conn, "rincian_item", "pagu_indikatif_id")? {
+        return Ok(());
+    }
+    const KOLOM: &str = "id, rincian_keterangan_id, shs_id, uraian, spesifikasi, volume, satuan,
+        koef2, satuan2, koef3, satuan3, koef4, satuan4, harga, ppn, realisasi, dikunci, urutan, created_at";
+    conn.execute_batch(&format!(r#"
+        CREATE TABLE rincian_item_new (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            rincian_keterangan_id INTEGER NOT NULL,
+            shs_id INTEGER,
+            uraian TEXT NOT NULL,
+            spesifikasi TEXT,
+            volume REAL NOT NULL DEFAULT 1,
+            satuan TEXT NOT NULL,
+            koef2 REAL,
+            satuan2 TEXT,
+            koef3 REAL,
+            satuan3 TEXT,
+            koef4 REAL,
+            satuan4 TEXT,
+            harga REAL NOT NULL DEFAULT 0,
+            ppn REAL NOT NULL DEFAULT 0,
+            realisasi REAL NOT NULL DEFAULT 0,
+            dikunci INTEGER NOT NULL DEFAULT 0,
+            urutan INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (rincian_keterangan_id) REFERENCES rincian_keterangan(id),
+            FOREIGN KEY (shs_id) REFERENCES shs(id)
+        );
+        INSERT INTO rincian_item_new ({KOLOM}) SELECT {KOLOM} FROM rincian_item;
+        DROP TABLE rincian_item;
+        ALTER TABLE rincian_item_new RENAME TO rincian_item;
+    "#))
+}
+
+fn arsipkan_dokumen(conn: &Connection) -> Result<()> {
+    const SUB: &str = "SELECT id FROM dokumen_sub_kegiatan WHERE dokumen_id = ?1";
+    let rek = format!("SELECT id FROM rincian_rekening WHERE dokumen_sub_kegiatan_id IN ({SUB})");
+    let pg = format!("SELECT id FROM rincian_pengelompokan WHERE rincian_rekening_id IN ({rek})");
+    let ket = format!("SELECT id FROM rincian_keterangan WHERE rincian_pengelompokan_id IN ({pg})");
+    let bagian = [
+        ("dokumen", "SELECT * FROM dokumen WHERE id = ?1".to_string()),
+        ("salinan_final", "SELECT * FROM salinan_final WHERE dokumen_id = ?1".to_string()),
+        ("rencana_sementara", "SELECT * FROM rencana_sementara WHERE dokumen_id = ?1".to_string()),
+        ("pagu_indikatif", "SELECT * FROM pagu_indikatif WHERE dokumen_id = ?1".to_string()),
+        ("sub_kegiatan", "SELECT dsk.*, m.kode, m.uraian FROM dokumen_sub_kegiatan dsk
+            LEFT JOIN master_sub_kegiatan m ON m.id = dsk.master_sub_kegiatan_id WHERE dsk.dokumen_id = ?1".to_string()),
+        ("rincian_rekening", format!("SELECT rr.*, r.kode, r.uraian FROM rincian_rekening rr
+            LEFT JOIN rekening r ON r.id = rr.rekening_id WHERE rr.id IN ({rek})")),
+        ("rincian_pengelompokan", format!("SELECT * FROM rincian_pengelompokan WHERE id IN ({pg})")),
+        ("rincian_keterangan", format!("SELECT * FROM rincian_keterangan WHERE id IN ({ket})")),
+        ("rincian_item", format!("SELECT * FROM rincian_item WHERE rincian_keterangan_id IN ({ket})")),
+    ];
+
+    let ids: Vec<i64> = conn
+        .prepare("SELECT id FROM dokumen ORDER BY id")?
+        .query_map([], |row| row.get(0))?
+        .collect::<Result<_>>()?;
+    for id in ids {
+        let mut data = Map::new();
+        for (nama, sql) in &bagian {
+            data.insert(nama.to_string(), baris_json(conn, sql, id)?);
+        }
+        conn.execute(
+            "INSERT INTO arsip_dokumen (anggaran_id, dokumen_id_lama, jenis, versi, status, data_json, created_at)
+             SELECT a.id, d.id, d.jenis, d.versi, d.status, ?2, d.created_at
+             FROM dokumen d JOIN anggaran a ON a.tahun_anggaran_id = d.tahun_anggaran_id
+             WHERE d.id = ?1",
+            rusqlite::params![id, Value::Object(data).to_string()],
+        )?;
+    }
+    Ok(())
+}
+
+/// Semua baris hasil query sebagai array objek JSON, apa pun kolomnya.
+fn baris_json(conn: &Connection, sql: &str, id: i64) -> Result<Value> {
+    let mut stmt = conn.prepare(sql)?;
+    let kolom: Vec<String> = stmt.column_names().iter().map(|k| k.to_string()).collect();
+    let baris = stmt
+        .query_map([id], |row| {
+            let mut objek = Map::new();
+            for (i, nama) in kolom.iter().enumerate() {
+                let nilai = match row.get_ref(i)? {
+                    ValueRef::Null => Value::Null,
+                    ValueRef::Integer(n) => json!(n),
+                    ValueRef::Real(n) => json!(n),
+                    ValueRef::Text(t) | ValueRef::Blob(t) => json!(String::from_utf8_lossy(t)),
+                };
+                objek.insert(nama.clone(), nilai);
+            }
+            Ok(Value::Object(objek))
+        })?
+        .collect::<Result<Vec<_>>>()?;
+    Ok(Value::Array(baris))
+}

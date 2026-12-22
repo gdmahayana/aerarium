@@ -50,7 +50,7 @@
   }
 
   async function hapus(id: number) {
-    if (!confirm("Hapus tahun anggaran ini?")) return;
+    if (!confirm("Hapus tahun anggaran ini beserta daftar sumber dananya?")) return;
     try {
       await invoke("hapus_tahun_anggaran", { id });
       await muat();

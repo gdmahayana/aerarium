@@ -27,6 +27,7 @@
     nomor: string | null;
     tanggal: string | null;
     surat_edaran_id: number | null;
+    created_at: string;
   }
   interface AnggaranSubKegiatan {
     id: number;
