@@ -37,6 +37,13 @@ Status: ✅
 - Katalog tidak terikat tahun; sub kegiatan tiap tahun dipilih di anggaran sesuai Renja
 - Hasil diperiksa dulu sebelum disimpan; isian yang berbeda hanya diganti bila diminta
 
+### Import Pagu Sub Kegiatan
+Status: ✅
+
+- Import sub kegiatan dan pagu ke anggaran tahun aktif dari CSV berkolom `kode`, `pagu`,
+  dan opsional `target` (Rincian Belanja → Impor Pagu)
+- Kode dicocokkan dengan Master Data; pagu yang berbeda hanya diganti bila diminta
+
 ### 3. Penyusunan Rincian Belanja
 Status: 📋
 
