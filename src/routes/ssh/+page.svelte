@@ -1,5 +1,7 @@
 <script lang="ts">
   import Modal from "$lib/components/Modal.svelte";
+  import NamaRekening from "$lib/components/NamaRekening.svelte";
+  import { cariNama, kamusRekening, muatKamus } from "$lib/rekening";
   import SelisihShs from "$lib/components/SelisihShs.svelte";
   import { tanya } from "$lib/stores/confirm";
   import { invoke } from "@tauri-apps/api/core";
@@ -57,6 +59,7 @@
 
   onMount(async () => {
     try {
+      await muatKamus();
       const list = await invoke<TahunAnggaran[]>("get_tahun_anggaran");
       tahunAktif = list.find(t => t.aktif) || null;
       if (tahunAktif) {
@@ -69,13 +72,19 @@
 
   $effect(() => { cari; filterJenis; tabAktif; halaman = 1; });
 
+  function pisahKode(kode: string | null) {
+    return (kode ?? "").split(",").map(k => k.trim()).filter(Boolean);
+  }
+
   let shsFiltered = $derived(
     shsList.filter(s =>
       s.sumber === tabAktif &&
       (filterJenis === "" || s.jenis === filterJenis) &&
       (cari === "" ||
         s.uraian.toLowerCase().includes(cari.toLowerCase()) ||
-        s.kode.toLowerCase().includes(cari.toLowerCase()))
+        s.kode.toLowerCase().includes(cari.toLowerCase()) ||
+        pisahKode(s.kode_rekening).some(k =>
+          k.includes(cari) || cariNama(k, $kamusRekening).nama?.toLowerCase().includes(cari.toLowerCase())))
     )
   );
 
@@ -181,6 +190,7 @@
         tahunAnggaranId: tahunAktif.id,
         jenis: importJenis,
       });
+      await muatKamus();
       shsList = await invoke<Shs[]>("get_shs", { tahunAnggaranId: tahunAktif.id });
       showModalImport = false;
       await selisihShs?.muat();
@@ -333,6 +343,9 @@
         <div style="flex:1; min-width:200px;">
           <div class="label" style="margin-bottom:4px;">Kode Rekening <span style="color:var(--text-3); font-weight:400;">(pisah koma jika lebih dari satu)</span></div>
           <input class="input" bind:value={form.kode_rekening} placeholder="5.1.02.01.001.00001, 5.1.02.03.003.00001" />
+          {#each pisahKode(form.kode_rekening) as rek}
+            <div style="margin-top:4px;"><NamaRekening kode={rek} /></div>
+          {/each}
         </div>
         <div style="display:flex; gap:8px;">
           <button onclick={tambah} disabled={submitting || !form.kode || !form.uraian || !form.satuan || !form.harga} class="btn btn-primary">
@@ -371,7 +384,7 @@
             <th style="padding:10px 16px; text-align:left; font-size:11px; font-weight:600; color:var(--text-3); text-transform:uppercase;">Uraian</th>
             <th style="padding:10px 16px; text-align:left; font-size:11px; font-weight:600; color:var(--text-3); text-transform:uppercase;">Spesifikasi</th>
             <th style="padding:10px 16px; text-align:left; font-size:11px; font-weight:600; color:var(--text-3); text-transform:uppercase;">Satuan</th>
-            <th style="padding:10px 16px; text-align:left; font-size:11px; font-weight:600; color:var(--text-3); text-transform:uppercase;">Kode Rekening</th>
+            <th style="padding:10px 16px; text-align:left; font-size:11px; font-weight:600; color:var(--text-3); text-transform:uppercase;">Rekening</th>
             <th style="padding:10px 16px; text-align:right; font-size:11px; font-weight:600; color:var(--text-3); text-transform:uppercase;">Harga</th>
             <th style="padding:10px 16px;"></th>
           </tr>
@@ -383,11 +396,12 @@
               <td style="padding:10px 16px; font-size:12px; color:var(--text-3); font-family:monospace;">{item.kode}</td>
               <td style="padding:10px 16px; font-size:13px; color:var(--text);">{item.uraian}</td>
               <td style="padding:10px 16px; font-size:12px; color:var(--text-3);">{item.spesifikasi || '—'}</td>
+              <td style="padding:10px 16px; font-size:12px; color:var(--text-2);">{item.satuan}</td>
               <td style="padding:8px 16px; font-size:11px; color:var(--text-3);">
                 {#if item.kode_rekening}
                   <div style="display:flex; flex-direction:column; gap:3px;">
-                    {#each item.kode_rekening.split(',').map(s => s.trim()).filter(Boolean) as rek}
-                      <span style="font-family:monospace; font-size:10px; padding:1px 6px; border-radius:3px; background:var(--surface-2); color:var(--text-2); white-space:nowrap;">{rek}</span>
+                    {#each pisahKode(item.kode_rekening) as rek}
+                      <NamaRekening kode={rek} />
                     {/each}
                   </div>
                 {:else}<span style="color:var(--text-3)">—</span>{/if}

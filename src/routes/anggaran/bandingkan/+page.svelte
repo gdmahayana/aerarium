@@ -238,8 +238,8 @@
         {/each}
       </div>
     </div>
-    <div class="sel-angka">{formatRp(n.a)}</div>
-    <div class="sel-angka">{formatRp(n.b)}</div>
+    <div class="sel-angka">{formatRp(n.a ?? 0)}</div>
+    <div class="sel-angka">{formatRp(n.b ?? 0)}</div>
     <div class="sel-angka" style="color:{warnaSelisih(n.selisih)}; font-weight:600;">{formatSelisih(n.selisih)}</div>
     <div class="sel-status">
       {#if n.status !== "sama"}

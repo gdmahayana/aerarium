@@ -1,3 +1,21 @@
+import { invoke } from "@tauri-apps/api/core";
+import { writable } from "svelte/store";
+
+/** Nama rekening menurut kode tanpa nol di depan, mis. "5.1.2.1". */
+export const kamusRekening = writable<Record<string, string>>({});
+
+/** Ambil nama rekening terbaru. Panggil saat halaman dibuka. */
+export async function muatKamus() {
+  kamusRekening.set(await invoke<Record<string, string>>("get_nama_rekening"));
+}
+
+/** Nama kode ini dan nama induknya yang diketahui, dari akun ke bawah. */
+export function cariNama(kode: string, kamus: Record<string, string>): { nama?: string; induk: string[] } {
+  const bagian = kode.trim().split(".").map((b) => b.replace(/^0+/, ""));
+  const nama = bagian.map((_, i) => kamus[bagian.slice(0, i + 1).join(".")]);
+  return { nama: nama.at(-1), induk: nama.slice(0, -1).filter(Boolean) };
+}
+
 /** Satu tingkat kode rekening, dari akun sampai sub rincian objek. */
 export interface Jenjang { kode: string; tingkat: string; uraian: string | null; }
 

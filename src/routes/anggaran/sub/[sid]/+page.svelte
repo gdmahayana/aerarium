@@ -665,7 +665,7 @@
                 onmousedown={() => pilihRekening(kode, uraian)}
               >
                 <span style="font-size:11px; font-family:monospace; color:var(--text-3); min-width:120px;">{kode}</span>
-                <span style="font-size:12px; color:var(--text);">{uraian}</span>
+                <span style="font-size:12px; color:var(--text);">{uraian === kode ? "(nama belum ada)" : uraian}</span>
               </button>
             {/each}
           </div>

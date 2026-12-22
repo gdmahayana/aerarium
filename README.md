@@ -29,6 +29,8 @@ Aerarium bukan pengganti SIPD. Aerarium adalah **ruang kerja pendukung** — mem
 - Validasi SHS — item belanja terkait ke SHS Resmi
 - Kalkulasi otomatis: volume × koef × harga × (1 + PPN)
 - Pemetaan SHS Rencana → SHS Resmi saat harga resmi terbit
+- Item yang sudah ada terhubung otomatis saat SHS baru diimpor; selisih harganya ditampilkan dulu, lalu diterapkan sekali klik
+- SHS sebuah item bisa diganti tanpa mengubah volumenya
 - Realisasi per item
 
 ### Export
