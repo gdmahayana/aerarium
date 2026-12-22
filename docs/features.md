@@ -46,6 +46,15 @@ Status: ✅
   dan opsional `target` (Rincian Belanja → Impor Pagu)
 - Kode dicocokkan dengan Master Data; pagu yang berbeda hanya diganti bila diminta
 
+### Import Rincian Belanja
+Status: ✅
+
+- Import rincian sampai item dari CSV, satu baris per item (Rincian Belanja → Impor Rincian).
+  Daftar kolomnya ada di awal `src-tauri/src/commands/impor_rincian.rs`
+- Jumlah tiap item dihitung ulang; satu baris yang salah membatalkan seluruh impor
+- Rincian yang sudah ada hanya diganti bila diminta; yang sudah ada realisasi tidak diganti
+- Kondisi sebelum dan sesudah impor direkam otomatis
+
 ### 3. Penyusunan Rincian Belanja
 Status: 📋
 

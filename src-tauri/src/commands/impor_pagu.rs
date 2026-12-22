@@ -75,7 +75,7 @@ fn baca_csv(teks: &str) -> Result<Vec<Baris>, String> {
 
 /// Terima `1234567`, `1.234.567`, dan `1.234.567,00`. Bentuk lain ditolak supaya
 /// angka tidak salah dibaca diam-diam.
-fn baca_rupiah(s: &str) -> Option<f64> {
+pub(super) fn baca_rupiah(s: &str) -> Option<f64> {
     let s = s.strip_prefix("Rp").unwrap_or(s).trim();
     let (bulat, sen) = s.split_once(',').unwrap_or((s, "0"));
     let angka = |t: &str| !t.is_empty() && t.bytes().all(|b| b.is_ascii_digit());
