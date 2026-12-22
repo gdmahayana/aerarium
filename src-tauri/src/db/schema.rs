@@ -138,6 +138,9 @@ pub fn create_tables(conn: &Connection) -> Result<()> {
             uraian TEXT NOT NULL,
             aktif INTEGER NOT NULL DEFAULT 1,
             created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            kinerja TEXT,
+            indikator TEXT,
+            satuan TEXT,
             FOREIGN KEY (master_kegiatan_id) REFERENCES master_kegiatan(id)
         );
 

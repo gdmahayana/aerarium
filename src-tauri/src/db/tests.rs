@@ -190,7 +190,7 @@ fn v11_memperbaiki_database_yang_sudah_di_versi_10() {
     conn.execute_batch("
         PRAGMA foreign_keys = OFF;
         ALTER TABLE rincian_item ADD COLUMN pagu_indikatif_id INTEGER REFERENCES pagu_indikatif(id) ON DELETE SET NULL;
-        DELETE FROM migrasi WHERE versi = 11;
+        DELETE FROM migrasi WHERE versi >= 11;
         PRAGMA foreign_keys = ON;
     ").unwrap();
     assert!(rincian::tambah_rincian_item(&conn, item_baru(5, 1.0)).is_err());

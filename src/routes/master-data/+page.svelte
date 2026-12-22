@@ -24,6 +24,9 @@
     kode: string;
     uraian: string;
     aktif: boolean;
+    kinerja: string | null;
+    indikator: string | null;
+    satuan: string | null;
   }
 
   interface SumberDana {
@@ -267,6 +270,62 @@
     } catch(e) { toast.error(String(e)); }
   }
 
+  interface HasilImpor {
+    program_baru: number;
+    kegiatan_baru: number;
+    sub_kegiatan_baru: number;
+    dilengkapi: number;
+    sama: number;
+    perbedaan: { kode: string; kolom: string; lama: string; baru: string }[];
+  }
+
+  let imporPath = $state("");
+  let pratinjau = $state<HasilImpor | null>(null);
+  let imporTimpa = $state(false);
+  let mengimpor = $state(false);
+
+  async function pilihNomenklatur() {
+    try {
+      const { open } = await import("@tauri-apps/plugin-dialog");
+      const path = await open({ filters: [{ name: "CSV", extensions: ["csv"] }] });
+      if (typeof path !== "string") return;
+      pratinjau = await invoke<HasilImpor>("periksa_nomenklatur", { filePath: path });
+      imporPath = path;
+      imporTimpa = false;
+    } catch (e) { toast.error(String(e)); }
+  }
+
+  async function imporNomenklatur() {
+    mengimpor = true;
+    try {
+      const h = await invoke<HasilImpor>("impor_nomenklatur", { filePath: imporPath, timpa: imporTimpa });
+      pratinjau = null;
+      expandedProgram = null;
+      expandedKegiatan = null;
+      kegiatanMap = {};
+      subKegiatanMap = {};
+      await loadPrograms();
+      toast.success(`Impor selesai: ${h.sub_kegiatan_baru} sub kegiatan baru, ${h.dilengkapi} dilengkapi`);
+    } catch (e) { toast.error(String(e)); }
+    finally { mengimpor = false; }
+  }
+
+  let editKinerjaId = $state<number | null>(null);
+  let formKinerja = $state({ kinerja: "", indikator: "", satuan: "" });
+
+  function mulaiEditKinerja(sub: MasterSubKegiatan) {
+    editKinerjaId = sub.id;
+    formKinerja = { kinerja: sub.kinerja ?? "", indikator: sub.indikator ?? "", satuan: sub.satuan ?? "" };
+  }
+
+  async function simpanKinerja(kegiatanId: number) {
+    try {
+      await invoke("update_kinerja_sub_kegiatan", { id: editKinerjaId, ...formKinerja });
+      editKinerjaId = null;
+      await loadSubKegiatan(kegiatanId);
+    } catch (e) { toast.error(String(e)); }
+  }
+
   async function toggleAktifSubKegiatan(id: number, kegiatanId: number) {
     try {
       await invoke("toggle_master_sub_kegiatan", { id });
@@ -300,8 +359,51 @@
 {#if activeTab === 'program'}
 <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:16px;">
   <span style="font-size:13px; color:var(--text-3);">{programs.length} program terdaftar</span>
-  <button class="btn btn-primary" onclick={() => showFormProgram = !showFormProgram}>+ Tambah Program</button>
+  <div style="display:flex; gap:8px;">
+    <button class="btn btn-ghost" onclick={pilihNomenklatur}>Impor Nomenklatur (CSV)</button>
+    <button class="btn btn-primary" onclick={() => showFormProgram = !showFormProgram}>+ Tambah Program</button>
+  </div>
 </div>
+
+{#if pratinjau}
+  <div class="card" style="padding:16px; margin-bottom:16px; border:1px solid var(--accent); font-size:13px;">
+    <div style="font-weight:600; margin-bottom:8px;">Hasil pemeriksaan file, belum ada yang disimpan</div>
+    <ul style="margin:0 0 12px; padding-left:18px; color:var(--text-2);">
+      <li>Baru: {pratinjau.program_baru} program, {pratinjau.kegiatan_baru} kegiatan, {pratinjau.sub_kegiatan_baru} sub kegiatan</li>
+      <li>Dilengkapi kinerja, indikator, atau satuannya: {pratinjau.dilengkapi} sub kegiatan</li>
+      <li>Sudah sama: {pratinjau.sama} sub kegiatan</li>
+      <li>Isian yang berbeda dari file: {pratinjau.perbedaan.length}</li>
+    </ul>
+    {#if pratinjau.perbedaan.length > 0}
+      <div style="max-height:240px; overflow:auto; border:1px solid var(--border); border-radius:6px; margin-bottom:12px;">
+        <table style="width:100%; border-collapse:collapse; font-size:12px;">
+          <thead>
+            <tr style="text-align:left; color:var(--text-3);">
+              <th style="padding:6px 10px;">Kode</th><th style="padding:6px 10px;">Kolom</th>
+              <th style="padding:6px 10px;">Di Aerarium</th><th style="padding:6px 10px;">Di file</th>
+            </tr>
+          </thead>
+          <tbody>
+            {#each pratinjau.perbedaan as p}
+              <tr style="border-top:1px solid var(--border);">
+                <td style="padding:6px 10px; white-space:nowrap;">{p.kode}</td><td style="padding:6px 10px;">{p.kolom}</td>
+                <td style="padding:6px 10px;">{p.lama}</td><td style="padding:6px 10px;">{p.baru}</td>
+              </tr>
+            {/each}
+          </tbody>
+        </table>
+      </div>
+      <label style="display:flex; gap:8px; align-items:center; margin-bottom:12px; cursor:pointer;">
+        <input type="checkbox" bind:checked={imporTimpa} />
+        Ganti isian yang berbeda dengan isi file
+      </label>
+    {/if}
+    <div style="display:flex; gap:8px;">
+      <button class="btn btn-primary" disabled={mengimpor} onclick={imporNomenklatur}>Impor</button>
+      <button class="btn btn-ghost" onclick={() => pratinjau = null}>Batal</button>
+    </div>
+  </div>
+{/if}
 
 {#if showFormProgram}
   <div class="card" style="padding:16px; margin-bottom:16px; display:flex; gap:10px; align-items:flex-end;">
@@ -366,7 +468,13 @@
                     {#each (subKegiatanMap[keg.id] || []) as sub}
                       <div style="display:flex; align-items:center; gap:10px; padding:6px 12px; border-radius:4px;">
                         <span style="font-size:11px; color:var(--text-3); min-width:140px;">{sub.kode}</span>
-                        <span style="font-size:12px; color:var(--text); flex:1;">{sub.uraian}</span>
+                        <div style="flex:1;">
+                          <div style="font-size:12px; color:var(--text);">{sub.uraian}</div>
+                          {#if sub.indikator || sub.satuan}
+                            <div style="font-size:11px; color:var(--text-3); margin-top:2px;">{sub.indikator ?? "—"} ({sub.satuan ?? "satuan kosong"})</div>
+                          {/if}
+                        </div>
+                        <button class="btn btn-ghost" style="font-size:11px; padding:2px 8px;" onclick={() => mulaiEditKinerja(sub)}>Edit kinerja</button>
                         <button
                           class="btn btn-ghost" style="font-size:11px; padding:2px 8px;"
                           onclick={() => toggleAktifSubKegiatan(sub.id, keg.id)}
@@ -375,6 +483,15 @@
                           <span style="font-size:11px; color:var(--text-3);">nonaktif</span>
                         {/if}
                       </div>
+                      {#if editKinerjaId === sub.id}
+                        <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:flex-end; padding:4px 12px 12px 162px;">
+                          <label style="flex:1 1 100%;"><span class="label">Kinerja</span><input class="input" style="font-size:12px;" bind:value={formKinerja.kinerja} /></label>
+                          <label style="flex:1;"><span class="label">Indikator</span><input class="input" style="font-size:12px;" bind:value={formKinerja.indikator} /></label>
+                          <label style="flex:0 0 140px;"><span class="label">Satuan</span><input class="input" style="font-size:12px;" bind:value={formKinerja.satuan} /></label>
+                          <button class="btn btn-primary" style="font-size:12px;" onclick={() => simpanKinerja(keg.id)}>Simpan</button>
+                          <button class="btn btn-ghost" style="font-size:12px;" onclick={() => editKinerjaId = null}>Batal</button>
+                        </div>
+                      {/if}
                     {/each}
 
                     <!-- Form tambah sub kegiatan -->

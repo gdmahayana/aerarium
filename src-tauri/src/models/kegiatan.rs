@@ -52,6 +52,9 @@ pub struct MasterSubKegiatan {
     pub uraian: String,
     pub aktif: bool,
     pub created_at: String,
+    pub kinerja: Option<String>,
+    pub indikator: Option<String>,
+    pub satuan: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

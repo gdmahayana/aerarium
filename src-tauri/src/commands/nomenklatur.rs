@@ -1,0 +1,417 @@
+//! Impor katalog program, kegiatan, dan sub kegiatan dari CSV nomenklatur
+//! Kemendagri. Susunan kolom: urusan, bidang urusan, program, kegiatan,
+//! sub kegiatan, uraian, kinerja, indikator, satuan.
+
+use rusqlite::{params, Connection};
+use serde::Serialize;
+
+#[derive(Debug, PartialEq, Clone, Copy)]
+enum Tingkat {
+    Program,
+    Kegiatan,
+    SubKegiatan,
+}
+
+#[derive(Debug)]
+struct Baris {
+    tingkat: Tingkat,
+    kode: String,
+    uraian: String,
+    kinerja: String,
+    indikator: String,
+    satuan: String,
+}
+
+/// Isian di Aerarium yang tidak sama dengan isi file.
+#[derive(Debug, Serialize, PartialEq)]
+pub struct Perbedaan {
+    pub kode: String,
+    pub kolom: String,
+    pub lama: String,
+    pub baru: String,
+}
+
+#[derive(Debug, Default, Serialize)]
+pub struct HasilImpor {
+    pub program_baru: usize,
+    pub kegiatan_baru: usize,
+    pub sub_kegiatan_baru: usize,
+    /// Sub kegiatan lama yang kinerja, indikator, atau satuannya tadinya kosong.
+    pub dilengkapi: usize,
+    pub sama: usize,
+    pub perbedaan: Vec<Perbedaan>,
+}
+
+/// Hitung akibat impor tanpa mengubah database.
+pub fn periksa(conn: &Connection, path: &str) -> Result<HasilImpor, String> {
+    let baris = baca_file(path)?;
+    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    // tx tidak di-commit, jadi semuanya dibatalkan saat keluar dari fungsi
+    terapkan(&tx, &baris, false)
+}
+
+/// Data yang sudah ada tidak pernah dihapus atau berganti id. Isian yang berbeda
+/// dari file hanya ditimpa bila `timpa` true.
+pub fn impor(conn: &Connection, path: &str, timpa: bool) -> Result<HasilImpor, String> {
+    let baris = baca_file(path)?;
+    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    let hasil = terapkan(&tx, &baris, timpa)?;
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(hasil)
+}
+
+fn baca_file(path: &str) -> Result<Vec<Baris>, String> {
+    let isi = std::fs::read(path).map_err(|e| format!("File tidak bisa dibaca: {e}"))?;
+    let teks = String::from_utf8(isi)
+        .map_err(|_| "File harus CSV dengan pengodean UTF-8".to_string())?;
+    baca_csv(&teks)
+}
+
+fn baca_csv(teks: &str) -> Result<Vec<Baris>, String> {
+    let teks = teks.trim_start_matches('\u{feff}');
+    // Excel berbahasa Indonesia menyimpan CSV dengan titik koma
+    let pemisah = if teks.matches(';').count() > teks.matches(',').count() { b';' } else { b',' };
+    let mut pembaca = csv::ReaderBuilder::new()
+        .has_headers(false)
+        .flexible(true)
+        .delimiter(pemisah)
+        .from_reader(teks.as_bytes());
+
+    let mut hasil: Vec<Baris> = Vec::new();
+    for rekaman in pembaca.records() {
+        let rekaman = rekaman.map_err(|e| format!("CSV tidak bisa dibaca: {e}"))?;
+        let nomor = rekaman.position().map_or(0, |p| p.line());
+        let sel = |i: usize| rapikan(rekaman.get(i).unwrap_or(""));
+        // Baris judul dan kepala tabel tidak diawali angka urusan
+        if !semua_angka(&sel(0)) || sel(2).is_empty() {
+            continue;
+        }
+        let (program, kegiatan, sub) = (sel(2), sel(3), sel(4));
+        let kegiatan_utuh = kegiatan.is_empty()
+            || kegiatan.split_once('.').is_some_and(|(a, b)| semua_angka(a) && semua_angka(b) && b.len() == 2);
+        if !semua_angka(&sel(1)) || !semua_angka(&program) || program.len() != 2 || !kegiatan_utuh
+            || !(sub.is_empty() || (semua_angka(&sub) && sub.len() == 4))
+            || (kegiatan.is_empty() && !sub.is_empty())
+        {
+            return Err(format!(
+                "Kode di baris {nomor} tidak lengkap. Contoh yang benar: 2, 13, 01, 2.01, 0001. \
+                 Angka nol di depan bisa hilang bila file disimpan ulang lewat Excel."
+            ));
+        }
+        let uraian = sel(5);
+        if uraian.is_empty() {
+            return Err(format!("Uraian di baris {nomor} kosong"));
+        }
+
+        let mut kode = format!("{}.{}.{}", sel(0), sel(1), program);
+        let mut tingkat = Tingkat::Program;
+        for (bagian, t) in [(&kegiatan, Tingkat::Kegiatan), (&sub, Tingkat::SubKegiatan)] {
+            if !bagian.is_empty() {
+                kode = format!("{kode}.{bagian}");
+                tingkat = t;
+            }
+        }
+        if hasil.iter().any(|b| b.kode == kode) {
+            return Err(format!("Kode {kode} muncul lebih dari sekali (baris {nomor})"));
+        }
+        let induk = match tingkat {
+            Tingkat::Program => None,
+            Tingkat::Kegiatan => kode.strip_suffix(&format!(".{kegiatan}")),
+            Tingkat::SubKegiatan => kode.strip_suffix(&format!(".{sub}")),
+        };
+        if induk.is_some_and(|i| !hasil.iter().any(|b| b.kode == i)) {
+            return Err(format!("Induk dari kode {kode} tidak ada sebelum baris {nomor}"));
+        }
+        hasil.push(Baris { tingkat, kode, uraian, kinerja: sel(6), indikator: sel(7), satuan: sel(8) });
+    }
+    if !hasil.iter().any(|b| b.tingkat == Tingkat::SubKegiatan) {
+        return Err("Tidak ada sub kegiatan yang dikenali di file ini".into());
+    }
+    Ok(hasil)
+}
+
+fn semua_angka(s: &str) -> bool {
+    !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
+}
+
+fn rapikan(s: &str) -> String {
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+/// Kode tanpa nol di depan: `2.13.01.2.01.01` dan `2.13.01.2.01.0001` dianggap sama.
+fn kunci_kode(kode: &str) -> String {
+    kode.trim().split('.').map(|b| b.trim().trim_start_matches('0')).collect::<Vec<_>>().join(".")
+}
+
+fn kunci_uraian(uraian: &str) -> String {
+    rapikan(uraian).to_lowercase()
+}
+
+struct Lama {
+    id: i64,
+    kode: String,
+    uraian: String,
+}
+
+/// Cari padanan baris file: dari kode, lalu dari uraian.
+fn cari<'a>(daftar: &'a [Lama], baris: &Baris) -> Option<&'a Lama> {
+    let (kode, uraian) = (kunci_kode(&baris.kode), kunci_uraian(&baris.uraian));
+    daftar
+        .iter()
+        .find(|l| kunci_kode(&l.kode) == kode)
+        .or_else(|| daftar.iter().find(|l| kunci_uraian(&l.uraian) == uraian))
+}
+
+fn daftar_lama(conn: &Connection, sql: &str, induk: Option<i64>) -> rusqlite::Result<Vec<Lama>> {
+    let mut stmt = conn.prepare(sql)?;
+    let baris = stmt.query_map(rusqlite::params_from_iter(induk), |r| {
+        Ok(Lama { id: r.get(0)?, kode: r.get(1)?, uraian: r.get(2)? })
+    })?;
+    baris.collect()
+}
+
+fn terapkan(conn: &Connection, baris: &[Baris], timpa: bool) -> Result<HasilImpor, String> {
+    terapkan_sql(conn, baris, timpa).map_err(|e| e.to_string())
+}
+
+fn terapkan_sql(conn: &Connection, baris: &[Baris], timpa: bool) -> rusqlite::Result<HasilImpor> {
+    let mut hasil = HasilImpor::default();
+    let (mut program_id, mut kegiatan_id) = (0, 0);
+
+    for b in baris {
+        let (tabel, kolom_induk, induk, daftar) = match b.tingkat {
+            Tingkat::Program => ("master_program", None, 0, daftar_lama(
+                conn, "SELECT id, kode, uraian FROM master_program ORDER BY id", None)?),
+            Tingkat::Kegiatan => ("master_kegiatan", Some("master_program_id"), program_id, daftar_lama(
+                conn, "SELECT id, kode, uraian FROM master_kegiatan WHERE master_program_id = ?1 ORDER BY id",
+                Some(program_id))?),
+            // Bila ada yang ganda, dahulukan yang sudah dipakai di anggaran
+            Tingkat::SubKegiatan => ("master_sub_kegiatan", Some("master_kegiatan_id"), kegiatan_id, daftar_lama(
+                conn, "SELECT id, kode, uraian FROM master_sub_kegiatan m WHERE master_kegiatan_id = ?1
+                       ORDER BY EXISTS (SELECT 1 FROM anggaran_sub_kegiatan a
+                                        WHERE a.master_sub_kegiatan_id = m.id) DESC, id",
+                Some(kegiatan_id))?),
+        };
+
+        let id = match cari(&daftar, b) {
+            Some(lama) => {
+                cocokkan(conn, tabel, lama, b, timpa, &mut hasil)?;
+                lama.id
+            }
+            None => {
+                match kolom_induk {
+                    None => conn.execute(
+                        &format!("INSERT INTO {tabel} (kode, uraian) VALUES (?1, ?2)"),
+                        params![b.kode, b.uraian],
+                    )?,
+                    Some(kolom) => conn.execute(
+                        &format!("INSERT INTO {tabel} (kode, uraian, {kolom}) VALUES (?1, ?2, ?3)"),
+                        params![b.kode, b.uraian, induk],
+                    )?,
+                };
+                let id = conn.last_insert_rowid();
+                match b.tingkat {
+                    Tingkat::Program => hasil.program_baru += 1,
+                    Tingkat::Kegiatan => hasil.kegiatan_baru += 1,
+                    Tingkat::SubKegiatan => {
+                        hasil.sub_kegiatan_baru += 1;
+                        conn.execute(
+                            "UPDATE master_sub_kegiatan SET kinerja = NULLIF(?1, ''),
+                                indikator = NULLIF(?2, ''), satuan = NULLIF(?3, '') WHERE id = ?4",
+                            params![b.kinerja, b.indikator, b.satuan, id],
+                        )?;
+                    }
+                }
+                id
+            }
+        };
+        match b.tingkat {
+            Tingkat::Program => program_id = id,
+            Tingkat::Kegiatan => kegiatan_id = id,
+            Tingkat::SubKegiatan => {}
+        }
+    }
+    Ok(hasil)
+}
+
+fn cocokkan(
+    conn: &Connection, tabel: &str, lama: &Lama, b: &Baris, timpa: bool, hasil: &mut HasilImpor,
+) -> rusqlite::Result<()> {
+    let jumlah_awal = hasil.perbedaan.len();
+    let mut beda = |kolom: &str, nilai_lama: &str, nilai_baru: &str| -> rusqlite::Result<()> {
+        hasil.perbedaan.push(Perbedaan {
+            kode: b.kode.clone(), kolom: kolom.into(), lama: nilai_lama.into(), baru: nilai_baru.into(),
+        });
+        if timpa {
+            conn.execute(&format!("UPDATE {tabel} SET {kolom} = ?1 WHERE id = ?2"), params![nilai_baru, lama.id])?;
+        }
+        Ok(())
+    };
+    if lama.kode.trim() != b.kode {
+        beda("kode", &lama.kode, &b.kode)?;
+    }
+    let uraian_sama = kunci_uraian(&lama.uraian) == kunci_uraian(&b.uraian);
+    if !uraian_sama {
+        beda("uraian", &lama.uraian, &b.uraian)?;
+    }
+    if b.tingkat != Tingkat::SubKegiatan {
+        return Ok(());
+    }
+
+    let mut dilengkapi = false;
+    // Uraian berbeda bisa berarti sub kegiatan lain dengan kode yang sama, jadi
+    // kinerjanya tidak diisikan sebelum pengguna memilih mengikuti file.
+    if uraian_sama || timpa {
+        for (kolom, baru) in [("kinerja", &b.kinerja), ("indikator", &b.indikator), ("satuan", &b.satuan)] {
+            if baru.is_empty() {
+                continue;
+            }
+            let isi: String = conn.query_row(
+                &format!("SELECT COALESCE({kolom}, '') FROM master_sub_kegiatan WHERE id = ?1"),
+                [lama.id], |r| r.get(0),
+            )?;
+            if isi.trim().is_empty() {
+                conn.execute(
+                    &format!("UPDATE master_sub_kegiatan SET {kolom} = ?1 WHERE id = ?2"),
+                    params![baru, lama.id],
+                )?;
+                dilengkapi = true;
+            } else if rapikan(&isi) != *baru {
+                beda(kolom, &isi, baru)?;
+            }
+        }
+    }
+    if dilengkapi {
+        hasil.dilengkapi += 1;
+    } else if hasil.perbedaan.len() == jumlah_awal {
+        hasil.sama += 1;
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const CSV: &str = "\u{feff},,,,,,,,,\nDINAS CONTOH,,,,,,,,,\nKODE,,,,,\"NOMENKLATUR\n\",KINERJA,INDIKATOR,SATUAN,KETERANGAN\n\
+        URUSAN,\"BIDANG\nURUSAN\",PROGRAM,KEGIATAN,\"SUB\nKEGIATAN\",,,,,\n\
+        2,13,01,,,PROGRAM PENUNJANG,,,,\n\
+        2,13,01,2.01,,\"Perencanaan, Penganggaran\",,,,\n\
+        2,13,01,2.01,0001,Penyusunan Dokumen,Tersusunnya Dokumen,Jumlah Dokumen,Dokumen,\n\
+        2,13,01,2.01,0002,Penyusunan RKA,Tersedianya RKA,Jumlah RKA,Laporan,\n";
+
+    fn db() -> Connection {
+        let conn = Connection::open_in_memory().unwrap();
+        crate::db::siapkan(&conn, None).unwrap();
+        conn
+    }
+
+    fn jalankan(conn: &Connection, csv: &str, timpa: bool) -> HasilImpor {
+        terapkan(conn, &baca_csv(csv).unwrap(), timpa).unwrap()
+    }
+
+    fn sub(conn: &Connection, id: i64) -> (String, String, Option<String>, Option<String>, Option<String>) {
+        conn.query_row(
+            "SELECT kode, uraian, kinerja, indikator, satuan FROM master_sub_kegiatan WHERE id = ?1", [id],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)),
+        ).unwrap()
+    }
+
+    /// Kode lama dua angka, satu sub kegiatan sudah dipakai di anggaran.
+    fn isi_lama(conn: &Connection) {
+        conn.execute_batch("
+            INSERT INTO tahun_anggaran (id, tahun) VALUES (1, 2026);
+            INSERT INTO anggaran (id, tahun_anggaran_id) VALUES (1, 1);
+            INSERT INTO master_program (id, kode, uraian) VALUES (7, '2.13.01', 'Program Penunjang');
+            INSERT INTO master_kegiatan (id, master_program_id, kode, uraian) VALUES (8, 7, '2.13.01.2.01', 'Perencanaan, Penganggaran');
+            INSERT INTO master_sub_kegiatan (id, master_kegiatan_id, kode, uraian) VALUES
+                (9, 8, '2.13.01.2.01.01', 'Penyusunan Dokumen'), (10, 8, '2.13.01.2.01.0002', 'Nama lain');
+            INSERT INTO anggaran_sub_kegiatan (id, anggaran_id, master_sub_kegiatan_id, pagu, keluaran) VALUES (1, 1, 9, 500, 'isian saya');
+        ").unwrap();
+    }
+
+    #[test]
+    fn database_kosong_terisi_dan_impor_ulang_tidak_menggandakan() {
+        let conn = db();
+        let h = jalankan(&conn, CSV, false);
+        assert_eq!((h.program_baru, h.kegiatan_baru, h.sub_kegiatan_baru), (1, 1, 2));
+        assert_eq!(sub(&conn, 1), (
+            "2.13.01.2.01.0001".into(), "Penyusunan Dokumen".into(), Some("Tersusunnya Dokumen".into()),
+            Some("Jumlah Dokumen".into()), Some("Dokumen".into()),
+        ));
+        let h = jalankan(&conn, CSV, false);
+        assert_eq!((h.program_baru, h.kegiatan_baru, h.sub_kegiatan_baru, h.sama), (0, 0, 0, 2));
+        assert!(h.perbedaan.is_empty());
+    }
+
+    #[test]
+    fn data_lama_dilengkapi_tanpa_ditimpa() {
+        let conn = db();
+        isi_lama(&conn);
+        let h = jalankan(&conn, CSV, false);
+        assert_eq!((h.program_baru, h.kegiatan_baru, h.sub_kegiatan_baru, h.dilengkapi), (0, 0, 0, 1));
+        let kolom: Vec<_> = h.perbedaan.iter().map(|p| p.kolom.as_str()).collect();
+        assert_eq!(kolom, ["kode", "uraian"]);
+        let s = sub(&conn, 9);
+        assert_eq!((s.0.as_str(), s.4.as_deref()), ("2.13.01.2.01.01", Some("Dokumen")));
+        let s = sub(&conn, 10);
+        assert_eq!((s.1.as_str(), s.4), ("Nama lain", None));
+    }
+
+    #[test]
+    fn timpa_mengikuti_file_tanpa_mengubah_anggaran() {
+        let conn = db();
+        isi_lama(&conn);
+        jalankan(&conn, CSV, true);
+        assert_eq!(sub(&conn, 9).0, "2.13.01.2.01.0001");
+        let s = sub(&conn, 10);
+        assert_eq!((s.1.as_str(), s.4.as_deref()), ("Penyusunan RKA", Some("Laporan")));
+        let ask: (i64, f64, String) = conn.query_row(
+            "SELECT master_sub_kegiatan_id, pagu, keluaran FROM anggaran_sub_kegiatan", [],
+            |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+        ).unwrap();
+        assert_eq!(ask, (9, 500.0, "isian saya".into()));
+        assert!(jalankan(&conn, CSV, false).perbedaan.is_empty());
+    }
+
+    #[test]
+    fn satuan_yang_sudah_dikoreksi_tidak_ditimpa() {
+        let conn = db();
+        jalankan(&conn, CSV, false);
+        conn.execute("UPDATE master_sub_kegiatan SET satuan = 'Paket' WHERE id = 1", []).unwrap();
+        let h = jalankan(&conn, CSV, false);
+        assert_eq!(h.perbedaan, [Perbedaan {
+            kode: "2.13.01.2.01.0001".into(), kolom: "satuan".into(), lama: "Paket".into(), baru: "Dokumen".into(),
+        }]);
+        assert_eq!(sub(&conn, 1).4.as_deref(), Some("Paket"));
+    }
+
+    #[test]
+    fn periksa_tidak_mengubah_database() {
+        let conn = db();
+        let path = std::env::temp_dir().join(format!("nomenklatur-{}.csv", std::process::id()));
+        std::fs::write(&path, CSV).unwrap();
+        let h = periksa(&conn, path.to_str().unwrap()).unwrap();
+        assert_eq!(h.sub_kegiatan_baru, 2);
+        let n: i64 = conn.query_row("SELECT COUNT(*) FROM master_program", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 0);
+        impor(&conn, path.to_str().unwrap(), false).unwrap();
+        let n: i64 = conn.query_row("SELECT COUNT(*) FROM master_sub_kegiatan", [], |r| r.get(0)).unwrap();
+        assert_eq!(n, 2);
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
+    fn titik_koma_diterima_dan_kode_rusak_ditolak() {
+        assert_eq!(baca_csv("2;13;01;;;P;;;\n2;13;01;2.01;;K;;;\n2;13;01;2.01;0001;S;a, b;c;d\n").unwrap().len(), 3);
+        for rusak in [
+            "2,13,1,,,P,,,\n",
+            "2,13,01,,,P,,,\n2,13,01,2.1,,K,,,\n",
+            "2,13,01,,,P,,,\n2,13,01,2.01,,K,,,\n2,13,01,2.01,1,S,a,b,c\n",
+            "2,13,01,2.01,0001,S,a,b,c\n",
+            "nama,harga\n",
+        ] {
+            assert!(baca_csv(rusak).is_err(), "{rusak}");
+        }
+    }
+}

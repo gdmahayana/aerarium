@@ -101,7 +101,7 @@ pub fn hapus_master_kegiatan(conn: &Connection, id: i64) -> Result<(), String> {
 
 pub fn get_master_sub_kegiatan(conn: &Connection, master_kegiatan_id: i64) -> Result<Vec<MasterSubKegiatan>, String> {
     let mut stmt = conn.prepare(
-        "SELECT id, master_kegiatan_id, kode, uraian, aktif, created_at FROM master_sub_kegiatan WHERE master_kegiatan_id = ?1 ORDER BY kode"
+        "SELECT id, master_kegiatan_id, kode, uraian, aktif, created_at, kinerja, indikator, satuan FROM master_sub_kegiatan WHERE master_kegiatan_id = ?1 ORDER BY kode"
     ).map_err(|e| e.to_string())?;
     let rows = stmt.query_map(params![master_kegiatan_id], |row| {
         Ok(MasterSubKegiatan {
@@ -111,6 +111,9 @@ pub fn get_master_sub_kegiatan(conn: &Connection, master_kegiatan_id: i64) -> Re
             uraian: row.get(3)?,
             aktif: row.get::<_, i64>(4)? == 1,
             created_at: row.get(5)?,
+            kinerja: row.get(6)?,
+            indikator: row.get(7)?,
+            satuan: row.get(8)?,
         })
     }).map_err(|e| e.to_string())?;
     rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
@@ -118,7 +121,7 @@ pub fn get_master_sub_kegiatan(conn: &Connection, master_kegiatan_id: i64) -> Re
 
 pub fn get_master_sub_kegiatan_aktif(conn: &Connection) -> Result<Vec<MasterSubKegiatan>, String> {
     let mut stmt = conn.prepare(
-        "SELECT id, master_kegiatan_id, kode, uraian, aktif, created_at FROM master_sub_kegiatan WHERE aktif = 1 ORDER BY kode"
+        "SELECT id, master_kegiatan_id, kode, uraian, aktif, created_at, kinerja, indikator, satuan FROM master_sub_kegiatan WHERE aktif = 1 ORDER BY kode"
     ).map_err(|e| e.to_string())?;
     let rows = stmt.query_map([], |row| {
         Ok(MasterSubKegiatan {
@@ -128,6 +131,9 @@ pub fn get_master_sub_kegiatan_aktif(conn: &Connection) -> Result<Vec<MasterSubK
             uraian: row.get(3)?,
             aktif: row.get::<_, i64>(4)? == 1,
             created_at: row.get(5)?,
+            kinerja: row.get(6)?,
+            indikator: row.get(7)?,
+            satuan: row.get(8)?,
         })
     }).map_err(|e| e.to_string())?;
     rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
@@ -139,6 +145,15 @@ pub fn tambah_master_sub_kegiatan(conn: &Connection, input: TambahMasterSubKegia
         params![input.master_kegiatan_id, input.kode, input.uraian],
     ).map_err(|e| e.to_string())?;
     Ok(conn.last_insert_rowid())
+}
+
+pub fn update_kinerja_sub_kegiatan(conn: &Connection, id: i64, kinerja: &str, indikator: &str, satuan: &str) -> Result<(), String> {
+    conn.execute(
+        "UPDATE master_sub_kegiatan SET kinerja = NULLIF(TRIM(?1), ''), indikator = NULLIF(TRIM(?2), ''),
+            satuan = NULLIF(TRIM(?3), '') WHERE id = ?4",
+        params![kinerja, indikator, satuan, id],
+    ).map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 pub fn toggle_master_sub_kegiatan(conn: &Connection, id: i64) -> Result<(), String> {
