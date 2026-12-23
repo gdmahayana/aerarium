@@ -22,9 +22,10 @@ pub const DAFTAR: &[Migrasi] = &[
     Migrasi { versi: 14, deskripsi: "Satukan rekam: jenis, tahap, dan rekam_id di penetapan", jalankan: v14 },
     Migrasi { versi: 15, deskripsi: "Cocokkan item rincian dengan SHS yang sudah ada", jalankan: v15 },
     Migrasi { versi: 16, deskripsi: "Hapus harga yang tercatat sebagai rekening", jalankan: v16 },
+    Migrasi { versi: 17, deskripsi: "Tag resmi: jenis RKA dan APBD, serta dasar hukum di penetapan", jalankan: v17 },
 ];
 
-pub const VERSI_TERBARU: i64 = 16;
+pub const VERSI_TERBARU: i64 = 17;
 
 pub fn kolom_ada(conn: &Connection, tabel: &str, kolom: &str) -> Result<bool> {
     conn.query_row(
@@ -436,6 +437,38 @@ fn v15(conn: &Connection) -> Result<()> {
 /// sehingga pembersihan saat impor ulang melewatkannya.
 fn v16(conn: &Connection) -> Result<()> {
     crate::commands::rekening::bersihkan_bukan_kode(conn)
+}
+
+/// CHECK pada `jenis` tidak bisa diubah di tempat, jadi tabelnya disalin. Penetapan
+/// lama dipertahankan apa adanya; dasar hukumnya dilengkapi pengguna.
+fn v17(conn: &Connection) -> Result<()> {
+    if kolom_ada(conn, "penetapan", "perda_nomor")? {
+        return Ok(());
+    }
+    const KOLOM: &str =
+        "id, anggaran_id, jenis, nomor, tanggal, surat_edaran_id, data_json, created_at, rekam_id";
+    conn.execute_batch(&format!(r#"
+        CREATE TABLE penetapan_new (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            anggaran_id INTEGER NOT NULL,
+            jenis TEXT NOT NULL CHECK(jenis IN ('RKA','APBD','DPA','DPPA')),
+            nomor TEXT,
+            tanggal TEXT,
+            surat_edaran_id INTEGER,
+            data_json TEXT NOT NULL,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            perda_nomor TEXT,
+            perda_tanggal TEXT,
+            perkada_nomor TEXT,
+            perkada_tanggal TEXT,
+            rekam_id INTEGER REFERENCES rekam(id),
+            FOREIGN KEY (anggaran_id) REFERENCES anggaran(id),
+            FOREIGN KEY (surat_edaran_id) REFERENCES surat_edaran(id)
+        );
+        INSERT INTO penetapan_new ({KOLOM}) SELECT {KOLOM} FROM penetapan;
+        DROP TABLE penetapan;
+        ALTER TABLE penetapan_new RENAME TO penetapan;
+    "#))
 }
 
 fn arsipkan_dokumen(conn: &Connection) -> Result<()> {

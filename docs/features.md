@@ -70,8 +70,8 @@ Status: ✅
 
 - Simpan isi lengkap anggaran sampai item kapan saja, dengan pesan opsional
 - Pulihkan isi dari rekam mana pun; isi sebelumnya direkam otomatis
-- Isi rekam tidak bisa diubah. Rekam manual dan otomatis bebas dihapus, rekam penetapan tidak
-- Dibuat otomatis saat ganti tahap, penetapan, dan salin dari tahun lain
+- Isi rekam tidak bisa diubah. Rekam bebas dihapus selama belum diberi tag resmi
+- Dibuat otomatis saat ganti tahap, memberi tag pada isi saat ini, dan salin dari tahun lain
 
 ### 5. Uji Coba (branch)
 Status: ✅ (perbandingan antar skenario 📋)
@@ -79,7 +79,23 @@ Status: ✅ (perbandingan antar skenario 📋)
 - Beberapa skenario berdampingan, terpisah dari anggaran utama
 - Tidak ada isian wajib atau peringatan saat mengubah isi
 - Lanjutkan, ubah nama, buang, atau terapkan ke anggaran utama
-- Penetapan dan realisasi hanya dicatat di anggaran utama
+- Tag resmi dan realisasi hanya dicatat di anggaran utama
+
+### Tag Resmi (tag)
+Status: ✅ (tag Perubahan DPA menyusul bersama fitur Pergeseran 📋)
+
+Menandai satu rekam anggaran utama, atau isi anggaran utama saat ini, sebagai riwayat resmi.
+Tag hanya bisa dibuat kalau dasar hukumnya lengkap:
+
+| Tag | Dasar yang wajib diisi |
+|---|---|
+| RKA | Surat Edaran Kepala Daerah |
+| APBD | Nomor dan tanggal Perda APBD dan Perkada Penjabaran |
+| DPA | Perda APBD, Perkada Penjabaran, dan tanggal pengesahan DPA |
+| DPPA | Perda dan Perkada Perubahan APBD, dan tanggal pengesahan DPPA |
+
+- Rekam yang diberi tag terkunci dan tag tidak bisa dihapus; nomor dan tanggal dasar hukumnya bisa diperbaiki, dan nilai lamanya tercatat di jejak_rekam
+- Tidak menghalangi apa pun: anggaran utama dan uji coba tetap bebas diubah
 
 ### Salin dari Tahun Lain
 Status: ✅
@@ -119,7 +135,7 @@ Gambaran dampak perubahan sebelum direkam ke dokumen resmi:
 ### 8. Perbandingan Dokumen (Diff)
 Status: 🚧
 
-Sudah ada: bandingkan kondisi sekarang, rekam, atau penetapan sampai level item
+Sudah ada: bandingkan kondisi sekarang, rekam, atau tag resmi sampai level item
 (Anggaran → Bandingkan).
 Setiap item menampilkan kode SHS dan kode kelompok barangnya untuk pencarian di SIPD.
 

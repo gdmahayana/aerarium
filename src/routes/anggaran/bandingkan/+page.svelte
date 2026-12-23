@@ -4,20 +4,13 @@
   import { toast } from "$lib/stores/toast";
   import { formatWaktu } from "$lib/format";
   import type { Rekam } from "$lib/stores/ruang-kerja";
+  import type { Penetapan } from "$lib/tag";
   import { barisInduk, type Jenjang } from "$lib/rekening";
   import type { KodeShs as Kode } from "$lib/shs";
   import KodeShs from "$lib/components/KodeShs.svelte";
 
   interface TahunAnggaran { id: number; tahun: number; aktif: boolean; }
   interface Anggaran { id: number; tahun_anggaran_id: number; tahap: string; }
-  interface Penetapan {
-    id: number;
-    jenis: string;
-    nomor: string | null;
-    tanggal: string | null;
-    created_at: string;
-    sampai_item: boolean;
-  }
   type Sumber =
     | { jenis: "sekarang"; anggaran_id: number }
     | { jenis: "rekam"; id: number }
@@ -98,10 +91,10 @@
         const nama = `${p.jenis}${p.nomor ? " " + p.nomor : ""}`;
         const tgl = p.tanggal || formatWaktu(p.created_at);
         const lama = !p.sampai_item ? " · hanya sub kegiatan" : "";
-        daftar.push({ kunci: `p${p.id}`, label: `Penetapan ${nama} — ${tgl}${lama}`, sumber: { jenis: "penetapan", id: p.id } });
+        daftar.push({ kunci: `p${p.id}`, label: `Tag ${nama} — ${tgl}${lama}`, sumber: { jenis: "penetapan", id: p.id } });
       }
-      // Rekam penetapan sudah terwakili oleh entri penetapan di atas
-      for (const r of rekam.filter(r => r.jenis !== "penetapan")) {
+      // Rekam bertag sudah terwakili oleh entri tag di atas
+      for (const r of rekam.filter(r => !penetapan.some(p => p.rekam_id === r.id))) {
         daftar.push({ kunci: `r${r.id}`, label: `Rekam: ${r.pesan ?? "(tanpa pesan)"} — ${formatWaktu(r.created_at)}`, sumber: { jenis: "rekam", id: r.id } });
       }
       pilihan = daftar;
@@ -269,7 +262,7 @@
 <div class="page-header">
   <div><a href="/anggaran" style="font-size:12px; color:var(--text-3); text-decoration:none;">← Anggaran</a></div>
   <h2>Bandingkan</h2>
-  <p>Kondisi sekarang, rekam, atau penetapan — sampai level item</p>
+  <p>Kondisi sekarang, rekam, atau tag resmi — sampai level item</p>
 </div>
 
 {#if loading}
@@ -280,7 +273,7 @@
   </div>
 {:else if pilihan.length < 2}
   <div class="card" style="padding:48px; text-align:center;">
-    <p style="font-size:13px; color:var(--text-3); margin-bottom:12px;">Belum ada rekam atau penetapan untuk dibandingkan dengan kondisi sekarang.</p>
+    <p style="font-size:13px; color:var(--text-3); margin-bottom:12px;">Belum ada rekam atau tag untuk dibandingkan dengan kondisi sekarang.</p>
     <a href="/anggaran" class="btn btn-primary">Buat Rekam di halaman Anggaran →</a>
   </div>
 {:else}

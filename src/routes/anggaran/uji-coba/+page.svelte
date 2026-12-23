@@ -8,6 +8,9 @@
     segarkanUjiCobaAktif,
     type HasilMuat, type Rekam, type Ringkasan, type RuangKerja, type UjiCoba,
   } from "$lib/stores/ruang-kerja";
+  import type { Penetapan, SuratEdaran } from "$lib/tag";
+  import BeriTag from "$lib/components/BeriTag.svelte";
+  import LencanaTag from "$lib/components/LencanaTag.svelte";
 
   let anggaranId = $state<number | null>(null);
   let tahun = $state(0);
@@ -22,6 +25,9 @@
   let ubahNamaId = $state<number | null>(null);
   let namaUbah = $state("");
   let semuaRekam = $state(false);
+  let penetapan = $state<Penetapan[]>([]);
+  let suratEdaran = $state<SuratEdaran[]>([]);
+  let rekamDitag = $state<Rekam | null>(null);
 
   let aktif = $derived(data?.uji_coba.find(u => u.id === data?.uji_coba_aktif_id) ?? null);
   let namaCabang = $derived(aktif ? `uji coba "${aktif.nama}"` : "anggaran utama");
@@ -43,7 +49,11 @@
   });
 
   async function muat() {
-    data = await invoke<RuangKerja>("get_ruang_kerja", { anggaranId });
+    [data, penetapan, suratEdaran] = await Promise.all([
+      invoke<RuangKerja>("get_ruang_kerja", { anggaranId }),
+      invoke<Penetapan[]>("get_penetapan", { anggaranId }),
+      invoke<SuratEdaran[]>("get_surat_edaran", { anggaranId }),
+    ]);
     await segarkanUjiCobaAktif();
   }
 
@@ -129,6 +139,7 @@
     const n = r.total_rincian - data!.utama.total_rincian;
     return Math.abs(n) < 0.5 ? "sama dengan utama" : (n > 0 ? "+" : "") + formatRp(n) + " dari utama";
   }
+  const tagRekam = (r: Rekam) => penetapan.filter(p => p.rekam_id === r.id);
   const cabangRekam = (r: Rekam) =>
     r.uji_coba_id === null ? "Anggaran utama" : data!.uji_coba.find(u => u.id === r.uji_coba_id)?.nama ?? "";
 </script>
@@ -235,7 +246,10 @@
     {#each rekamTampil as r (r.id)}
       <div class="baris">
         <div style="flex:1; min-width:0;">
-          <div style="font-size:13px; font-weight:{r.jenis === "otomatis" ? 400 : 600}; overflow-wrap:anywhere;">{r.pesan ?? "(tanpa pesan)"}</div>
+          <div style="font-size:13px; font-weight:{r.jenis === "otomatis" ? 400 : 600}; overflow-wrap:anywhere;">
+            {r.pesan ?? "(tanpa pesan)"}
+            {#each tagRekam(r) as p (p.id)}<LencanaTag jenis={p.jenis} />{" "}{/each}
+          </div>
           <div style="font-size:11px; color:var(--text-2);">
             {formatWaktu(r.created_at)}{r.jenis === "manual" ? "" : ", " + r.jenis}{semuaRekam ? ", " + cabangRekam(r) : ""}
           </div>
@@ -244,7 +258,10 @@
         <div class="aksi">
           <button class="btn btn-ghost kecil" disabled={sibuk} onclick={() => pulihkan(r)}>Pulihkan</button>
           <button class="btn btn-ghost kecil" disabled={sibuk} onclick={() => cobaDari(r)}>Coba dari sini</button>
-          {#if r.jenis !== "penetapan"}
+          {#if r.uji_coba_id === null}
+            <button class="btn btn-ghost kecil" disabled={sibuk} onclick={() => rekamDitag = r}>Beri tag</button>
+          {/if}
+          {#if !tagRekam(r).length}
             <button class="btn btn-danger kecil" disabled={sibuk} onclick={() => hapusRekam(r)}>Hapus</button>
           {/if}
         </div>
@@ -253,6 +270,14 @@
       <p style="padding:20px 16px; font-size:13px; color:var(--text-2);">Belum ada rekam di {namaCabang}.</p>
     {/each}
   </div>
+
+  {#if rekamDitag && anggaranId !== null}
+    <BeriTag
+      {anggaranId} {penetapan} {suratEdaran} rekam={rekamDitag}
+      onclose={() => rekamDitag = null}
+      onselesai={() => { rekamDitag = null; muat().catch(e => toast.error(String(e))); }}
+    />
+  {/if}
 {/if}
 
 <style>

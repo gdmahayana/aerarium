@@ -1,7 +1,7 @@
 use super::tests::{angka, db_baru, db_v9, item_baru};
 use super::*;
 use crate::commands::{anggaran, kegiatan, rincian, ruang_kerja as rk, tahun_anggaran};
-use crate::models::anggaran::TetapkanInput;
+use crate::models::anggaran::{BuatSuratEdaranInput, DasarHukum, TetapkanInput};
 use crate::models::ruang_kerja::{HasilMuat, Isi};
 
 /// Anggaran 1: sub kegiatan A dan B, masing-masing satu item (id 1 dan 2) seharga 100 dan 200.
@@ -25,6 +25,20 @@ fn db_isi() -> Connection {
             (1, 1, 1, 'Kertas', 'rim', 0.1, 3, 'kali', 100.7, 11), (2, 2, NULL, 'Honor', 'org', 1, NULL, NULL, 200, 0);
     ").unwrap();
     conn
+}
+
+/// Dasar hukum yang lengkap untuk APBD, DPA, dan DPPA
+fn dasar() -> DasarHukum {
+    let s = |t: &str| Some(t.to_string());
+    DasarHukum {
+        nomor: s("900/12"), tanggal: s("2027-01-04"), surat_edaran_id: None,
+        perda_nomor: s("9 Tahun 2026"), perda_tanggal: s("2026-12-30"),
+        perkada_nomor: s("55 Tahun 2026"), perkada_tanggal: s("2026-12-31"),
+    }
+}
+
+fn tag(jenis: &str, rekam_id: Option<i64>, dasar: DasarHukum) -> TetapkanInput {
+    TetapkanInput { anggaran_id: 1, jenis: jenis.into(), rekam_id, dasar }
 }
 
 fn isi(conn: &Connection) -> Isi {
@@ -191,7 +205,7 @@ fn realisasi_selalu_menurut_anggaran_utama() {
 #[test]
 fn penetapan_hanya_dari_utama_dan_berisi_sampai_item() {
     let conn = db_isi();
-    let input = || TetapkanInput { anggaran_id: 1, jenis: "DPA".into(), nomor: None, tanggal: None, surat_edaran_id: None };
+    let input = || tag("DPA", None, dasar());
     let dpa = anggaran::tetapkan(&conn, input()).unwrap();
     rk::buat_uji_coba(&conn, 1, "A", None).unwrap();
     assert!(anggaran::tetapkan(&conn, input()).is_err());
@@ -292,9 +306,7 @@ fn ganti_tahap_dan_penetapan_membuat_rekam() {
     anggaran::update_tahap(&conn, 1, "rka").unwrap();
     anggaran::update_tahap(&conn, 1, "rka").unwrap(); // tahap sama: tidak ada rekam baru
     let dpa = |jenis: &str, nomor: Option<&str>| {
-        anggaran::tetapkan(&conn, TetapkanInput {
-            anggaran_id: 1, jenis: jenis.into(), nomor: nomor.map(String::from), tanggal: None, surat_edaran_id: None,
-        }).unwrap()
+        anggaran::tetapkan(&conn, tag(jenis, None, DasarHukum { nomor: nomor.map(String::from), ..dasar() })).unwrap()
     };
     let p1 = dpa("DPA", Some("900/12"));
     conn.execute("UPDATE anggaran_sub_kegiatan SET pagu = 5000 WHERE id = 1", []).unwrap();
@@ -303,12 +315,12 @@ fn ganti_tahap_dan_penetapan_membuat_rekam() {
     let r = rk::get_rekam(&conn, 1).unwrap();
     let jenis: Vec<_> = r.iter().map(|r| (r.jenis.as_str(), r.tahap.as_deref())).collect();
     assert_eq!(jenis, [("penetapan", Some("rka")), ("penetapan", Some("rka")), ("otomatis", Some("rka"))]);
-    assert_eq!(r[1].pesan.as_deref(), Some("Penetapan DPA nomor 900/12"));
+    assert_eq!(r[1].pesan.as_deref(), Some("Penetapan DPA"));
     assert_eq!(r[2].pesan.as_deref(), Some("Tahap diubah: bebas → rka"));
     assert!(p1.sampai_item && p1.rekam_id == Some(r[1].id));
 
     // Riwayat resmi tidak bisa dihapus
-    assert!(rk::hapus_rekam(&conn, r[1].id).unwrap_err().contains("penetapan"));
+    assert!(rk::hapus_rekam(&conn, r[1].id).unwrap_err().contains("tag resmi"));
     let beda = anggaran::bandingkan_penetapan(&conn, p1.id, p2.id).unwrap();
     assert_eq!(beda.total_pagu_b - beda.total_pagu_a, 4000.0);
 
@@ -316,4 +328,80 @@ fn ganti_tahap_dan_penetapan_membuat_rekam() {
     conn.execute("DELETE FROM anggaran_sub_kegiatan WHERE anggaran_id = 2", []).unwrap();
     anggaran::update_tahap(&conn, 2, "ppas").unwrap();
     assert!(rk::get_rekam(&conn, 2).unwrap().is_empty());
+}
+
+#[test]
+fn tag_wajib_punya_dasar_hukum() {
+    let conn = db_isi();
+    let gagal = |jenis: &str, d: DasarHukum| anggaran::tetapkan(&conn, tag(jenis, None, d)).unwrap_err();
+    for jenis in ["APBD", "DPA", "DPPA"] {
+        let e = gagal(jenis, DasarHukum { perda_nomor: Some("  ".into()), perkada_tanggal: None, ..dasar() });
+        assert!(e.contains("nomor Perda") && e.contains("tanggal Perkada") && !e.contains("tanggal Perda "), "{e}");
+    }
+    assert!(gagal("DPA", DasarHukum { tanggal: None, ..dasar() }).contains("tanggal pengesahan DPA"));
+    assert!(gagal("DPA", DasarHukum { tanggal: Some("2026-12-30".into()), ..dasar() }).contains("lebih awal"));
+    assert!(gagal("DPA", DasarHukum { perda_tanggal: Some("2026-02-30".into()), ..dasar() }).contains("tidak valid"));
+    assert!(gagal("RKA", dasar()).contains("Surat Edaran"));
+    assert!(gagal("KUA", dasar()).contains("tidak dikenal"));
+    let lain = anggaran::buat_surat_edaran(&conn, BuatSuratEdaranInput {
+        anggaran_id: 2, jenis: "normal".into(), nomor: "SE-28".into(), tanggal: "2027-08-01".into(), catatan: None,
+    }).unwrap();
+    assert!(gagal("RKA", DasarHukum { surat_edaran_id: Some(lain.id), ..dasar() }).contains("tidak ditemukan"));
+    // Yang ditolak tidak meninggalkan rekam
+    assert!(rk::get_rekam(&conn, 1).unwrap().is_empty());
+}
+
+#[test]
+fn tag_pada_rekam_lama_tidak_mengubah_isi_dan_menguncinya() {
+    let conn = db_isi();
+    let se = anggaran::buat_surat_edaran(&conn, BuatSuratEdaranInput {
+        anggaran_id: 1, jenis: "normal".into(), nomor: "SE-1".into(), tanggal: "2026-08-01".into(), catatan: None,
+    }).unwrap();
+    let isi_rka = isi(&conn);
+    let lama = rk::rekam(&conn, 1, Some("RKA final".into())).unwrap();
+    harga(&conn, 1, 999.0);
+    let dpa = anggaran::tetapkan(&conn, tag("DPA", None, dasar())).unwrap();
+    let sekarang = isi(&conn);
+
+    // Tetap bisa sambil mengerjakan uji coba, karena yang ditandai rekam anggaran utama
+    let a = rk::buat_uji_coba(&conn, 1, "A", None).unwrap();
+    let rekam_a = rk::simpan_rekam(&conn, 1, &isi(&conn), None, "manual").unwrap();
+    let rka = anggaran::tetapkan(&conn, tag("RKA", Some(lama), DasarHukum { surat_edaran_id: Some(se.id), ..Default::default() })).unwrap();
+    assert!(anggaran::tetapkan(&conn, tag("APBD", Some(rekam_a), dasar())).unwrap_err().contains("Terapkan dulu"));
+    assert!(anggaran::tetapkan(&conn, TetapkanInput { anggaran_id: 2, ..tag("APBD", Some(lama), dasar()) }).unwrap_err().contains("tahun anggaran lain"));
+    assert!(anggaran::tetapkan(&conn, tag("RKA", Some(lama), rka.dasar.clone())).unwrap_err().contains("sudah diberi tag"));
+    rk::buang_uji_coba(&conn, a).unwrap();
+    assert_eq!(isi(&conn), sekarang);
+
+    assert_eq!((rka.rekam_id, rka.dasar.nomor.as_deref(), rka.dasar.tanggal.as_deref()), (Some(lama), Some("SE-1"), Some("2026-08-01")));
+    assert!(rka.sampai_item && rka.kurang.is_empty());
+    assert_eq!(rk::dari_json(&anggaran::get_penetapan_json(&conn, rka.id).unwrap()).unwrap(), isi_rka);
+    // Satu rekam boleh punya beberapa tag, dan urutannya menurut tanggal dokumen
+    let apbd = anggaran::tetapkan(&conn, tag("APBD", Some(lama), dasar())).unwrap();
+    assert_eq!((apbd.dasar.nomor.as_deref(), apbd.dasar.tanggal.as_deref()), (Some("9 Tahun 2026"), Some("2026-12-30")));
+    let urut: Vec<_> = anggaran::get_penetapan(&conn, 1).unwrap().iter().map(|p| p.id).collect();
+    assert_eq!(urut, [rka.id, apbd.id, dpa.id]);
+
+    assert!(rk::hapus_rekam(&conn, lama).unwrap_err().contains("tag resmi"));
+    assert!(anggaran::hapus_surat_edaran(&conn, se.id).unwrap_err().contains("dasar tag resmi"));
+    rk::pulihkan_rekam(&conn, lama).unwrap();
+    assert_eq!(isi(&conn), isi_rka);
+    sehat(&conn);
+}
+
+#[test]
+fn dasar_hukum_bisa_diperbaiki_tetapi_isi_tag_tidak() {
+    let conn = db_isi();
+    let p = anggaran::tetapkan(&conn, tag("DPA", None, dasar())).unwrap();
+    let json = anggaran::get_penetapan_json(&conn, p.id).unwrap();
+    let baru = DasarHukum { nomor: Some(" 900/21 ".into()), ..dasar() };
+    let hasil = anggaran::perbaiki_dasar_hukum(&conn, p.id, baru.clone()).unwrap();
+    assert_eq!(hasil.dasar.nomor.as_deref(), Some("900/21"));
+    anggaran::perbaiki_dasar_hukum(&conn, p.id, baru).unwrap(); // sama: tidak dicatat lagi
+    assert!(anggaran::perbaiki_dasar_hukum(&conn, p.id, DasarHukum::default()).is_err());
+    assert_eq!(anggaran::get_penetapan_json(&conn, p.id).unwrap(), json);
+    assert_eq!(angka(&conn, "SELECT COUNT(*) FROM jejak_rekam WHERE aksi = 'perbaiki_dasar_hukum'
+        AND nilai_lama LIKE '%900/12%' AND nilai_baru LIKE '%900/21%'"), 1);
+    assert!(conn.execute("UPDATE penetapan SET data_json = '{}'", []).is_err());
+    assert!(conn.execute("DELETE FROM penetapan", []).is_err());
 }

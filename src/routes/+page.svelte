@@ -3,11 +3,12 @@
   import { onMount } from "svelte";
   import { toast } from "$lib/stores/toast";
   import { formatRp } from "$lib/format";
+  import { formatTanggal, type Penetapan } from "$lib/tag";
+  import LencanaTag from "$lib/components/LencanaTag.svelte";
 
   interface TahunAnggaran { id: number; tahun: number; aktif: boolean; }
   interface Anggaran { id: number; tahun_anggaran_id: number; tahap: string; catatan: string | null; }
   interface SuratEdaran { id: number; jenis: string; nomor: string; tanggal: string; }
-  interface Penetapan { id: number; jenis: string; nomor: string | null; created_at: string; }
 
   const tahapConfig: Record<string, { label: string; warna: string }> = {
     bebas:     { label: "Bebas",     warna: "#6b7280" },
@@ -98,15 +99,15 @@
     </div>
 
     <div class="card" style="padding:16px;">
-      <div style="font-size:12px; font-weight:600; color:var(--text-2); margin-bottom:10px;">Penetapan</div>
+      <div style="font-size:12px; font-weight:600; color:var(--text-2); margin-bottom:10px;">Tag Resmi</div>
       {#if penetapan.length === 0}
-        <p style="font-size:12px; color:var(--text-3);">Belum ada penetapan (DPA/DPPA)</p>
+        <p style="font-size:12px; color:var(--text-3);">Belum ada tag resmi</p>
       {:else}
         {#each penetapan as p}
           <div style="display:flex; align-items:center; gap:8px; margin-bottom:6px;">
-            <span style="font-size:10px; font-weight:700; padding:2px 6px; border-radius:3px; background:{p.jenis === 'DPA' ? '#065f46' : '#6b21a8'}; color:#fff;">{p.jenis}</span>
+            <LencanaTag jenis={p.jenis} />
             <span style="font-size:12px; color:var(--text-2);">{p.nomor || '(tanpa nomor)'}</span>
-            <span style="font-size:11px; color:var(--text-3);">{p.created_at.slice(0,10)}</span>
+            <span style="font-size:11px; color:var(--text-3);">{formatTanggal(p.tanggal) || p.created_at.slice(0,10)}</span>
           </div>
         {/each}
       {/if}

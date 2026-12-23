@@ -556,8 +556,11 @@ pub fn pulihkan_rekam(conn: &Connection, id: i64) -> Hasil<HasilMuat> {
 
 pub fn hapus_rekam(conn: &Connection, id: i64) -> Hasil<()> {
     let tx = conn.unchecked_transaction().map_err(s)?;
-    if rekam_by_id(&tx, id)?.0.jenis == "penetapan" {
-        return Err("Rekam penetapan tidak bisa dihapus karena menjadi riwayat resmi".into());
+    let bertag: bool = tx
+        .query_row("SELECT EXISTS(SELECT 1 FROM penetapan WHERE rekam_id = ?1)", [id], |r| r.get(0))
+        .map_err(s)?;
+    if bertag || rekam_by_id(&tx, id)?.0.jenis == "penetapan" {
+        return Err("Rekam yang diberi tag resmi tidak bisa dihapus karena menjadi riwayat resmi".into());
     }
     // Rekam sesudahnya disambungkan ke induk rekam yang dihapus
     tx.execute(

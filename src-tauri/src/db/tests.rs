@@ -363,6 +363,7 @@ fn rekam_bercabang_v13_mendapat_jenis_tanpa_kehilangan_cabang() {
     conn.execute_batch("
         PRAGMA foreign_keys = OFF;
         DROP TABLE rekam;
+        DROP TRIGGER penetapan_tidak_bisa_diubah;
         ALTER TABLE penetapan DROP COLUMN rekam_id;
         CREATE TABLE rekam (
             id INTEGER PRIMARY KEY AUTOINCREMENT, anggaran_id INTEGER NOT NULL, uji_coba_id INTEGER,
@@ -407,4 +408,36 @@ fn harga_yang_tercatat_sebagai_rekening_dihapus_kecuali_yang_dipakai() {
     siapkan(&conn, None).unwrap();
     assert_eq!(angka(&conn, "SELECT COUNT(*) FROM rekening WHERE id IN (900, 901, 902)"), 0);
     assert_eq!(angka(&conn, "SELECT COUNT(*) FROM rekening WHERE id IN (903, 904, 905)"), 3);
+}
+
+#[test]
+fn penetapan_v16_dipertahankan_dan_bisa_dilengkapi() {
+    let conn = db_baru();
+    conn.execute_batch("
+        PRAGMA foreign_keys = OFF;
+        DROP TABLE penetapan;
+        CREATE TABLE penetapan (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, anggaran_id INTEGER NOT NULL,
+            jenis TEXT NOT NULL CHECK(jenis IN ('DPA','DPPA')), nomor TEXT, tanggal TEXT, surat_edaran_id INTEGER,
+            data_json TEXT NOT NULL, created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            rekam_id INTEGER REFERENCES rekam(id),
+            FOREIGN KEY (anggaran_id) REFERENCES anggaran(id), FOREIGN KEY (surat_edaran_id) REFERENCES surat_edaran(id));
+        INSERT INTO tahun_anggaran (id, tahun) VALUES (1, 2027);
+        INSERT INTO anggaran (id, tahun_anggaran_id) VALUES (1, 1);
+        INSERT INTO rekam (id, anggaran_id, jenis, data_json) VALUES (3, 1, 'penetapan', '{\"sub_kegiatan\":[]}');
+        INSERT INTO penetapan VALUES (5, 1, 'DPA', '900/1', NULL, NULL, '{\"sub_kegiatan\":[]}', '2026-12-20 01:02:03', 3);
+        DELETE FROM migrasi WHERE versi >= 17;
+        PRAGMA foreign_keys = ON;
+    ").unwrap();
+    siapkan(&conn, None).unwrap();
+    assert_eq!(bentuk(&conn), bentuk(&db_baru()));
+    let p = crate::commands::anggaran::get_penetapan(&conn, 1).unwrap().remove(0);
+    assert_eq!((p.id, p.rekam_id, p.dasar.nomor.as_deref(), p.created_at.as_str()), (5, Some(3), Some("900/1"), "2026-12-20 01:02:03"));
+    assert_eq!(p.kurang.len(), 5);
+    let s = |t: &str| Some(t.to_string());
+    let lengkap = crate::commands::anggaran::perbaiki_dasar_hukum(&conn, 5, crate::models::anggaran::DasarHukum {
+        tanggal: s("2027-01-04"), perda_nomor: s("9"), perda_tanggal: s("2026-12-30"),
+        perkada_nomor: s("55"), perkada_tanggal: s("2026-12-30"), ..p.dasar
+    }).unwrap();
+    assert!(lengkap.kurang.is_empty());
 }
