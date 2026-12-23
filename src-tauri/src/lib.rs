@@ -104,6 +104,15 @@ fn bandingkan_penetapan(id_a: i64, id_b: i64) -> Result<commands::anggaran::Perb
     ang::bandingkan_penetapan(&conn, id_a, id_b)
 }
 
+/// Apa saja yang bergeser dari `a` ke `b` dan siapa yang perlu menyetujuinya
+#[tauri::command]
+fn periksa_pergeseran(
+    a: commands::bandingkan::Sumber, b: commands::bandingkan::Sumber,
+) -> Result<commands::pergeseran::HasilPergeseran, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::pergeseran::periksa(&conn, a, b)
+}
+
 // ── Rekam & Uji Coba ─────────────────────────────────────────────────────────
 
 #[tauri::command]
@@ -753,6 +762,7 @@ pub fn run() {
             tetapkan,
             perbaiki_dasar_hukum,
             bandingkan_penetapan,
+            periksa_pergeseran,
             // Rekam & Uji Coba
             get_ruang_kerja,
             get_uji_coba_aktif,

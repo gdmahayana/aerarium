@@ -232,7 +232,7 @@
         <div style="flex:1; min-width:0;">
           <div style="font-size:13px; font-weight:{r.jenis === "otomatis" ? 400 : 600}; overflow-wrap:anywhere;">
             {r.pesan ?? "(tanpa pesan)"}
-            {#each tagRekam(r) as p (p.id)}<LencanaTag jenis={p.jenis} />{" "}{/each}
+            {#each tagRekam(r) as p (p.id)}<LencanaTag tag={p} />{" "}{/each}
           </div>
           <div style="font-size:11px; color:var(--text-2);">
             {formatWaktu(r.created_at)}{r.jenis === "manual" ? "" : ", " + r.jenis}{semuaRekam ? ", " + cabangRekam(r) : ""}

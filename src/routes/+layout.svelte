@@ -77,6 +77,7 @@
         { href: "/anggaran", label: "Anggaran", ikon: "◉" },
         { href: "/anggaran/sub", label: "Rincian Belanja", ikon: "☰" },
         { href: "/anggaran/uji-coba", label: "Rekam & Uji Coba", ikon: "⎇" },
+        { href: "/anggaran/pergeseran", label: "Pergeseran", ikon: "⤭" },
         { href: "/anggaran/bandingkan", label: "Bandingkan", ikon: "⇄" },
       ],
     },
@@ -162,9 +163,14 @@
     {#if $ujiCobaAktif && halamanAnggaran}
       <div class="penanda-uji-coba">
         <span>Uji coba: <strong>{$ujiCobaAktif.nama}</strong>. Anggaran utama tidak ikut berubah.</span>
-        {#if $page.url.pathname !== "/anggaran/uji-coba"}
-          <a href="/anggaran/uji-coba" class="btn btn-ghost" style="font-size:11px; padding:4px 10px;">Rekam atau ganti</a>
-        {/if}
+        <span style="display:flex; gap:6px;">
+          {#if $page.url.pathname !== "/anggaran/pergeseran"}
+            <a href="/anggaran/pergeseran" class="btn btn-ghost" style="font-size:11px; padding:4px 10px;">Cek pergeseran</a>
+          {/if}
+          {#if $page.url.pathname !== "/anggaran/uji-coba"}
+            <a href="/anggaran/uji-coba" class="btn btn-ghost" style="font-size:11px; padding:4px 10px;">Rekam atau ganti</a>
+          {/if}
+        </span>
       </div>
     {/if}
     {@render children()}

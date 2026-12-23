@@ -3,7 +3,7 @@
   import { onMount } from "svelte";
   import { toast } from "$lib/stores/toast";
   import { formatWaktu } from "$lib/format";
-  import type { Rekam } from "$lib/stores/ruang-kerja";
+  import type { Rekam, RuangKerja } from "$lib/stores/ruang-kerja";
   import type { Penetapan } from "$lib/tag";
   import { barisInduk, type Jenjang } from "$lib/rekening";
   import type { KodeShs as Kode } from "$lib/shs";
@@ -13,6 +13,8 @@
   interface Anggaran { id: number; tahun_anggaran_id: number; tahap: string; }
   type Sumber =
     | { jenis: "sekarang"; anggaran_id: number }
+    | { jenis: "utama"; anggaran_id: number }
+    | { jenis: "uji_coba"; id: number }
     | { jenis: "rekam"; id: number }
     | { jenis: "penetapan"; id: number };
 
@@ -78,17 +80,18 @@
       if (!tahun) return;
       anggaran = await invoke<Anggaran>("get_anggaran", { tahunAnggaranId: tahun.id });
       if (!anggaran) return;
-      const [penetapan, rekam] = await Promise.all([
+      const [penetapan, ruang] = await Promise.all([
         invoke<Penetapan[]>("get_penetapan", { anggaranId: anggaran.id }),
-        invoke<Rekam[]>("get_rekam", { anggaranId: anggaran.id }),
+        invoke<RuangKerja>("get_ruang_kerja", { anggaranId: anggaran.id }),
       ]);
+      const rekam: Rekam[] = ruang.rekam;
 
       const daftar: Pilihan[] = [
         { kunci: "sekarang", label: "Kondisi sekarang", sumber: { jenis: "sekarang", anggaran_id: anggaran.id } },
       ];
       // Penetapan terbaru dulu
       for (const p of [...penetapan].reverse()) {
-        const nama = `${p.jenis}${p.nomor ? " " + p.nomor : ""}`;
+        const nama = `${p.nama}${p.nomor ? " " + p.nomor : ""}`;
         const tgl = p.tanggal || formatWaktu(p.created_at);
         const lama = !p.sampai_item ? " · hanya sub kegiatan" : "";
         daftar.push({ kunci: `p${p.id}`, label: `Tag ${nama} — ${tgl}${lama}`, sumber: { jenis: "penetapan", id: p.id } });
@@ -97,10 +100,15 @@
       for (const r of rekam.filter(r => !penetapan.some(p => p.rekam_id === r.id))) {
         daftar.push({ kunci: `r${r.id}`, label: `Rekam: ${r.pesan ?? "(tanpa pesan)"} — ${formatWaktu(r.created_at)}`, sumber: { jenis: "rekam", id: r.id } });
       }
-      pilihan = daftar;
-
       // Default: penetapan terakhir (atau rekam terakhir) vs kondisi sekarang
       kunciA = daftar[1]?.kunci ?? "";
+      // Cabang yang sedang dikerjakan sudah terwakili oleh "Kondisi sekarang"
+      if (ruang.uji_coba_aktif_id !== null)
+        daftar.push({ kunci: "utama", label: "Anggaran utama", sumber: { jenis: "utama", anggaran_id: anggaran.id } });
+      for (const u of ruang.uji_coba.filter(u => u.id !== ruang.uji_coba_aktif_id))
+        daftar.push({ kunci: `u${u.id}`, label: `Uji coba: ${u.nama}`, sumber: { jenis: "uji_coba", id: u.id } });
+      pilihan = daftar;
+      kunciA ||= daftar[1]?.kunci ?? "";
       if (kunciA) await muatHasil();
     } catch (e) {
       toast.error(String(e));
@@ -262,7 +270,7 @@
 <div class="page-header">
   <div><a href="/anggaran" style="font-size:12px; color:var(--text-3); text-decoration:none;">← Anggaran</a></div>
   <h2>Bandingkan</h2>
-  <p>Kondisi sekarang, rekam, atau tag resmi — sampai level item</p>
+  <p>Kondisi sekarang, uji coba, rekam, atau tag resmi — sampai level item</p>
 </div>
 
 {#if loading}

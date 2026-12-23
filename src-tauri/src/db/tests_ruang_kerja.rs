@@ -34,7 +34,7 @@ fn dasar() -> DasarHukum {
     DasarHukum {
         nomor: s("900/12"), tanggal: s("2027-01-04"), surat_edaran_id: None,
         perda_nomor: s("9 Tahun 2026"), perda_tanggal: s("2026-12-30"),
-        perkada_nomor: s("55 Tahun 2026"), perkada_tanggal: s("2026-12-31"),
+        perkada_nomor: s("55 Tahun 2026"), perkada_tanggal: s("2026-12-31"), persetujuan: Vec::new(),
     }
 }
 

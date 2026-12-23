@@ -1,7 +1,9 @@
 use rusqlite::Connection;
+use crate::commands::bandingkan::Sumber;
+use crate::commands::pergeseran::{self, Pejabat};
 use crate::commands::ruang_kerja;
 use crate::models::anggaran::{
-    Anggaran, TahapAnggaran, SuratEdaran, Penetapan, DasarHukum,
+    Anggaran, TahapAnggaran, SuratEdaran, Penetapan, DasarHukum, Persetujuan,
     BuatSuratEdaranInput, TetapkanInput,
 };
 
@@ -159,13 +161,15 @@ pub fn hapus_surat_edaran(conn: &Connection, id: i64) -> Result<(), String> {
 
 /// Kolom untuk `baca_penetapan`. Penetapan format lama tidak punya `rekening`.
 const KOLOM_PENETAPAN: &str = "id, anggaran_id, jenis, nomor, tanggal, surat_edaran_id, perda_nomor, perda_tanggal,
-    perkada_nomor, perkada_tanggal, created_at, rekam_id,
+    perkada_nomor, perkada_tanggal, created_at, rekam_id, dasar_id, pergeseran_ke, persetujuan_json,
     CASE WHEN rekam_id IS NOT NULL THEN 1
          WHEN json_valid(data_json) THEN json_type(data_json, '$.sub_kegiatan[0].rekening') IS NOT NULL
          ELSE 0 END AS sampai_item";
 
 fn baca_penetapan(row: &rusqlite::Row) -> rusqlite::Result<Penetapan> {
     let jenis: String = row.get("jenis")?;
+    let pergeseran_ke: Option<i64> = row.get("pergeseran_ke")?;
+    let persetujuan: Option<String> = row.get("persetujuan_json")?;
     let dasar = DasarHukum {
         nomor: row.get("nomor")?,
         tanggal: row.get("tanggal")?,
@@ -174,11 +178,19 @@ fn baca_penetapan(row: &rusqlite::Row) -> rusqlite::Result<Penetapan> {
         perda_tanggal: row.get("perda_tanggal")?,
         perkada_nomor: row.get("perkada_nomor")?,
         perkada_tanggal: row.get("perkada_tanggal")?,
+        persetujuan: match persetujuan {
+            None => Vec::new(),
+            Some(json) => serde_json::from_str(&json)
+                .map_err(|e| rusqlite::Error::FromSqlConversionFailure(0, rusqlite::types::Type::Text, Box::new(e)))?,
+        },
     };
     Ok(Penetapan {
         id: row.get("id")?,
         anggaran_id: row.get("anggaran_id")?,
         kurang: dasar_yang_kurang(&jenis, &dasar),
+        nama: nama_tag(&jenis, pergeseran_ke),
+        dasar_id: row.get("dasar_id")?,
+        pergeseran_ke,
         jenis,
         dasar,
         created_at: row.get("created_at")?,
@@ -200,10 +212,38 @@ pub fn get_penetapan(conn: &Connection, anggaran_id: i64) -> Result<Vec<Penetapa
     .map_err(|e| e.to_string())
 }
 
+pub fn nama_tag(jenis: &str, pergeseran_ke: Option<i64>) -> String {
+    match (jenis.strip_prefix("PERGESERAN_"), pergeseran_ke) {
+        (Some(induk), Some(ke)) => format!("Pergeseran {induk} {ke}"),
+        (Some(induk), None) => format!("Pergeseran {induk}"),
+        _ => jenis.to_string(),
+    }
+}
+
+fn kosong(isi: &Option<String>) -> bool {
+    isi.as_deref().map_or(true, |s| s.trim().is_empty())
+}
+
 /// Dasar hukum menurut Permendagri 77/2020: RKA disusun berdasarkan SE Kepala Daerah,
-/// APBD ditetapkan dengan Perda dan Perkada Penjabaran, dan DPA/DPPA disahkan PPKD
-/// setelah keduanya.
+/// APBD ditetapkan dengan Perda dan Perkada Penjabaran, DPA/DPPA disahkan PPKD setelah
+/// keduanya, dan pergeseran disahkan PPKD setelah disetujui pejabat menurut tingkatnya.
 fn dasar_yang_kurang(jenis: &str, d: &DasarHukum) -> Vec<String> {
+    if jenis.starts_with("PERGESERAN_") {
+        let mut kurang = Vec::new();
+        for p in &d.persetujuan {
+            let Some(pejabat) = Pejabat::dari_kode(&p.pejabat) else { continue };
+            if pejabat.wajib_bernomor() && kosong(&p.nomor) {
+                kurang.push(format!("nomor {}", pejabat.dokumen()));
+            }
+            if kosong(&p.tanggal) {
+                kurang.push(format!("tanggal {}", pejabat.dokumen()));
+            }
+        }
+        if kosong(&d.tanggal) {
+            kurang.push("tanggal pengesahan PPKD".into());
+        }
+        return kurang;
+    }
     if jenis == "RKA" {
         return if d.surat_edaran_id.is_none() { vec!["Surat Edaran Kepala Daerah".into()] } else { vec![] };
     }
@@ -218,9 +258,52 @@ fn dasar_yang_kurang(jenis: &str, d: &DasarHukum) -> Vec<String> {
         wajib.push((&d.tanggal, format!("tanggal pengesahan {jenis}")));
     }
     wajib.into_iter()
-        .filter(|(isi, _)| isi.as_deref().map_or(true, |s| s.trim().is_empty()))
+        .filter(|(isi, _)| kosong(isi))
         .map(|(_, nama)| nama)
         .collect()
+}
+
+/// Menolak yang bukan tanggal kalender, mis. 30 Februari.
+fn periksa_tanggal(conn: &Connection, tanggal: &str) -> Result<(), String> {
+    let sah: bool = conn
+        .query_row("SELECT date(?1) IS ?1", [tanggal], |r| r.get(0))
+        .map_err(|e| e.to_string())?;
+    if sah { Ok(()) } else { Err(format!("Tanggal tidak valid: {tanggal}")) }
+}
+
+/// Rapikan dan periksa dasar hukum pergeseran. `wajib` adalah persetujuan yang harus ada;
+/// yang diambil dari isian pengguna hanya nomor dan tanggalnya.
+fn periksa_dasar_pergeseran(
+    conn: &Connection,
+    jenis: &str,
+    asal: &Penetapan,
+    wajib: &[Persetujuan],
+    d: DasarHukum,
+) -> Result<DasarHukum, String> {
+    let rapi = |s: Option<String>| s.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    let persetujuan = wajib
+        .iter()
+        .map(|w| {
+            let isian = d.persetujuan.iter().find(|p| p.pejabat == w.pejabat).cloned().unwrap_or_default();
+            Persetujuan { nomor: rapi(isian.nomor), tanggal: rapi(isian.tanggal), ..w.clone() }
+        })
+        .collect();
+    let d = DasarHukum { nomor: rapi(d.nomor), tanggal: rapi(d.tanggal), persetujuan, ..Default::default() };
+    let kurang = dasar_yang_kurang(jenis, &d);
+    if !kurang.is_empty() {
+        return Err(format!("Dasar hukum pergeseran belum lengkap: {}", kurang.join(", ")));
+    }
+    let tanggal_persetujuan = || d.persetujuan.iter().filter_map(|p| p.tanggal.as_ref());
+    for tanggal in d.tanggal.iter().chain(tanggal_persetujuan()) {
+        periksa_tanggal(conn, tanggal)?;
+    }
+    if tanggal_persetujuan().any(|t| Some(t) > d.tanggal.as_ref()) {
+        return Err("Tanggal pengesahan PPKD lebih awal dari persetujuan yang menjadi dasarnya".into());
+    }
+    if d.tanggal < asal.dasar.tanggal {
+        return Err(format!("Tanggal pengesahan lebih awal dari {} yang digeser", asal.nama));
+    }
+    Ok(d)
 }
 
 /// Rapikan dan periksa dasar hukum. Error menyebut semua yang kurang sekaligus.
@@ -237,6 +320,7 @@ fn periksa_dasar(conn: &Connection, anggaran_id: i64, jenis: &str, d: DasarHukum
         perda_tanggal: rapi(d.perda_tanggal),
         perkada_nomor: rapi(d.perkada_nomor),
         perkada_tanggal: rapi(d.perkada_tanggal),
+        persetujuan: Vec::new(),
     };
     let kurang = dasar_yang_kurang(jenis, &d);
     if !kurang.is_empty() {
@@ -263,12 +347,7 @@ fn periksa_dasar(conn: &Connection, anggaran_id: i64, jenis: &str, d: DasarHukum
     }
     if jenis != "RKA" {
         for tanggal in [&d.tanggal, &d.perda_tanggal, &d.perkada_tanggal].into_iter().flatten() {
-            let sah: bool = conn
-                .query_row("SELECT date(?1) IS ?1", [tanggal], |r| r.get(0))
-                .map_err(|e| e.to_string())?;
-            if !sah {
-                return Err(format!("Tanggal tidak valid: {tanggal}"));
-            }
+            periksa_tanggal(conn, tanggal)?;
         }
         if jenis != "APBD" && (d.tanggal < d.perda_tanggal || d.tanggal < d.perkada_tanggal) {
             return Err(format!("Tanggal pengesahan {jenis} lebih awal dari Perda atau Perkada yang menjadi dasarnya"));
@@ -279,10 +358,25 @@ fn periksa_dasar(conn: &Connection, anggaran_id: i64, jenis: &str, d: DasarHukum
 
 /// Beri tag resmi pada sebuah rekam anggaran utama, atau pada isi anggaran utama saat
 /// ini, yang direkam dulu. Uji coba tidak pernah diberi tag.
+///
+/// Untuk pergeseran, isinya dibandingkan dengan DPA, DPPA, atau pergeseran terakhir, dan
+/// persetujuan yang wajib ditentukan dari yang berubah.
 pub fn tetapkan(conn: &Connection, input: TetapkanInput) -> Result<Penetapan, String> {
     let TetapkanInput { anggaran_id, jenis, rekam_id, dasar } = input;
     let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
-    let d = periksa_dasar(&tx, anggaran_id, &jenis, dasar)?;
+    let asal = match jenis.starts_with("PERGESERAN_") {
+        false => None,
+        true => {
+            let asal = pergeseran::asal(&tx, anggaran_id)?
+                .ok_or("Belum ada tag DPA atau DPPA, jadi belum ada yang bisa digeser secara resmi")?;
+            if pergeseran::jenis_berikutnya(&asal) != jenis {
+                return Err(format!("Tag terakhir adalah {}, jadi pergeserannya bukan {}", asal.nama, nama_tag(&jenis, None)));
+            }
+            Some(asal)
+        }
+    };
+    let pergeseran_ke = asal.as_ref().map(|a| a.pergeseran_ke.unwrap_or(0) + 1);
+    let nama = nama_tag(&jenis, pergeseran_ke);
     let rekam_id = match rekam_id {
         Some(id) => {
             let (rekam, _) = ruang_kerja::rekam_by_id(&tx, id)?;
@@ -301,7 +395,17 @@ pub fn tetapkan(conn: &Connection, input: TetapkanInput) -> Result<Penetapan, St
                 return Err("Anggaran masih kosong, belum ada yang bisa diberi tag".into());
             }
             // Nomor tidak ditulis di pesan: pesan rekam tetap, sedangkan nomor bisa diperbaiki
-            ruang_kerja::simpan_rekam(&tx, anggaran_id, &isi, Some(&format!("Penetapan {jenis}")), "penetapan")?
+            ruang_kerja::simpan_rekam(&tx, anggaran_id, &isi, Some(&format!("Penetapan {nama}")), "penetapan")?
+        }
+    };
+    let d = match &asal {
+        None => periksa_dasar(&tx, anggaran_id, &jenis, dasar)?,
+        Some(asal) => {
+            let wajib = pergeseran::periksa(&tx, Sumber::Penetapan { id: asal.id }, Sumber::Rekam { id: rekam_id })?.persetujuan();
+            if wajib.is_empty() {
+                return Err(format!("Tidak ada yang bergeser sejak {}", asal.nama));
+            }
+            periksa_dasar_pergeseran(&tx, &jenis, asal, &wajib, dasar)?
         }
     };
     let sudah: bool = tx
@@ -312,26 +416,33 @@ pub fn tetapkan(conn: &Connection, input: TetapkanInput) -> Result<Penetapan, St
         )
         .map_err(|e| e.to_string())?;
     if sudah {
-        return Err(format!("Rekam ini sudah diberi tag {jenis}"));
+        return Err(format!("Rekam ini sudah diberi tag {nama}"));
     }
     tx.execute(
         "INSERT INTO penetapan (anggaran_id, jenis, nomor, tanggal, surat_edaran_id, perda_nomor, perda_tanggal,
-            perkada_nomor, perkada_tanggal, rekam_id, data_json)
-         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, id, data_json FROM rekam WHERE id = ?10",
+            perkada_nomor, perkada_tanggal, dasar_id, pergeseran_ke, persetujuan_json, rekam_id, data_json)
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?11, ?12, ?13, id, data_json FROM rekam WHERE id = ?10",
         rusqlite::params![
             anggaran_id, jenis, d.nomor, d.tanggal, d.surat_edaran_id, d.perda_nomor, d.perda_tanggal,
-            d.perkada_nomor, d.perkada_tanggal, rekam_id
+            d.perkada_nomor, d.perkada_tanggal, rekam_id, asal.map(|a| a.id), pergeseran_ke, json_persetujuan(&d)?
         ],
     ).map_err(|e| e.to_string())?;
     let id = tx.last_insert_rowid();
     tx.execute(
         "INSERT INTO jejak_rekam (anggaran_id, entitas, entitas_id, aksi, pesan)
          VALUES (?1, 'penetapan', ?2, 'tetapkan', ?3)",
-        rusqlite::params![anggaran_id, id, format!("Ditetapkan sebagai {jenis}")],
+        rusqlite::params![anggaran_id, id, format!("Ditetapkan sebagai {nama}")],
     ).map_err(|e| e.to_string())?;
     let hasil = get_penetapan_by_id(&tx, id)?;
     tx.commit().map_err(|e| e.to_string())?;
     Ok(hasil)
+}
+
+fn json_persetujuan(d: &DasarHukum) -> Result<Option<String>, String> {
+    if d.persetujuan.is_empty() {
+        return Ok(None);
+    }
+    serde_json::to_string(&d.persetujuan).map(Some).map_err(|e| e.to_string())
 }
 
 /// Perbaiki salah ketik atau lengkapi dasar hukum. Isi yang diberi tag tidak berubah,
@@ -339,14 +450,27 @@ pub fn tetapkan(conn: &Connection, input: TetapkanInput) -> Result<Penetapan, St
 pub fn perbaiki_dasar_hukum(conn: &Connection, id: i64, dasar: DasarHukum) -> Result<Penetapan, String> {
     let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
     let lama = get_penetapan_by_id(&tx, id)?;
-    let d = periksa_dasar(&tx, lama.anggaran_id, &lama.jenis, dasar)?;
+    let d = match lama.dasar_id {
+        None => periksa_dasar(&tx, lama.anggaran_id, &lama.jenis, dasar)?,
+        Some(asal) => {
+            let asal = get_penetapan_by_id(&tx, asal)?;
+            periksa_dasar_pergeseran(&tx, &lama.jenis, &asal, &lama.dasar.persetujuan, dasar)?
+        }
+    };
+    // Tag diurutkan menurut tanggal, jadi pergeseran tidak boleh mendahului yang digesernya
+    let sesudah = get_penetapan(&tx, lama.anggaran_id)?
+        .into_iter()
+        .find(|p| p.dasar_id == Some(id) && p.dasar.tanggal < d.tanggal);
+    if let Some(p) = sesudah {
+        return Err(format!("Tanggalnya melewati {}, yang bergeser dari tag ini", p.nama));
+    }
     if d != lama.dasar {
         tx.execute(
             "UPDATE penetapan SET nomor = ?2, tanggal = ?3, surat_edaran_id = ?4, perda_nomor = ?5,
-                perda_tanggal = ?6, perkada_nomor = ?7, perkada_tanggal = ?8 WHERE id = ?1",
+                perda_tanggal = ?6, perkada_nomor = ?7, perkada_tanggal = ?8, persetujuan_json = ?9 WHERE id = ?1",
             rusqlite::params![
                 id, d.nomor, d.tanggal, d.surat_edaran_id, d.perda_nomor, d.perda_tanggal,
-                d.perkada_nomor, d.perkada_tanggal
+                d.perkada_nomor, d.perkada_tanggal, json_persetujuan(&d)?
             ],
         ).map_err(|e| e.to_string())?;
         let json = |d: &DasarHukum| serde_json::to_string(d).map_err(|e| e.to_string());
@@ -355,7 +479,7 @@ pub fn perbaiki_dasar_hukum(conn: &Connection, id: i64, dasar: DasarHukum) -> Re
              VALUES (?1, 'penetapan', ?2, 'perbaiki_dasar_hukum', ?3, ?4, ?5)",
             rusqlite::params![
                 lama.anggaran_id, id, json(&lama.dasar)?, json(&d)?,
-                format!("Dasar hukum {} diperbaiki", lama.jenis)
+                format!("Dasar hukum {} diperbaiki", lama.nama)
             ],
         ).map_err(|e| e.to_string())?;
     }

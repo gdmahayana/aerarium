@@ -74,7 +74,7 @@ Status: ✅
 - Dibuat otomatis saat ganti tahap, memberi tag pada isi saat ini, dan salin dari tahun lain
 
 ### 5. Uji Coba (branch)
-Status: ✅ (perbandingan antar skenario 📋)
+Status: ✅
 
 - Beberapa skenario berdampingan, terpisah dari anggaran utama
 - Tidak ada isian wajib atau peringatan saat mengubah isi
@@ -84,7 +84,7 @@ Status: ✅ (perbandingan antar skenario 📋)
 - Tag resmi dan realisasi hanya dicatat di anggaran utama
 
 ### Tag Resmi (tag)
-Status: ✅ (tag Perubahan DPA menyusul bersama fitur Pergeseran 📋)
+Status: ✅
 
 Menandai satu rekam anggaran utama, atau isi anggaran utama saat ini, sebagai riwayat resmi.
 Tag hanya bisa dibuat kalau dasar hukumnya lengkap:
@@ -95,9 +95,30 @@ Tag hanya bisa dibuat kalau dasar hukumnya lengkap:
 | APBD | Nomor dan tanggal Perda APBD dan Perkada Penjabaran |
 | DPA | Perda APBD, Perkada Penjabaran, dan tanggal pengesahan DPA |
 | DPPA | Perda dan Perkada Perubahan APBD, dan tanggal pengesahan DPPA |
+| Pergeseran DPA / DPPA | Persetujuan pejabat sesuai tingkat pergeserannya, dan tanggal pengesahan PPKD |
 
 - Rekam yang diberi tag terkunci dan tag tidak bisa dihapus; nomor dan tanggal dasar hukumnya bisa diperbaiki, dan nilai lamanya tercatat di jejak_rekam
 - Tidak menghalangi apa pun: anggaran utama dan uji coba tetap bebas diubah
+
+### Pergeseran
+Status: ✅ (pengelolaan anggaran kas 📋, baru diingatkan)
+
+Membaca apa yang bergeser dari DPA, DPPA, atau pergeseran terakhir ke uji coba atau anggaran
+utama, lalu menunjukkan penyetujunya (Anggaran → Pergeseran). Dasarnya Permendagri 77/2020,
+Lampiran, hlm. 332–334:
+
+| Yang bergeser | Penyetuju |
+|---|---|
+| Total anggaran, atau antar program, kegiatan, sub kegiatan, kelompok, jenis belanja | Lewat Perubahan APBD; dalam kondisi tertentu ketetapan Kepala Daerah dan pemberitahuan kepada pimpinan DPRD |
+| Antar objek dalam jenis yang sama | Sekretaris Daerah |
+| Antar rincian objek atau sub rincian objek | PPKD |
+| Isi dalam sub rincian objek yang sama, jumlahnya tetap | Pengguna Anggaran |
+
+- Kurang dan tambah dipasangkan dari tingkat terbawah ke atas, jadi satu rencana bisa memuat beberapa jenis; semua penyetujunya wajib diisi saat dicatat
+- Sebelum Perubahan APBD namanya Pergeseran DPA 1, 2, dan seterusnya; setelah tag DPPA penomorannya mulai lagi sebagai Pergeseran DPPA 1
+- Item yang anggaran barunya di bawah realisasi ditandai, tidak dihalangi
+- Tanpa tag DPA pun rencana bisa diperiksa terhadap tag atau rekam lain, hanya belum bisa dicatat
+- Selisih di bawah Rp1 dianggap pembulatan
 
 ### Salin dari Tahun Lain
 Status: ✅
@@ -137,7 +158,7 @@ Gambaran dampak perubahan sebelum direkam ke dokumen resmi:
 ### 8. Perbandingan Dokumen (Diff)
 Status: 🚧
 
-Sudah ada: bandingkan kondisi sekarang, rekam, atau tag resmi sampai level item
+Sudah ada: bandingkan kondisi sekarang, uji coba, rekam, atau tag resmi sampai level item
 (Anggaran → Bandingkan).
 Setiap item menampilkan kode SHS dan kode kelompok barangnya untuk pencarian di SIPD.
 

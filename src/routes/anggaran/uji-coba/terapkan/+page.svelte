@@ -41,6 +41,11 @@
     sub_kegiatan: PerubahanSub[];
   }
 
+  // Yang datang dari halaman Pergeseran dikembalikan ke sana untuk mencatatnya
+  const kembali = $page.url.searchParams.get("ke") === "pergeseran"
+    ? { href: "/anggaran/pergeseran", label: "Pergeseran" }
+    : { href: "/anggaran/uji-coba", label: "Rekam & Uji Coba" };
+
   let data = $state<DaftarPerubahan | null>(null);
   let gagal = $state("");
   let sibuk = $state(false);
@@ -108,7 +113,7 @@
       const n = dipilih.size;
       const hasil = await invoke<HasilMuat>("terapkan_uji_coba", { id: data.uji_coba_id, pilihan: [...dipilih] });
       kabariHasilMuat(`${n} perubahan dari "${data.nama}" masuk ke anggaran utama`, hasil);
-      await goto("/anggaran/uji-coba");
+      await goto(kembali.href);
     } catch(e) { toast.error(String(e)); }
     finally { sibuk = false; }
   }
@@ -149,7 +154,7 @@
 {/snippet}
 
 <div class="page-header">
-  <div><a href="/anggaran/uji-coba" style="font-size:12px; color:var(--text-2);">← Rekam & Uji Coba</a></div>
+  <div><a href={kembali.href} style="font-size:12px; color:var(--text-2);">← {kembali.label}</a></div>
   <h2>Terapkan {data ? `"${data.nama}"` : "uji coba"}</h2>
   <p>Pilih perubahan yang masuk ke anggaran utama. Yang tidak dicentang tetap seperti sekarang.</p>
 </div>

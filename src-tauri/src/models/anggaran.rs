@@ -61,6 +61,22 @@ pub struct DasarHukum {
     pub perda_tanggal: Option<String>,
     pub perkada_nomor: Option<String>,
     pub perkada_tanggal: Option<String>,
+    /// Hanya untuk tag pergeseran, satu per pejabat yang wajib menyetujui
+    #[serde(default)]
+    pub persetujuan: Vec<Persetujuan>,
+}
+
+/// Persetujuan seorang pejabat atas pergeseran. Pejabat dan jenisnya ditentukan dari isi
+/// yang bergeser; pengguna hanya mengisi nomor dan tanggal.
+#[derive(Debug, Serialize, Deserialize, Clone, Default, PartialEq)]
+pub struct Persetujuan {
+    /// Lihat `pergeseran::Pejabat`
+    pub pejabat: String,
+    /// Jenis pergeseran yang disetujui, mis. "Antar objek"
+    #[serde(default)]
+    pub jenis: Vec<String>,
+    pub nomor: Option<String>,
+    pub tanggal: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -68,6 +84,11 @@ pub struct Penetapan {
     pub id: i64,
     pub anggaran_id: i64,
     pub jenis: String,
+    /// Nama untuk ditampilkan, mis. "DPA" atau "Pergeseran DPA 2"
+    pub nama: String,
+    /// Tag yang digeser. Hanya untuk tag pergeseran.
+    pub dasar_id: Option<i64>,
+    pub pergeseran_ke: Option<i64>,
     #[serde(flatten)]
     pub dasar: DasarHukum,
     /// Bagian dasar hukum yang wajib tetapi belum ada, untuk penetapan lama
