@@ -23,7 +23,7 @@ use models::rincian::{
     TambahRincianPengelompokanInput, TambahRincianKeteranganInput,
     TambahRincianItemInput,
 };
-use models::anggaran::{BuatSuratEdaranInput, TetapkanInput};
+use models::anggaran::{BuatSuratEdaranInput, DasarHukum, TetapkanInput};
 use commands::tahun_anggaran as ta;
 use models::tahun_anggaran::TambahTahunAnggaranInput;
 
@@ -90,6 +90,12 @@ fn get_penetapan(anggaran_id: i64) -> Result<Vec<models::anggaran::Penetapan>, S
 fn tetapkan(input: TetapkanInput) -> Result<models::anggaran::Penetapan, String> {
     let conn = db::init_db().map_err(|e| e.to_string())?;
     ang::tetapkan(&conn, input)
+}
+
+#[tauri::command]
+fn perbaiki_dasar_hukum(id: i64, dasar: DasarHukum) -> Result<models::anggaran::Penetapan, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    ang::perbaiki_dasar_hukum(&conn, id, dasar)
 }
 
 #[tauri::command]
@@ -739,6 +745,7 @@ pub fn run() {
             // Penetapan
             get_penetapan,
             tetapkan,
+            perbaiki_dasar_hukum,
             bandingkan_penetapan,
             // Rekam & Uji Coba
             get_ruang_kerja,

@@ -1,7 +1,7 @@
 use rusqlite::Connection;
 use crate::commands::ruang_kerja;
 use crate::models::anggaran::{
-    Anggaran, TahapAnggaran, SuratEdaran, Penetapan,
+    Anggaran, TahapAnggaran, SuratEdaran, Penetapan, DasarHukum,
     BuatSuratEdaranInput, TetapkanInput,
 };
 
@@ -146,80 +146,222 @@ pub fn buat_surat_edaran(conn: &Connection, input: BuatSuratEdaranInput) -> Resu
 }
 
 pub fn hapus_surat_edaran(conn: &Connection, id: i64) -> Result<(), String> {
+    let dipakai: bool = conn
+        .query_row("SELECT EXISTS(SELECT 1 FROM penetapan WHERE surat_edaran_id = ?1)", [id], |r| r.get(0))
+        .map_err(|e| e.to_string())?;
+    if dipakai {
+        return Err("Surat Edaran ini menjadi dasar tag resmi, jadi tidak bisa dihapus".into());
+    }
     conn.execute("DELETE FROM surat_edaran WHERE id = ?1", rusqlite::params![id])
         .map_err(|e| e.to_string())?;
     Ok(())
 }
 
 /// Kolom untuk `baca_penetapan`. Penetapan format lama tidak punya `rekening`.
-const KOLOM_PENETAPAN: &str = "id, anggaran_id, jenis, nomor, tanggal, surat_edaran_id, created_at, rekam_id,
+const KOLOM_PENETAPAN: &str = "id, anggaran_id, jenis, nomor, tanggal, surat_edaran_id, perda_nomor, perda_tanggal,
+    perkada_nomor, perkada_tanggal, created_at, rekam_id,
     CASE WHEN rekam_id IS NOT NULL THEN 1
          WHEN json_valid(data_json) THEN json_type(data_json, '$.sub_kegiatan[0].rekening') IS NOT NULL
-         ELSE 0 END";
+         ELSE 0 END AS sampai_item";
 
 fn baca_penetapan(row: &rusqlite::Row) -> rusqlite::Result<Penetapan> {
+    let jenis: String = row.get("jenis")?;
+    let dasar = DasarHukum {
+        nomor: row.get("nomor")?,
+        tanggal: row.get("tanggal")?,
+        surat_edaran_id: row.get("surat_edaran_id")?,
+        perda_nomor: row.get("perda_nomor")?,
+        perda_tanggal: row.get("perda_tanggal")?,
+        perkada_nomor: row.get("perkada_nomor")?,
+        perkada_tanggal: row.get("perkada_tanggal")?,
+    };
     Ok(Penetapan {
-        id: row.get(0)?,
-        anggaran_id: row.get(1)?,
-        jenis: row.get(2)?,
-        nomor: row.get(3)?,
-        tanggal: row.get(4)?,
-        surat_edaran_id: row.get(5)?,
-        created_at: row.get(6)?,
-        rekam_id: row.get(7)?,
-        sampai_item: row.get(8)?,
+        id: row.get("id")?,
+        anggaran_id: row.get("anggaran_id")?,
+        kurang: dasar_yang_kurang(&jenis, &dasar),
+        jenis,
+        dasar,
+        created_at: row.get("created_at")?,
+        rekam_id: row.get("rekam_id")?,
+        sampai_item: row.get("sampai_item")?,
     })
 }
 
+/// Urut menurut tanggal dokumennya, karena rekam lama bisa diberi tag belakangan.
 pub fn get_penetapan(conn: &Connection, anggaran_id: i64) -> Result<Vec<Penetapan>, String> {
-    let mut stmt = conn.prepare(
-        &format!("SELECT {KOLOM_PENETAPAN} FROM penetapan WHERE anggaran_id = ?1 ORDER BY created_at")
-    ).map_err(|e| e.to_string())?;
-    let result = stmt.query_map(rusqlite::params![anggaran_id], baca_penetapan).map_err(|e| e.to_string())?
-    .filter_map(|r| r.ok()).collect();
-    Ok(result)
+    conn.prepare(&format!(
+        "SELECT {KOLOM_PENETAPAN} FROM penetapan WHERE anggaran_id = ?1
+         ORDER BY COALESCE(NULLIF(tanggal, ''), date(created_at)), id"
+    ))
+    .map_err(|e| e.to_string())?
+    .query_map([anggaran_id], baca_penetapan)
+    .map_err(|e| e.to_string())?
+    .collect::<Result<_, _>>()
+    .map_err(|e| e.to_string())
 }
 
-pub fn tetapkan(conn: &Connection, input: TetapkanInput) -> Result<Penetapan, String> {
-    ruang_kerja::wajib_di_utama(conn, input.anggaran_id, "Penetapan dibuat")?;
-    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
-    let data_json = ambil_snapshot(&tx, input.anggaran_id)?;
-    // Penetapan = rekam + identitas dokumen, selalu dibuat walau isinya belum berubah
-    let pesan = match input.nomor.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
-        Some(n) => format!("Penetapan {} nomor {}", input.jenis, n),
-        None => format!("Penetapan {}", input.jenis),
+/// Dasar hukum menurut Permendagri 77/2020: RKA disusun berdasarkan SE Kepala Daerah,
+/// APBD ditetapkan dengan Perda dan Perkada Penjabaran, dan DPA/DPPA disahkan PPKD
+/// setelah keduanya.
+fn dasar_yang_kurang(jenis: &str, d: &DasarHukum) -> Vec<String> {
+    if jenis == "RKA" {
+        return if d.surat_edaran_id.is_none() { vec!["Surat Edaran Kepala Daerah".into()] } else { vec![] };
+    }
+    let apbd = if jenis == "DPPA" { "Perubahan APBD" } else { "APBD" };
+    let mut wajib = vec![
+        (&d.perda_nomor, format!("nomor Perda {apbd}")),
+        (&d.perda_tanggal, format!("tanggal Perda {apbd}")),
+        (&d.perkada_nomor, format!("nomor Perkada Penjabaran {apbd}")),
+        (&d.perkada_tanggal, format!("tanggal Perkada Penjabaran {apbd}")),
+    ];
+    if jenis != "APBD" {
+        wajib.push((&d.tanggal, format!("tanggal pengesahan {jenis}")));
+    }
+    wajib.into_iter()
+        .filter(|(isi, _)| isi.as_deref().map_or(true, |s| s.trim().is_empty()))
+        .map(|(_, nama)| nama)
+        .collect()
+}
+
+/// Rapikan dan periksa dasar hukum. Error menyebut semua yang kurang sekaligus.
+fn periksa_dasar(conn: &Connection, anggaran_id: i64, jenis: &str, d: DasarHukum) -> Result<DasarHukum, String> {
+    if !["RKA", "APBD", "DPA", "DPPA"].contains(&jenis) {
+        return Err(format!("Jenis tag tidak dikenal: {jenis}"));
+    }
+    let rapi = |s: Option<String>| s.map(|s| s.trim().to_string()).filter(|s| !s.is_empty());
+    let mut d = DasarHukum {
+        nomor: rapi(d.nomor),
+        tanggal: rapi(d.tanggal),
+        surat_edaran_id: d.surat_edaran_id,
+        perda_nomor: rapi(d.perda_nomor),
+        perda_tanggal: rapi(d.perda_tanggal),
+        perkada_nomor: rapi(d.perkada_nomor),
+        perkada_tanggal: rapi(d.perkada_tanggal),
     };
-    let isi = ruang_kerja::baca_isi(&tx, input.anggaran_id)?;
-    let rekam_id = ruang_kerja::simpan_rekam(&tx, input.anggaran_id, &isi, Some(&pesan), "penetapan")?;
+    let kurang = dasar_yang_kurang(jenis, &d);
+    if !kurang.is_empty() {
+        return Err(format!("Dasar hukum {jenis} belum lengkap: {}", kurang.join(", ")));
+    }
+    let se = match d.surat_edaran_id {
+        None => None,
+        Some(id) => Some(
+            get_surat_edaran(conn, anggaran_id)?
+                .into_iter()
+                .find(|s| s.id == id)
+                .ok_or("Surat Edaran tidak ditemukan di tahun anggaran ini")?,
+        ),
+    };
+    match (jenis, se) {
+        ("RKA", Some(se)) => {
+            d = DasarHukum { nomor: Some(se.nomor), tanggal: Some(se.tanggal), surat_edaran_id: Some(se.id), ..Default::default() };
+        }
+        ("APBD", _) => {
+            d.nomor = d.perda_nomor.clone();
+            d.tanggal = d.perda_tanggal.clone();
+        }
+        _ => {}
+    }
+    if jenis != "RKA" {
+        for tanggal in [&d.tanggal, &d.perda_tanggal, &d.perkada_tanggal].into_iter().flatten() {
+            let sah: bool = conn
+                .query_row("SELECT date(?1) IS ?1", [tanggal], |r| r.get(0))
+                .map_err(|e| e.to_string())?;
+            if !sah {
+                return Err(format!("Tanggal tidak valid: {tanggal}"));
+            }
+        }
+        if jenis != "APBD" && (d.tanggal < d.perda_tanggal || d.tanggal < d.perkada_tanggal) {
+            return Err(format!("Tanggal pengesahan {jenis} lebih awal dari Perda atau Perkada yang menjadi dasarnya"));
+        }
+    }
+    Ok(d)
+}
+
+/// Beri tag resmi pada sebuah rekam anggaran utama, atau pada isi anggaran utama saat
+/// ini, yang direkam dulu. Uji coba tidak pernah diberi tag.
+pub fn tetapkan(conn: &Connection, input: TetapkanInput) -> Result<Penetapan, String> {
+    let TetapkanInput { anggaran_id, jenis, rekam_id, dasar } = input;
+    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    let d = periksa_dasar(&tx, anggaran_id, &jenis, dasar)?;
+    let rekam_id = match rekam_id {
+        Some(id) => {
+            let (rekam, _) = ruang_kerja::rekam_by_id(&tx, id)?;
+            if rekam.anggaran_id != anggaran_id {
+                return Err("Rekam itu milik tahun anggaran lain".into());
+            }
+            if rekam.uji_coba_id.is_some() {
+                return Err("Rekam uji coba tidak bisa diberi tag. Terapkan dulu uji cobanya ke anggaran utama.".into());
+            }
+            id
+        }
+        None => {
+            ruang_kerja::wajib_di_utama(&tx, anggaran_id, "Tag untuk isi saat ini dibuat")?;
+            let isi = ruang_kerja::baca_isi(&tx, anggaran_id)?;
+            if isi.sub_kegiatan.is_empty() {
+                return Err("Anggaran masih kosong, belum ada yang bisa diberi tag".into());
+            }
+            // Nomor tidak ditulis di pesan: pesan rekam tetap, sedangkan nomor bisa diperbaiki
+            ruang_kerja::simpan_rekam(&tx, anggaran_id, &isi, Some(&format!("Penetapan {jenis}")), "penetapan")?
+        }
+    };
+    let sudah: bool = tx
+        .query_row(
+            "SELECT EXISTS(SELECT 1 FROM penetapan WHERE rekam_id = ?1 AND jenis = ?2)",
+            rusqlite::params![rekam_id, jenis],
+            |r| r.get(0),
+        )
+        .map_err(|e| e.to_string())?;
+    if sudah {
+        return Err(format!("Rekam ini sudah diberi tag {jenis}"));
+    }
     tx.execute(
-        "INSERT INTO penetapan (anggaran_id, jenis, nomor, tanggal, surat_edaran_id, data_json, rekam_id)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        "INSERT INTO penetapan (anggaran_id, jenis, nomor, tanggal, surat_edaran_id, perda_nomor, perda_tanggal,
+            perkada_nomor, perkada_tanggal, rekam_id, data_json)
+         SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, id, data_json FROM rekam WHERE id = ?10",
         rusqlite::params![
-            input.anggaran_id, input.jenis, input.nomor,
-            input.tanggal, input.surat_edaran_id, data_json, rekam_id
+            anggaran_id, jenis, d.nomor, d.tanggal, d.surat_edaran_id, d.perda_nomor, d.perda_tanggal,
+            d.perkada_nomor, d.perkada_tanggal, rekam_id
         ],
     ).map_err(|e| e.to_string())?;
     let id = tx.last_insert_rowid();
     tx.execute(
         "INSERT INTO jejak_rekam (anggaran_id, entitas, entitas_id, aksi, pesan)
          VALUES (?1, 'penetapan', ?2, 'tetapkan', ?3)",
-        rusqlite::params![input.anggaran_id, id, format!("Ditetapkan sebagai {}", input.jenis)],
+        rusqlite::params![anggaran_id, id, format!("Ditetapkan sebagai {jenis}")],
     ).map_err(|e| e.to_string())?;
+    let hasil = get_penetapan_by_id(&tx, id)?;
     tx.commit().map_err(|e| e.to_string())?;
-    conn.query_row(
-        &format!("SELECT {KOLOM_PENETAPAN} FROM penetapan WHERE id = ?1"),
-        rusqlite::params![id],
-        baca_penetapan,
-    ).map_err(|e| e.to_string())
+    Ok(hasil)
 }
 
-fn ambil_snapshot(conn: &Connection, anggaran_id: i64) -> Result<String, String> {
-    let anggaran = get_by_id(conn, anggaran_id)?;
-    let isi = ruang_kerja::baca_isi(conn, anggaran_id)?;
-    Ok(serde_json::json!({
-        "anggaran": {"id": anggaran.id, "tahun_anggaran_id": anggaran.tahun_anggaran_id, "tahap": anggaran.tahap.as_str()},
-        "sub_kegiatan": isi.sub_kegiatan,
-    }).to_string())
+/// Perbaiki salah ketik atau lengkapi dasar hukum. Isi yang diberi tag tidak berubah,
+/// dan nilai lamanya tercatat di jejak_rekam.
+pub fn perbaiki_dasar_hukum(conn: &Connection, id: i64, dasar: DasarHukum) -> Result<Penetapan, String> {
+    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    let lama = get_penetapan_by_id(&tx, id)?;
+    let d = periksa_dasar(&tx, lama.anggaran_id, &lama.jenis, dasar)?;
+    if d != lama.dasar {
+        tx.execute(
+            "UPDATE penetapan SET nomor = ?2, tanggal = ?3, surat_edaran_id = ?4, perda_nomor = ?5,
+                perda_tanggal = ?6, perkada_nomor = ?7, perkada_tanggal = ?8 WHERE id = ?1",
+            rusqlite::params![
+                id, d.nomor, d.tanggal, d.surat_edaran_id, d.perda_nomor, d.perda_tanggal,
+                d.perkada_nomor, d.perkada_tanggal
+            ],
+        ).map_err(|e| e.to_string())?;
+        let json = |d: &DasarHukum| serde_json::to_string(d).map_err(|e| e.to_string());
+        tx.execute(
+            "INSERT INTO jejak_rekam (anggaran_id, entitas, entitas_id, aksi, nilai_lama, nilai_baru, pesan)
+             VALUES (?1, 'penetapan', ?2, 'perbaiki_dasar_hukum', ?3, ?4, ?5)",
+            rusqlite::params![
+                lama.anggaran_id, id, json(&lama.dasar)?, json(&d)?,
+                format!("Dasar hukum {} diperbaiki", lama.jenis)
+            ],
+        ).map_err(|e| e.to_string())?;
+    }
+    let hasil = get_penetapan_by_id(&tx, id)?;
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(hasil)
 }
 
 #[derive(Debug, serde::Serialize, serde::Deserialize)]

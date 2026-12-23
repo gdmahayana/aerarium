@@ -102,6 +102,7 @@
 
   /* WebKitGTK menggambar <select> bawaan dengan latar putih dan
      mengabaikan background, jadi matikan tampilan bawaannya. */
+  select.input,
   .sidebar .sidebar-tahun {
     -webkit-appearance: none;
     appearance: none;

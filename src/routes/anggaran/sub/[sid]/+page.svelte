@@ -224,8 +224,8 @@
           const ringk = await invoke<any[]>("get_ringkasan_sub_kegiatan", { anggaranId: ang.id });
           const r = ringk.find((x: any) => x.anggaran_sub_kegiatan_id === subId);
           if (r) namaSub = { kode: r.kode, uraian: r.uraian };
-          const penetapan = await invoke<any[]>("get_penetapan", { anggaranId: ang.id });
-          adaPenetapan = penetapan.length > 0;
+          const penetapan = await invoke<{ jenis: string }[]>("get_penetapan", { anggaranId: ang.id });
+          adaPenetapan = penetapan.some(p => p.jenis === "DPA" || p.jenis === "DPPA");
         }
       }
     } catch(e) { toast.error(String(e)); }

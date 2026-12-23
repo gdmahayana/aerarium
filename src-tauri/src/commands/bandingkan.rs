@@ -82,7 +82,7 @@ fn muat_sisi(conn: &Connection, sumber: &Sumber) -> Result<Sisi, String> {
             } else {
                 serde_json::from_str(&json).map_err(|e| e.to_string())?
             };
-            let label = match p.nomor.filter(|n| !n.is_empty()) {
+            let label = match p.dasar.nomor.filter(|n| !n.is_empty()) {
                 Some(n) => format!("{} {}", p.jenis, n),
                 None => p.jenis,
             };

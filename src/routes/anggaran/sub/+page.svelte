@@ -5,6 +5,7 @@
   import { toast } from "$lib/stores/toast";
   import { formatRp, formatWaktu } from "$lib/format";
   import type { Rekam } from "$lib/stores/ruang-kerja";
+  import type { Penetapan } from "$lib/tag";
   import Modal from "$lib/components/Modal.svelte";
   import SelisihShs from "$lib/components/SelisihShs.svelte";
 
@@ -32,7 +33,6 @@
     item_belum_resmi: number;
   }
   interface MasterSubKegiatan { id: number; kode: string; uraian: string; aktif: boolean; master_kegiatan_id: number; kinerja: string | null; indikator: string | null; satuan: string | null; }
-  interface Penetapan { id: number; jenis: string; nomor: string | null; tanggal: string | null; created_at: string; sampai_item: boolean; }
   type Sumber =
     | { jenis: "sekarang"; anggaran_id: number }
     | { jenis: "rekam"; id: number }
@@ -282,7 +282,7 @@
           });
         }
         pilihan.push({ kunci: `s${ang.id}`, label: `Kondisi terakhir ${t.tahun}`, sumber: { jenis: "sekarang", anggaran_id: ang.id }, bisa: true });
-        for (const r of rek.filter(r => r.jenis !== "penetapan")) {
+        for (const r of rek.filter(r => !pen.some(p => p.rekam_id === r.id))) {
           pilihan.push({ kunci: `r${r.id}`, label: `Rekam: ${r.pesan ?? "(tanpa pesan)"} — ${formatWaktu(r.created_at)}`, sumber: { jenis: "rekam", id: r.id }, bisa: true });
         }
         grup.push({ tahun: t.tahun, pilihan });

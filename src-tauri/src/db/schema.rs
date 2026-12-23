@@ -96,21 +96,39 @@ pub fn create_tables(conn: &Connection) -> Result<()> {
             FOREIGN KEY (anggaran_id) REFERENCES anggaran(id)
         );
 
-        -- TAG: Penetapan resmi (DPA/DPPA) = snapshot permanen saat APBD ditetapkan
+        -- TAG resmi: menandai satu rekam sebagai RKA, APBD, DPA, atau DPPA beserta dasar
+        -- hukumnya. nomor dan tanggal adalah identitas dokumennya: SE untuk RKA, Perda
+        -- untuk APBD, dan pengesahan untuk DPA/DPPA.
         CREATE TABLE IF NOT EXISTS penetapan (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             anggaran_id INTEGER NOT NULL,
-            jenis TEXT NOT NULL CHECK(jenis IN ('DPA','DPPA')),
+            jenis TEXT NOT NULL CHECK(jenis IN ('RKA','APBD','DPA','DPPA')),
             nomor TEXT,
             tanggal TEXT,
             surat_edaran_id INTEGER,
             data_json TEXT NOT NULL,
             created_at TEXT DEFAULT CURRENT_TIMESTAMP,
-            -- Rekam yang dibuat saat penetapan; NULL untuk penetapan sebelum migrasi 14
+            perda_nomor TEXT,
+            perda_tanggal TEXT,
+            perkada_nomor TEXT,
+            perkada_tanggal TEXT,
+            -- Rekam yang diberi tag; NULL untuk penetapan sebelum migrasi 14
             rekam_id INTEGER REFERENCES rekam(id),
             FOREIGN KEY (anggaran_id) REFERENCES anggaran(id),
             FOREIGN KEY (surat_edaran_id) REFERENCES surat_edaran(id)
         );
+
+        -- Yang bisa diperbaiki hanya dasar hukumnya, bukan isi yang diberi tag
+        CREATE TRIGGER IF NOT EXISTS penetapan_tidak_bisa_diubah
+        BEFORE UPDATE OF id, anggaran_id, jenis, data_json, created_at, rekam_id ON penetapan
+        BEGIN
+            SELECT RAISE(ABORT, 'Isi tag resmi tidak bisa diubah');
+        END;
+        CREATE TRIGGER IF NOT EXISTS penetapan_tidak_bisa_dihapus
+        BEFORE DELETE ON penetapan
+        BEGIN
+            SELECT RAISE(ABORT, 'Tag resmi tidak bisa dihapus');
+        END;
 
         CREATE TABLE IF NOT EXISTS shs (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
