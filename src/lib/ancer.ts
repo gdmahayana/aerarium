@@ -1,4 +1,5 @@
-export interface AncerAncer { id: number; kelompok: string | null; uraian: string; pagu: number; }
+export interface AncerAncer { id: number; kelompok: string | null; uraian: string; pagu: number; pagu_awal: number; }
+export interface Tempelan { baris: BarisAncer[]; total: number | null; }
 export interface BarisAncer { kelompok: string | null; uraian: string; pagu: number; }
 export interface ItemBelanja { id: number; uraian: string; jumlah: number; ancer_id: number | null; }
 /** Satu rekening di satu sub kegiatan */
@@ -11,7 +12,7 @@ export interface Belanja {
   rekening_uraian: string;
   item: ItemBelanja[];
 }
-export interface DaftarAncer { tahap_awal: boolean; pakai: boolean; ancer: AncerAncer[]; belanja: Belanja[]; }
+export interface DaftarAncer { tahap_awal: boolean; pakai: boolean; total: number | null; ancer: AncerAncer[]; belanja: Belanja[]; }
 
 export const jumlah = (item: ItemBelanja[]) => item.reduce((n, i) => n + i.jumlah, 0);
 

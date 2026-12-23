@@ -114,6 +114,7 @@ fn migrasi_20_tidak_mengubah_anggaran_yang_ada() {
     conn.execute_batch("
         DROP TABLE ancer_ancer_item; DROP TABLE ancer_ancer;
         ALTER TABLE anggaran DROP COLUMN pakai_ancer_ancer;
+        ALTER TABLE anggaran DROP COLUMN total_ancer_ancer;
         UPDATE anggaran SET catatan = 'tetap';
         DELETE FROM migrasi WHERE versi >= 20;
     ").unwrap();
@@ -121,4 +122,42 @@ fn migrasi_20_tidak_mengubah_anggaran_yang_ada() {
     assert_eq!(angka(&conn, "SELECT COUNT(*) FROM anggaran WHERE catatan = 'tetap' AND pakai_ancer_ancer = 0"), 2);
     assert_eq!(angka(&conn, "SELECT COUNT(*) FROM rincian_item"), 3);
     assert!(aa::get(&conn, 1).unwrap().ancer.is_empty());
+}
+
+#[test]
+fn geser_antar_baris_menjaga_total() {
+    let conn = db_isi();
+    aa::geser(&conn, 1, 2, 300.0).unwrap();
+    let d = aa::get(&conn, 1).unwrap();
+    assert_eq!(d.ancer.iter().map(|a| (a.pagu, a.pagu_awal)).collect::<Vec<_>>(), [(700.0, 1000.0), (800.0, 500.0)]);
+    assert!(aa::geser(&conn, 1, 2, 700.5).is_err());
+    assert!(aa::geser(&conn, 1, 1, 10.0).is_err());
+    assert!(aa::geser(&conn, 1, 2, -10.0).is_err());
+    assert_eq!(aa::get(&conn, 1).unwrap().ancer.iter().map(|a| a.pagu).sum::<f64>(), 1500.0);
+}
+
+#[test]
+fn total_dari_bapeda_tersimpan_terpisah_dari_jumlah_baris() {
+    let conn = db_isi();
+    // Daftar yang diketik sendiri belum punya total, dan tempelan susulan tidak menebaknya
+    aa::tempel(&conn, 1, &[baris("Map", 10.0)], None).unwrap();
+    assert_eq!(aa::get(&conn, 1).unwrap().total, None);
+    aa::tempel(&conn, 2, &[baris("x", 10.0), baris("y", 5.0)], Some(14.0)).unwrap();
+    assert_eq!(aa::get(&conn, 2).unwrap().total, Some(14.0));
+    aa::tempel(&conn, 2, &[baris("z", 6.0)], None).unwrap();
+    assert_eq!(aa::get(&conn, 2).unwrap().total, Some(20.0));
+}
+
+#[test]
+fn migrasi_21_menjadikan_nominal_sekarang_sebagai_semula() {
+    let conn = db_isi();
+    conn.execute_batch("
+        ALTER TABLE ancer_ancer DROP COLUMN pagu_awal;
+        ALTER TABLE anggaran DROP COLUMN total_ancer_ancer;
+        DELETE FROM migrasi WHERE versi >= 21;
+    ").unwrap();
+    siapkan(&conn, None).unwrap();
+    let d = aa::get(&conn, 1).unwrap();
+    assert!(d.pakai && d.total.is_none() && d.ancer.len() == 2);
+    assert!(d.ancer.iter().all(|a| a.pagu_awal == a.pagu));
 }

@@ -26,9 +26,10 @@ pub const DAFTAR: &[Migrasi] = &[
     Migrasi { versi: 18, deskripsi: "Simpan isi awal uji coba untuk Terapkan per item", jalankan: v18 },
     Migrasi { versi: 19, deskripsi: "Tag pergeseran DPA dan DPPA beserta persetujuannya", jalankan: v19 },
     Migrasi { versi: 20, deskripsi: "Ancer-ancer pagu untuk tahap awal", jalankan: v20 },
+    Migrasi { versi: 21, deskripsi: "Total ancer-ancer dari Bapeda dan nominal semula tiap baris", jalankan: v21 },
 ];
 
-pub const VERSI_TERBARU: i64 = 20;
+pub const VERSI_TERBARU: i64 = 21;
 
 pub fn kolom_ada(conn: &Connection, tabel: &str, kolom: &str) -> Result<bool> {
     conn.query_row(
@@ -537,6 +538,19 @@ fn v20(conn: &Connection) -> Result<()> {
         return Ok(());
     }
     conn.execute_batch("ALTER TABLE anggaran ADD COLUMN pakai_ancer_ancer INTEGER NOT NULL DEFAULT 0;")
+}
+
+fn v21(conn: &Connection) -> Result<()> {
+    if kolom_ada(conn, "anggaran", "id")? && !kolom_ada(conn, "anggaran", "total_ancer_ancer")? {
+        conn.execute_batch("ALTER TABLE anggaran ADD COLUMN total_ancer_ancer REAL;")?;
+    }
+    if kolom_ada(conn, "ancer_ancer", "id")? && !kolom_ada(conn, "ancer_ancer", "pagu_awal")? {
+        conn.execute_batch(
+            "ALTER TABLE ancer_ancer ADD COLUMN pagu_awal REAL NOT NULL DEFAULT 0;
+             UPDATE ancer_ancer SET pagu_awal = pagu;",
+        )?;
+    }
+    Ok(())
 }
 
 fn arsipkan_dokumen(conn: &Connection) -> Result<()> {

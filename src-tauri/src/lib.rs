@@ -515,7 +515,7 @@ fn set_pakai_ancer_ancer(anggaran_id: i64, pakai: bool) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn baca_tempelan_ancer_ancer(teks: String) -> Result<Vec<ancer_ancer::BarisAncer>, String> {
+fn baca_tempelan_ancer_ancer(teks: String) -> Result<ancer_ancer::Tempelan, String> {
     ancer_ancer::baca_tempelan(&teks)
 }
 
@@ -523,6 +523,24 @@ fn baca_tempelan_ancer_ancer(teks: String) -> Result<Vec<ancer_ancer::BarisAncer
 fn tambah_ancer_ancer(anggaran_id: i64, baris: Vec<ancer_ancer::BarisAncer>) -> Result<usize, String> {
     let conn = db::init_db().map_err(|e| e.to_string())?;
     ancer_ancer::tambah(&conn, anggaran_id, &baris)
+}
+
+#[tauri::command]
+fn tempel_ancer_ancer(anggaran_id: i64, baris: Vec<ancer_ancer::BarisAncer>, total: Option<f64>) -> Result<usize, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    ancer_ancer::tempel(&conn, anggaran_id, &baris, total)
+}
+
+#[tauri::command]
+fn set_total_ancer_ancer(anggaran_id: i64, total: Option<f64>) -> Result<(), String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    ancer_ancer::set_total(&conn, anggaran_id, total)
+}
+
+#[tauri::command]
+fn geser_ancer_ancer(dari: i64, ke: i64, nominal: f64) -> Result<(), String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    ancer_ancer::geser(&conn, dari, ke, nominal)
 }
 
 #[tauri::command]
@@ -874,6 +892,9 @@ pub fn run() {
             set_pakai_ancer_ancer,
             baca_tempelan_ancer_ancer,
             tambah_ancer_ancer,
+            tempel_ancer_ancer,
+            set_total_ancer_ancer,
+            geser_ancer_ancer,
             ubah_ancer_ancer,
             hapus_ancer_ancer,
             tandai_ancer_ancer,
