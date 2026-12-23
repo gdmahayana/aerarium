@@ -11,6 +11,8 @@
     anggaranId: number;
     penetapan: Penetapan[];
     suratEdaran: SuratEdaran[];
+    /** Jenis yang terpilih saat dibuka; tanpa ini, tag berikutnya dalam siklus */
+    awal?: JenisTag;
     /** Rekam yang diberi tag; null berarti isi anggaran utama saat ini */
     rekam?: Rekam | null;
     /** Diisi untuk memperbaiki dasar hukum tag yang sudah ada */
@@ -18,7 +20,7 @@
     onclose: () => void;
     onselesai: () => void;
   }
-  let { anggaranId, penetapan, suratEdaran, rekam = null, ubah = null, onclose, onselesai }: Props = $props();
+  let { anggaranId, penetapan, suratEdaran, awal, rekam = null, ubah = null, onclose, onselesai }: Props = $props();
 
   // Pergeseran dicatat di halamannya sendiri karena penyetujunya dihitung dari isinya
   const urutan: JenisTag[] = ["RKA", "APBD", "DPA", "DPPA"];
@@ -47,7 +49,7 @@
     };
   }
 
-  let jenis = $state<JenisTag>(untrack(() => ubah?.jenis ?? jenisAwal()));
+  let jenis = $state<JenisTag>(untrack(() => ubah?.jenis ?? awal ?? jenisAwal()));
   let f = $state(untrack(() => isiAwal(jenis)));
   let menyimpan = $state(false);
 
@@ -112,7 +114,7 @@
             onclick={() => { jenis = j; f = isiAwal(j); }}>{j}</button>
         {/each}
       </div>
-      <p>{JENIS_TAG[jenis].arti}. Untuk pergeseran, pakai tombol Geser anggaran di halaman ini.</p>
+      <p>{JENIS_TAG[jenis].arti}. Pergeseran dicatat lewat tombol Geser anggaran, yang muncul setelah ada tag DPA.</p>
     {/if}
 
     {#if jenis === "RKA"}
@@ -125,7 +127,7 @@
           </select>
         </label>
       {:else}
-        <p class="perhatian">Belum ada Surat Edaran. Tambahkan dulu di halaman <a href="/anggaran" onclick={onclose}>Anggaran</a>, bagian Surat Edaran.</p>
+        <p class="perhatian">Belum ada Surat Edaran. Tambahkan dulu di halaman <a href="/anggaran" onclick={onclose}>Anggaran</a>, di langkah RKA.</p>
       {/if}
     {:else}
       {@render dokumen(`Perda ${perubahan}`, "mis. 9 Tahun 2026", "perda_nomor", "perda_tanggal")}

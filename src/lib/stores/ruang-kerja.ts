@@ -1,5 +1,6 @@
 import { writable } from "svelte/store";
 import { invoke } from "@tauri-apps/api/core";
+import { urutanPergeseran, type Penetapan } from "$lib/tag";
 import { toast } from "./toast";
 
 export interface Ringkasan {
@@ -57,10 +58,18 @@ export function kabariHasilMuat(sukses: string, hasil: HasilMuat) {
 /** Uji coba yang sedang dikerjakan di tahun aktif; null berarti anggaran utama. */
 export const ujiCobaAktif = writable<UjiCoba | null>(null);
 
+/** Pergeseran baru berlaku setelah ada DPA. */
+export const adaDpa = writable(false);
+
 export async function segarkanUjiCobaAktif() {
   const tahun = await invoke<{ id: number; aktif: boolean }[]>("get_tahun_anggaran");
   const aktif = tahun.find((t) => t.aktif);
-  if (!aktif) return ujiCobaAktif.set(null);
+  if (!aktif) {
+    adaDpa.set(false);
+    return ujiCobaAktif.set(null);
+  }
   const anggaran = await invoke<{ id: number }>("get_anggaran", { tahunAnggaranId: aktif.id });
   ujiCobaAktif.set(await invoke<UjiCoba | null>("get_uji_coba_aktif", { anggaranId: anggaran.id }));
+  const tag = await invoke<Penetapan[]>("get_penetapan", { anggaranId: anggaran.id });
+  adaDpa.set(urutanPergeseran(tag).resmi !== null);
 }

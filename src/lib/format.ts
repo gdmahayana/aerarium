@@ -2,7 +2,8 @@ const rupiah = new Intl.NumberFormat("id-ID", { style: "currency", currency: "ID
 
 /** Nominal lengkap, tidak disingkat menjadi jt atau M. */
 export function formatRp(n: number) {
-  return rupiah.format(n);
+  // Tanpa ini nol negatif, misalnya jumlah dari daftar kosong, tampil sebagai "-Rp 0"
+  return rupiah.format(Math.round(n) || 0);
 }
 
 /** Waktu dari SQLite (UTC, "YYYY-MM-DD HH:MM:SS") dalam waktu setempat. */

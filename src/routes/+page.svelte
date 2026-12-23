@@ -4,18 +4,12 @@
   import { toast } from "$lib/stores/toast";
   import { formatRp } from "$lib/format";
   import { formatTanggal, type Penetapan } from "$lib/tag";
+  import { posisiSekarang } from "$lib/tahap";
   import LencanaTag from "$lib/components/LencanaTag.svelte";
 
   interface TahunAnggaran { id: number; tahun: number; aktif: boolean; }
   interface Anggaran { id: number; tahun_anggaran_id: number; tahap: string; catatan: string | null; }
   interface SuratEdaran { id: number; jenis: string; nomor: string; tanggal: string; }
-
-  const tahapConfig: Record<string, { label: string; warna: string }> = {
-    bebas:     { label: "Bebas",     warna: "#6b7280" },
-    ppas:      { label: "PPAS",      warna: "#2563eb" },
-    rka:       { label: "RKA",       warna: "#7c3aed" },
-    perubahan: { label: "Perubahan", warna: "#b45309" },
-  };
 
   let tahunAktif = $state<TahunAnggaran | null>(null);
   let anggaran = $state<Anggaran | null>(null);
@@ -60,6 +54,7 @@
     <a href="/tahun-anggaran" class="btn btn-primary">Atur Tahun Anggaran →</a>
   </div>
 {:else if anggaran}
+  {@const posisi = posisiSekarang(anggaran.tahap, penetapan)}
   <!-- Summary -->
   <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:12px; margin-bottom:24px;">
     <div class="card" style="padding:16px;">
@@ -85,7 +80,7 @@
     <div class="card" style="padding:16px;">
       <div style="font-size:12px; font-weight:600; color:var(--text-2); margin-bottom:10px;">Status Anggaran {tahunAktif.tahun}</div>
       <div style="display:flex; align-items:center; gap:10px; margin-bottom:8px;">
-        <span style="font-size:11px; font-weight:700; padding:3px 10px; border-radius:20px; background:{tahapConfig[anggaran.tahap]?.warna || '#6b7280'}; color:#fff;">{tahapConfig[anggaran.tahap]?.label || anggaran.tahap}</span>
+        <span style="font-size:11px; font-weight:700; padding:3px 10px; border-radius:20px; background:{posisi.warna}; color:#fff;">{posisi.label}</span>
         <span style="font-size:12px; color:var(--text-3);">Tahun {tahunAktif.tahun}</span>
       </div>
       {#if suratEdaran.length > 0}
