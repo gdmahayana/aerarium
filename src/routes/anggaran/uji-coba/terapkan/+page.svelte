@@ -43,8 +43,8 @@
 
   // Yang datang dari halaman Pergeseran dikembalikan ke sana untuk mencatatnya
   const kembali = $page.url.searchParams.get("ke") === "pergeseran"
-    ? { href: "/anggaran/pergeseran", label: "Pergeseran" }
-    : { href: "/anggaran/uji-coba", label: "Rekam & Uji Coba" };
+    ? { href: `/anggaran/pergeseran?lihat=u${$page.url.searchParams.get("id")}`, setelah: "/anggaran/pergeseran?lihat=utama", label: "Pergeseran" }
+    : { href: "/anggaran/uji-coba", setelah: "/anggaran/uji-coba", label: "Rekam & Uji Coba" };
 
   let data = $state<DaftarPerubahan | null>(null);
   let gagal = $state("");
@@ -113,7 +113,7 @@
       const n = dipilih.size;
       const hasil = await invoke<HasilMuat>("terapkan_uji_coba", { id: data.uji_coba_id, pilihan: [...dipilih] });
       kabariHasilMuat(`${n} perubahan dari "${data.nama}" masuk ke anggaran utama`, hasil);
-      await goto(kembali.href);
+      await goto(kembali.setelah);
     } catch(e) { toast.error(String(e)); }
     finally { sibuk = false; }
   }

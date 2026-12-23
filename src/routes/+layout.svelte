@@ -77,7 +77,6 @@
         { href: "/anggaran", label: "Anggaran", ikon: "◉" },
         { href: "/anggaran/sub", label: "Rincian Belanja", ikon: "☰" },
         { href: "/anggaran/uji-coba", label: "Rekam & Uji Coba", ikon: "⎇" },
-        { href: "/anggaran/pergeseran", label: "Pergeseran", ikon: "⤭" },
         { href: "/anggaran/bandingkan", label: "Bandingkan", ikon: "⇄" },
       ],
     },

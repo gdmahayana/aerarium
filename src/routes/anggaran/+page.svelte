@@ -9,6 +9,7 @@
   import { adalahPergeseran, barisDasar, type Penetapan, type SuratEdaran } from "$lib/tag";
   import BeriTag from "$lib/components/BeriTag.svelte";
   import CatatPergeseran from "$lib/components/CatatPergeseran.svelte";
+  import KartuPergeseran from "$lib/components/KartuPergeseran.svelte";
   import LencanaTag from "$lib/components/LencanaTag.svelte";
 
   interface TahunAnggaran { id: number; tahun: number; aktif: boolean; }
@@ -177,6 +178,8 @@
     </div>
   </div>
 
+  <KartuPergeseran anggaranId={anggaran.id} {penetapan} />
+
   <!-- Dua kolom: SE dan Penetapan -->
   <div style="display:grid; grid-template-columns:1fr 1fr; gap:16px; margin-bottom:24px;">
     <!-- Surat Edaran -->
@@ -307,7 +310,6 @@
   <div style="display:flex; gap:10px;">
     <a href="/anggaran/sub" class="btn btn-primary">📋 Susun Rincian Belanja →</a>
     <a href="/anggaran/uji-coba" class="btn btn-ghost">Rekam & Uji Coba</a>
-    <a href="/anggaran/pergeseran" class="btn btn-ghost">⤭ Pergeseran</a>
     <a href="/anggaran/bandingkan" class="btn btn-ghost">⇄ Bandingkan</a>
     <a href="/anggaran/petakan" class="btn btn-ghost">⇢ Petakan SHS Rencana → Resmi</a>
   </div>

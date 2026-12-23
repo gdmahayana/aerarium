@@ -2,13 +2,13 @@
   import { invoke } from "@tauri-apps/api/core";
   import { onMount } from "svelte";
   import { goto } from "$app/navigation";
+  import { page } from "$app/stores";
   import { toast } from "$lib/stores/toast";
   import { formatRp, formatWaktu } from "$lib/format";
   import { kabariHasilMuat, segarkanUjiCobaAktif, type HasilMuat, type RuangKerja } from "$lib/stores/ruang-kerja";
   import { barisInduk, type Jenjang } from "$lib/rekening";
-  import { PEJABAT, adalahPergeseran, barisDasar, formatTanggal, type KodePejabat, type Penetapan } from "$lib/tag";
+  import { PEJABAT, adalahPergeseran, barisDasar, formatTanggal, urutanPergeseran, type KodePejabat, type Penetapan } from "$lib/tag";
   import CatatPergeseran from "$lib/components/CatatPergeseran.svelte";
-  import LencanaTag from "$lib/components/LencanaTag.svelte";
 
   type Sumber = { jenis: "utama"; anggaran_id: number } | { jenis: "uji_coba" | "rekam" | "penetapan"; id: number };
   interface Pilihan { kunci: string; label: string; sumber: Sumber; }
@@ -38,23 +38,14 @@
   let hasil = $state<Hasil | null>(null);
   let gagal = $state("");
   let mencatat = $state(false);
-  let membuat = $state(false);
-  let namaBaru = $state("");
 
-  /** Riwayat yang bisa digeser: DPA, DPPA, dan pergeserannya, terlama dulu */
-  let riwayat = $derived(penetapan.filter(p => p.jenis !== "RKA" && p.jenis !== "APBD"));
-  /** Titik awal resmi pergeseran berikutnya */
-  let resmi = $derived(riwayat.at(-1) ?? null);
-  let jenisBerikut = $derived(resmi?.jenis.endsWith("DPPA") ? "PERGESERAN_DPPA" as const : "PERGESERAN_DPA" as const);
-  let namaBerikut = $derived.by(() => {
-    const ke = resmi && adalahPergeseran(resmi) ? Number(resmi.nama.split(" ").at(-1)) + 1 : 1;
-    return `Pergeseran ${jenisBerikut === "PERGESERAN_DPPA" ? "DPPA" : "DPA"} ${ke}`;
-  });
+  let urutan = $derived(urutanPergeseran(penetapan));
+  let resmi = $derived(urutan.resmi);
 
   let rencana = $derived<Pilihan[]>(!ruang ? [] : [
     { kunci: "utama", label: "Anggaran utama", sumber: { jenis: "utama", anggaran_id: anggaranId! } },
     ...ruang.uji_coba.map(u => ({ kunci: `u${u.id}`, label: `Uji coba: ${u.nama}`, sumber: { jenis: "uji_coba" as const, id: u.id } })),
-    ...riwayat.filter(adalahPergeseran).toReversed().map(pilihanTag),
+    ...urutan.riwayat.filter(adalahPergeseran).toReversed().map(pilihanTag),
   ]);
   let asal = $derived<Pilihan[]>(!ruang ? [] : [
     ...penetapan.filter(p => p.sampai_item).toReversed().map(pilihanTag),
@@ -86,8 +77,13 @@
       invoke<RuangKerja>("get_ruang_kerja", { anggaranId }),
       invoke<Penetapan[]>("get_penetapan", { anggaranId }),
     ]);
-    kunciRencana = ruang.uji_coba_aktif_id === null ? "utama" : `u${ruang.uji_coba_aktif_id}`;
-    kunciAsal = (asal.find(p => p.kunci === `p${resmi?.id}`) ?? asal[0])?.kunci ?? "";
+    // Tanpa ?lihat=, yang dibuka adalah yang sedang dikerjakan
+    const lihat = $page.url.searchParams.get("lihat");
+    kunciRencana = rencana.find(p => p.kunci === lihat)?.kunci
+      ?? (ruang.uji_coba_aktif_id === null ? "utama" : `u${ruang.uji_coba_aktif_id}`);
+    // Pergeseran yang sudah tercatat dibandingkan dengan tag yang digesernya
+    const dari = tercatat ? tercatat.dasar_id : resmi?.id;
+    kunciAsal = (asal.find(p => p.kunci === `p${dari}`) ?? asal[0])?.kunci ?? "";
     await periksa();
   }
 
@@ -102,17 +98,6 @@
     } catch (e) { hasil = null; gagal = String(e); }
   }
 
-  function gantiRencana() {
-    // Pergeseran yang sudah tercatat paling masuk akal dilihat dari tag yang digesernya
-    kunciAsal = tercatat?.dasar_id ? `p${tercatat.dasar_id}` : asalResmi || !resmi ? kunciAsal : `p${resmi.id}`;
-    periksa();
-  }
-
-  function lihat(p: Penetapan) {
-    kunciRencana = `p${p.id}`;
-    gantiRencana();
-  }
-
   async function jalankan(aksi: () => Promise<void>) {
     if (sibuk) return;
     sibuk = true;
@@ -120,12 +105,6 @@
     catch (e) { toast.error(String(e)); }
     finally { sibuk = false; }
   }
-
-  const buat = () => jalankan(async () => {
-    await invoke("buat_uji_coba", { anggaranId, nama: namaBaru, dariRekamId: resmi?.rekam_id ?? null });
-    toast.success(`Uji coba "${namaBaru.trim()}" siap digeser`);
-    await goto("/anggaran/sub");
-  });
 
   const ubahIsi = (id: number | null) => jalankan(async () => {
     if (ruang?.uji_coba_aktif_id !== id) {
@@ -190,8 +169,13 @@
 {/snippet}
 
 <div class="page-header">
-  <h2>Pergeseran {tahun || ""}</h2>
-  <p>Lihat apa yang bergeser dan siapa yang perlu menyetujuinya, lalu catat setelah disahkan</p>
+  <a href="/anggaran" class="kecil">← Anggaran</a>
+  <h2>{ujiCoba ? `Geser: ${ujiCoba.nama}` : tercatat?.nama ?? `Pergeseran ${tahun || ""}`}</h2>
+  <p>
+    {#if tercatat}Pergeseran yang sudah dicatat, {formatTanggal(tercatat.tanggal)}
+    {:else if ujiCoba}Uji coba. Lihat apa yang bergeser dan siapa yang perlu menyetujuinya
+    {:else}Isi anggaran utama. Lihat apa yang bergeser, lalu catat setelah disahkan{/if}
+  </p>
 </div>
 
 {#if loading}
@@ -199,58 +183,19 @@
 {:else if !ruang || anggaranId === null}
   <div class="card pusat"><a href="/tahun-anggaran" class="btn btn-primary">Atur Tahun Anggaran</a></div>
 {:else}
-  <!-- Riwayat -->
-  <div class="riwayat" aria-label="Riwayat pergeseran">
-    {#each riwayat as p (p.id)}
-      {#if adalahPergeseran(p)}
-        <button class="titik" class:dilihat={tercatat?.id === p.id} onclick={() => lihat(p)} title="Lihat yang bergeser">
-          <LencanaTag tag={p} /><span class="kecil">{formatTanggal(p.tanggal)}</span>
-        </button>
-      {:else}
-        <span class="titik"><LencanaTag tag={p} /><span class="kecil">{formatTanggal(p.tanggal)}</span></span>
-      {/if}
-      <span class="kecil" aria-hidden="true">›</span>
-    {/each}
-    {#if resmi}
-      <span class="titik berikut kecil">{namaBerikut}, belum dicatat</span>
-    {:else}
-      <span class="info">
-        Belum ada tag DPA. Anda sudah bisa mencoba menggeser dan melihat penyetujunya. Untuk mencatat pergeseran resmi,
-        <a href="/anggaran" class="tautan">beri tag DPA</a> dulu setelah DPA disahkan.
-      </span>
-    {/if}
-  </div>
-
-  <!-- Yang diperiksa -->
-  <div class="card pilih">
-    <label>Yang diperiksa
-      <select class="input" bind:value={kunciRencana} onchange={gantiRencana}>
-        {#each rencana as p (p.kunci)}<option value={p.kunci}>{p.label}</option>{/each}
+  {#if asal.length}
+    <label class="asal">Bergeser dari
+      <select class="input" bind:value={kunciAsal} onchange={periksa}>
+        {#each asal as p (p.kunci)}<option value={p.kunci}>{p.label}</option>{/each}
       </select>
     </label>
-    <label>Bergeser dari
-      <select class="input" bind:value={kunciAsal} onchange={periksa} disabled={!asal.length}>
-        {#each asal as p (p.kunci)}<option value={p.kunci}>{p.label}</option>{:else}<option value="">Belum ada</option>{/each}
-      </select>
-    </label>
-    <button class="btn {hasil?.geser.length || ujiCoba ? 'btn-ghost' : 'btn-primary'}" onclick={() => membuat = !membuat} aria-expanded={membuat}>Coba geser baru</button>
-    {#if membuat}
-      <form onsubmit={(e) => { e.preventDefault(); buat(); }}>
-        <!-- svelte-ignore a11y_autofocus -->
-        <input class="input" aria-label="Nama uji coba" autofocus bind:value={namaBaru} placeholder="Nama, misalnya: konsumsi rapat ke perjalanan dinas" />
-        <button class="btn btn-primary" disabled={sibuk || !namaBaru.trim()}>Mulai menggeser</button>
-        <span class="kecil">
-          Disalin dari {resmi?.rekam_id ? resmi.nama : ruang.uji_coba_aktif_id === null ? "anggaran utama" : "uji coba yang sedang dikerjakan"}. Anggaran utama tidak berubah.
-        </span>
-      </form>
-    {/if}
-  </div>
+  {/if}
 
   {#if gagal}
     <div class="alert-error">{gagal}</div>
   {:else if !asal.length}
     <div class="card pusat info">
-      Belum ada rekam atau tag sebagai titik awal. Tekan "Coba geser baru"; isi anggaran sekarang otomatis direkam sebagai titik awalnya.
+      Belum ada rekam atau tag sebagai titik awal. Tekan "Geser anggaran" di halaman <a href="/anggaran" class="tautan">Anggaran</a>; isi anggaran sekarang otomatis direkam sebagai titik awalnya.
     </div>
   {:else if hasil}
     <!-- Kesimpulan -->
@@ -286,7 +231,7 @@
           <p class="info">Uji coba ini belum menggeser apa pun. Ubah volume, harga, atau itemnya, lalu kembali ke sini.</p>
           <button class="btn btn-primary" style="margin-top:10px;" disabled={sibuk} onclick={() => ubahIsi(ujiCoba.id)}>Ubah isi uji coba</button>
         {:else}
-          <p class="info">Tekan "Coba geser baru", ubah rinciannya, lalu kembali ke sini.</p>
+          <p class="info">Tekan "Geser anggaran" di halaman <a href="/anggaran" class="tautan">Anggaran</a> untuk mulai menggeser.</p>
         {/if}
       {/if}
       {#if tercatat}
@@ -357,7 +302,7 @@
         {:else if resmi && !asalResmi}
           <button class="btn btn-primary" onclick={() => { kunciAsal = `p${resmi!.id}`; periksa(); }}>Bandingkan dengan {resmi.nama}</button>
         {:else if resmi}
-          <button class="btn btn-primary" onclick={() => mencatat = true}>Catat {namaBerikut}</button>
+          <button class="btn btn-primary" onclick={() => mencatat = true}>Catat {urutan.nama}</button>
         {/if}
       </div>
     {/if}
@@ -365,9 +310,9 @@
 
   {#if mencatat && hasil}
     <CatatPergeseran
-      {anggaranId} baru={{ jenis: jenisBerikut, nama: namaBerikut, penyetuju: hasil.penyetuju }}
+      {anggaranId} baru={{ jenis: urutan.jenis, nama: urutan.nama, penyetuju: hasil.penyetuju }}
       onclose={() => mencatat = false}
-      onselesai={() => { mencatat = false; muat().catch(e => toast.error(String(e))); }}
+      onselesai={() => goto("/anggaran")}
     />
   {/if}
 {/if}
@@ -378,15 +323,7 @@
   .blok { display: block; }
   .tautan { color: var(--accent); }
   .pusat { padding: 32px; text-align: center; }
-  .riwayat { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 16px; }
-  .titik { display: inline-flex; align-items: center; gap: 6px; padding: 4px 8px; border: 1px solid var(--border); border-radius: 6px; background: none; font-family: inherit; color: inherit; }
-  button.titik { cursor: pointer; }
-  button.titik:hover, .dilihat { background: var(--surface-2); border-color: var(--accent); }
-  .berikut { border-style: dashed; }
-  .pilih { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px; padding: 14px 16px; margin-bottom: 16px; }
-  .pilih label { flex: 1; min-width: 240px; font-size: 12px; color: var(--text-2); }
-  .pilih form { flex-basis: 100%; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  .pilih form .input { max-width: 380px; }
+  .asal { display: block; max-width: 480px; margin-bottom: 16px; font-size: 12px; color: var(--text-2); }
   .kesimpulan { padding: 16px; margin-bottom: 16px; }
   .kesimpulan h3 { font-size: 17px; }
   .kesimpulan p { margin-top: 10px; }
