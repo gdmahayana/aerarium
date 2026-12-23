@@ -5,7 +5,7 @@
   import { page } from "$app/stores";
   import { onMount } from "svelte";
   import { afterNavigate } from "$app/navigation";
-  import { ujiCobaAktif, segarkanUjiCobaAktif } from "$lib/stores/ruang-kerja";
+  import { adaDpa, ujiCobaAktif, segarkanUjiCobaAktif } from "$lib/stores/ruang-kerja";
   import { invoke } from "@tauri-apps/api/core";
 
   let { children } = $props();
@@ -56,7 +56,8 @@
   afterNavigate(() => { segarkanUjiCobaAktif().catch(console.error); });
 
   // Halaman yang menampilkan isi ruang kerja, jadi perlu penanda saat isinya uji coba
-  let halamanAnggaran = $derived($page.url.pathname === "/" || $page.url.pathname.startsWith("/anggaran"));
+  // Halaman Anggaran menyebut uji cobanya sendiri di kartu Langkah berikutnya
+  let halamanAnggaran = $derived($page.url.pathname === "/" || $page.url.pathname.startsWith("/anggaran/"));
 
   function toggleTheme() {
     theme = theme === "dark" ? "light" : "dark";
@@ -163,7 +164,7 @@
       <div class="penanda-uji-coba">
         <span>Uji coba: <strong>{$ujiCobaAktif.nama}</strong>. Anggaran utama tidak ikut berubah.</span>
         <span style="display:flex; gap:6px;">
-          {#if $page.url.pathname !== "/anggaran/pergeseran"}
+          {#if $adaDpa && $page.url.pathname !== "/anggaran/pergeseran"}
             <a href="/anggaran/pergeseran" class="btn btn-ghost" style="font-size:11px; padding:4px 10px;">Cek pergeseran</a>
           {/if}
           {#if $page.url.pathname !== "/anggaran/uji-coba"}

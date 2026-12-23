@@ -83,6 +83,16 @@ Status: ✅
   Yang hanya berubah di anggaran utama sejak uji coba dibuat tetap, dan yang berubah di keduanya diputuskan sendiri
 - Tag resmi dan realisasi hanya dicatat di anggaran utama
 
+### Halaman Anggaran
+Status: ✅
+
+Dari atas ke bawah: posisi sekarang (Bebas → PPAS → RKA → APBD → DPA → DPPA), langkah berikutnya,
+angka penting, dan riwayat.
+
+- Posisi adalah langkah terjauh menurut kolom `tahap` dan tag resmi; centang berarti tagnya punya dasar hukum lengkap (`src/lib/tahap.ts`)
+- Klik satu langkah untuk membaca artinya, pindah ke sana, atau mengelola tagnya. Surat Edaran ada di langkah RKA
+- Riwayat menggabungkan rekam, tag, dan pergeseran dari anggaran utama dan uji coba yang sedang dikerjakan
+
 ### Tag Resmi (tag)
 Status: ✅
 
@@ -104,8 +114,8 @@ Tag hanya bisa dibuat kalau dasar hukumnya lengkap:
 Status: ✅ (pengelolaan anggaran kas 📋, baru diingatkan)
 
 Membaca apa yang bergeser dari DPA, DPPA, atau pergeseran terakhir ke uji coba atau anggaran
-utama, lalu menunjukkan penyetujunya. Tombol **Geser anggaran** dan riwayatnya ada di halaman
-Anggaran; halaman Pergeseran hanya terbuka untuk memproses satu pergeseran. Dasarnya Permendagri 77/2020,
+utama, lalu menunjukkan penyetujunya. Tombol **Geser anggaran** muncul di halaman Anggaran
+setelah ada tag DPA; halaman Pergeseran hanya terbuka untuk memproses satu pergeseran. Dasarnya Permendagri 77/2020,
 Lampiran, hlm. 332–334:
 
 | Yang bergeser | Penyetuju |

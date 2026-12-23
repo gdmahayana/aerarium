@@ -1,6 +1,7 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
   import { onMount } from "svelte";
+  import { page } from "$app/stores";
   import { toast } from "$lib/stores/toast";
   import { formatWaktu } from "$lib/format";
   import type { Rekam, RuangKerja } from "$lib/stores/ruang-kerja";
@@ -108,7 +109,9 @@
       for (const u of ruang.uji_coba.filter(u => u.id !== ruang.uji_coba_aktif_id))
         daftar.push({ kunci: `u${u.id}`, label: `Uji coba: ${u.nama}`, sumber: { jenis: "uji_coba", id: u.id } });
       pilihan = daftar;
-      kunciA ||= daftar[1]?.kunci ?? "";
+      // ?a= memilih pembandingnya, mis. ?a=utama dari halaman Anggaran
+      const diminta = daftar.find(p => p.kunci === $page.url.searchParams.get("a"));
+      kunciA = diminta?.kunci ?? (kunciA || (daftar[1]?.kunci ?? ""));
       if (kunciA) await muatHasil();
     } catch (e) {
       toast.error(String(e));
