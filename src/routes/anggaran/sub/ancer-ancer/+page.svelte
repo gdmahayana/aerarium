@@ -7,7 +7,7 @@
   import Modal from "$lib/components/Modal.svelte";
   import InputRupiah from "$lib/components/InputRupiah.svelte";
   import TandaiAncer from "$lib/components/TandaiAncer.svelte";
-  import { jumlah, melebihi, penunjang, terpakai, tulisPersen, type AncerAncer, type BarisAncer, type Belanja, type DaftarAncer } from "$lib/ancer";
+  import { jumlah, melebihi, penunjang, terpakai, tulisPersen, type AncerAncer, type BarisAncer, type Belanja, type DaftarAncer, type Tempelan } from "$lib/ancer";
 
   let anggaranId = $state<number | null>(null);
   let tahun = $state(0);
@@ -21,7 +21,9 @@
   let isian = $state<{ id: number | null; kelompok: string; uraian: string; pagu: string } | null>(null);
   let menempel = $state(false);
   let teks = $state("");
-  let hasilTempel = $state<BarisAncer[] | null>(null);
+  let hasilTempel = $state<Tempelan | null>(null);
+  let menggeser = $state<{ dari: AncerAncer; ke: string; nominal: string } | null>(null);
+  let isiTotal = $state<string | null>(null);
   let lihatBelum = $state(false);
 
   onMount(async () => {
@@ -49,7 +51,10 @@
   }
 
   let pakaiPer = $derived(terpakai(data?.belanja ?? []));
-  let totalAncer = $derived(data?.ancer.reduce((n, a) => n + a.pagu, 0) ?? 0);
+  let totalBaris = $derived(data?.ancer.reduce((n, a) => n + a.pagu, 0) ?? 0);
+  /** Total dari Bapeda. Kalau belum diisi, jumlah semua baris. */
+  let totalAncer = $derived(data?.total ?? totalBaris);
+  const tepat = (a: number, b: number) => Math.abs(a - b) < 0.5;
   let totalTerpakai = $derived([...pakaiPer.values()].reduce((n, x) => n + x, 0));
 
   /** Belanja yang memakai satu ancer-ancer, hanya dengan item yang ditandai, urut sub kegiatan */
@@ -96,13 +101,24 @@
     await jalankan(() => invoke("hapus_ancer_ancer", { id: a.id }));
   }
 
+  const simpanGeser = () => jalankan(async () => {
+    if (!menggeser) return;
+    await invoke("geser_ancer_ancer", { dari: menggeser.dari.id, ke: Number(menggeser.ke), nominal: parseFloat(menggeser.nominal) || 0 });
+    menggeser = null;
+  });
+
+  const simpanTotal = () => jalankan(async () => {
+    await invoke("set_total_ancer_ancer", { anggaranId, total: isiTotal ? parseFloat(isiTotal) : null });
+    isiTotal = null;
+  });
+
   async function periksaTempelan() {
-    try { hasilTempel = await invoke<BarisAncer[]>("baca_tempelan_ancer_ancer", { teks }); }
+    try { hasilTempel = await invoke<Tempelan>("baca_tempelan_ancer_ancer", { teks }); }
     catch (e) { toast.error(String(e)); }
   }
 
   const simpanTempelan = () => jalankan(async () => {
-    const n = await invoke<number>("tambah_ancer_ancer", { anggaranId, baris: hasilTempel });
+    const n = await invoke<number>("tempel_ancer_ancer", { anggaranId, ...hasilTempel });
     tutupTempel();
     toast.success(`${n} ancer-ancer ditambahkan`);
   });
@@ -140,14 +156,20 @@
   </div>
 {:else}
   <div class="atas">
-    <div><div class="kecil">Total ancer-ancer</div><strong>{formatRp(totalAncer)}</strong></div>
     <div>
-      <div class="kecil">Terpakai</div>
+      <div class="kecil">{data.total === null ? "Jumlah ancer-ancer" : "Total dari Bapeda"}</div>
+      <strong>{formatRp(totalAncer)}</strong>
+      <button class="tautan" onclick={() => isiTotal = data?.total == null ? "" : String(data.total)}>{data.total === null ? "Isi total dari Bapeda" : "Ubah"}</button>
+    </div>
+    <div>
+      <div class="kecil">Diinput dan ditandai</div>
       <strong>{formatRp(totalTerpakai)}</strong> <span class="kecil">{tulisPersen(totalTerpakai, totalAncer)}</span>
     </div>
     <div>
-      <div class="kecil">{melebihi(totalTerpakai, totalAncer) ? "Melebihi ancer-ancer" : "Sisa"}</div>
-      <strong class:lebih={melebihi(totalTerpakai, totalAncer)}>{formatRp(Math.abs(totalAncer - totalTerpakai))}</strong>
+      <div class="kecil">{tepat(totalTerpakai, totalAncer) ? "Total" : totalTerpakai > totalAncer ? "Melebihi total" : "Belum terisi"}</div>
+      <strong class:lebih={melebihi(totalTerpakai, totalAncer)} class:pas={tepat(totalTerpakai, totalAncer)}>
+        {tepat(totalTerpakai, totalAncer) ? "Sudah tepat" : formatRp(Math.abs(totalAncer - totalTerpakai))}
+      </strong>
     </div>
     <div class="aksi">
       <button class="btn btn-ghost" disabled={sibuk} onclick={() => pakai(false)} title="Daftar dan penandanya tetap tersimpan">Berhenti memakai</button>
@@ -155,6 +177,12 @@
       <button class="btn btn-primary" onclick={() => menempel = true}>Tempel dari spreadsheet</button>
     </div>
   </div>
+
+  {#if data.total !== null && data.ancer.length && !tepat(totalBaris, data.total)}
+    <p class="info selisih">
+      Jumlah semua baris {formatRp(totalBaris)}, {totalBaris > data.total ? "lebih" : "kurang"} {formatRp(Math.abs(totalBaris - data.total))} dari total Bapeda.
+    </p>
+  {/if}
 
   {#if data.ancer.length === 0}
     <div class="card tengah">
@@ -174,13 +202,14 @@
             <span>{a.uraian}<span class="kecil blok">{sub.length ? `Dipakai ${sub.length} sub kegiatan` : "Belum dipakai"}</span></span>
           </button>
           <div class="ukur">
-            <div class="kecil"><b class:lebih>{tulisPersen(pakaiIni, a.pagu)}</b> terpakai</div>
+            <div class="kecil"><b class:lewat={lebih}>{tulisPersen(pakaiIni, a.pagu)}</b> terpakai</div>
             <div class="bilah"><div class:penuh={lebih} style="width:{a.pagu > 0 ? Math.min(100, pakaiIni / a.pagu * 100) : pakaiIni > 0 ? 100 : 0}%"></div></div>
           </div>
-          <div class="nominal">{formatRp(pakaiIni)}<span class="kecil blok">dari {formatRp(a.pagu)}</span></div>
-          <div class="nominal" class:lebih>{formatRp(Math.abs(a.pagu - pakaiIni))}<span class="kecil blok">{lebih ? "melebihi" : "sisa"}</span></div>
+          <div class="nominal">{formatRp(pakaiIni)}<span class="kecil blok">dari {formatRp(a.pagu)}</span>{#if !tepat(a.pagu, a.pagu_awal)}<span class="kecil blok">semula {formatRp(a.pagu_awal)}</span>{/if}</div>
+          <div class="nominal" class:lewat={lebih}>{formatRp(Math.abs(a.pagu - pakaiIni))}<span class="kecil blok">{lebih ? "melebihi" : "sisa"}</span></div>
           <div class="tombol">
             <button class="btn btn-ghost" onclick={() => menandai = a}>Tandai belanja</button>
+            <button class="btn btn-ghost" disabled={data.ancer.length < 2 || a.pagu <= 0} onclick={() => menggeser = { dari: a, ke: "", nominal: "" }}>Geser</button>
             <button class="btn btn-ghost" onclick={() => isian = { id: a.id, kelompok: a.kelompok ?? "", uraian: a.uraian, pagu: String(a.pagu) }}>Ubah</button>
             <button class="btn btn-ghost" onclick={() => hapus(a)}>Hapus</button>
           </div>
@@ -244,6 +273,42 @@
   {/if}
 </Modal>
 
+<Modal open={menggeser !== null} judul="Geser ancer-ancer" onclose={() => menggeser = null}>
+  {#if menggeser}
+    {@const g = menggeser}
+    {@const n = parseFloat(g.nominal) || 0}
+    {@const ke = data?.ancer.find(a => String(a.id) === g.ke)}
+    <form class="isian" onsubmit={(e) => { e.preventDefault(); simpanGeser(); }}>
+      <p class="info">Dari <strong>{g.dari.uraian}</strong>, {formatRp(g.dari.pagu)}. Totalnya tidak berubah.</p>
+      <div>
+        <label class="label" for="g-ke">Ke</label>
+        <select id="g-ke" class="input" bind:value={g.ke}>
+          <option value="">Pilih ancer-ancer...</option>
+          {#each data?.ancer.filter(a => a.id !== g.dari.id) ?? [] as a (a.id)}<option value={String(a.id)}>{a.uraian}</option>{/each}
+        </select>
+      </div>
+      <div><label class="label" for="g-n">Nominal</label><InputRupiah id="g-n" bind:value={g.nominal} placeholder="0" /></div>
+      {#if n > g.dari.pagu}<p class="info lebih">Melebihi {g.dari.uraian}.</p>
+      {:else if ke && n > 0}<p class="info">Menjadi {g.dari.uraian} {formatRp(g.dari.pagu - n)} dan {ke.uraian} {formatRp(ke.pagu + n)}.</p>{/if}
+      <div class="aksi">
+        <button class="btn btn-primary" disabled={sibuk || !ke || n <= 0 || n > g.dari.pagu}>Geser</button>
+        <button type="button" class="btn btn-ghost" onclick={() => menggeser = null}>Batal</button>
+      </div>
+    </form>
+  {/if}
+</Modal>
+
+<Modal open={isiTotal !== null} judul="Total dari Bapeda" onclose={() => isiTotal = null}>
+  <form class="isian" onsubmit={(e) => { e.preventDefault(); simpanTotal(); }}>
+    <p class="info">Baris ancer-ancer boleh digeser, tetapi jumlahnya dan belanja yang sudah ditandai dibandingkan dengan total ini. Kosongkan untuk memakai jumlah semua baris.</p>
+    <InputRupiah aria-label="Total dari Bapeda" bind:value={() => isiTotal ?? "", v => isiTotal = v} placeholder="0" />
+    <div class="aksi">
+      <button class="btn btn-primary" disabled={sibuk}>Simpan</button>
+      <button type="button" class="btn btn-ghost" onclick={() => isiTotal = null}>Batal</button>
+    </div>
+  </form>
+</Modal>
+
 <Modal open={menempel} judul="Tempel dari spreadsheet" lebar={720} onclose={tutupTempel}>
   {#if !hasilTempel}
     <p class="info">Pilih sel uraian sampai pagu di spreadsheet, salin, lalu tempel di bawah. Judul dan baris jumlah boleh ikut.</p>
@@ -253,9 +318,13 @@
       <button class="btn btn-ghost" onclick={tutupTempel}>Batal</button>
     </div>
   {:else}
-    <p class="info">{hasilTempel.length} baris terbaca, jumlahnya <strong>{formatRp(hasilTempel.reduce((n, b) => n + b.pagu, 0))}</strong>. Belum ada yang disimpan.</p>
+    {@const jumlahBaris = hasilTempel.baris.reduce((n, b) => n + b.pagu, 0)}
+    <p class="info">{hasilTempel.baris.length} baris terbaca, jumlahnya <strong>{formatRp(jumlahBaris)}</strong>. Belum ada yang disimpan.</p>
+    {#if hasilTempel.total !== null && !tepat(hasilTempel.total, jumlahBaris)}
+      <p class="info selisih">Baris jumlah di spreadsheet {formatRp(hasilTempel.total)}, selisih {formatRp(Math.abs(hasilTempel.total - jumlahBaris))}. Yang dipakai sebagai total dari Bapeda adalah angka spreadsheet.</p>
+    {/if}
     <div class="pratinjau">
-      {#each hasilTempel as b}
+      {#each hasilTempel.baris as b}
         <div class="sub"><span>{b.uraian}{#if b.kelompok}<span class="kecil blok">{b.kelompok}</span>{/if}</span><b>{formatRp(b.pagu)}</b></div>
       {/each}
     </div>
@@ -271,7 +340,11 @@
   .info { font-size: 13px; color: var(--text-2); margin-bottom: 10px; }
   .kecil { font-size: 11px; font-weight: 400; color: var(--text-2); }
   .blok { display: block; }
-  .lebih, .kecil .lebih { color: var(--danger); }
+  .lebih, .info.lebih { color: var(--danger); }
+  .pas { color: var(--success); }
+  .lewat, .kecil .lewat, .selisih { color: var(--warning); }
+  .tautan { padding: 0; border: none; background: none; color: var(--accent); font: inherit; font-size: 12px; cursor: pointer; }
+  .tautan:hover { text-decoration: underline; }
   .tengah { padding: 40px; text-align: center; }
   .tengah h3 { font-size: 16px; }
   .tengah p { max-width: 560px; margin: 8px auto 16px; font-size: 13px; color: var(--text-2); }
@@ -289,7 +362,7 @@
   .ukur { width: 120px; flex-shrink: 0; }
   .bilah { height: 6px; margin-top: 4px; border-radius: 3px; background: var(--surface-2); overflow: hidden; }
   .bilah div { height: 100%; background: var(--accent); }
-  .bilah .penuh { background: var(--danger); }
+  .bilah .penuh { background: var(--warning); }
   .nominal { width: 124px; flex-shrink: 0; text-align: right; font-variant-numeric: tabular-nums; }
   .tombol { display: flex; gap: 6px; }
   .tombol .btn { font-size: 11px; padding: 4px 8px; }

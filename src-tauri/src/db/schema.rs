@@ -35,6 +35,8 @@ pub fn create_tables(conn: &Connection) -> Result<()> {
             isi_utama_json TEXT,
             -- Perencana memilih menandai rincian dengan ancer-ancer pagu di tahap awal
             pakai_ancer_ancer INTEGER NOT NULL DEFAULT 0,
+            -- Total ancer-ancer yang diberikan Bapeda; NULL = belum diisi
+            total_ancer_ancer REAL,
             FOREIGN KEY (tahun_anggaran_id) REFERENCES tahun_anggaran(id)
         );
 
@@ -314,6 +316,8 @@ pub fn create_tables(conn: &Connection) -> Result<()> {
             pagu REAL NOT NULL DEFAULT 0,
             urutan INTEGER NOT NULL DEFAULT 0,
             created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            -- Nominal saat dimasukkan, sebelum digeser antar baris
+            pagu_awal REAL NOT NULL DEFAULT 0,
             FOREIGN KEY (anggaran_id) REFERENCES anggaran(id)
         );
 

@@ -955,6 +955,6 @@
   }
   .ancer { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 8px 20px; border-bottom: 1px solid var(--border); font-size: 12px; color: var(--text-2); }
   .ancer .input { width: 300px; padding-top: 4px; padding-bottom: 4px; font-size: 12px; }
-  .ancer .lebih { color: var(--danger); }
+  .ancer .lebih { color: var(--warning); }
   .kosong { padding: 12px 20px; font-size: 12px; color: var(--text-2); }
 </style>

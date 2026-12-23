@@ -146,5 +146,5 @@
   .kaki { display: flex; align-items: center; gap: 8px; margin-top: 14px; font-size: 13px; color: var(--text-2); }
   .kaki div { flex: 1; }
   strong { color: var(--text); font-variant-numeric: tabular-nums; }
-  .lebih { color: var(--danger); }
+  .lebih { color: var(--warning); }
 </style>

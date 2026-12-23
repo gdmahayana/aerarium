@@ -2,6 +2,9 @@
 //! dibagi perencana ke beberapa sub kegiatan. Item rincian ditandai memakai ancer-ancer mana,
 //! sehingga terlihat berapa persen yang terpakai dan di sub kegiatan apa.
 //!
+//! Nominal antar baris bebas digeser, misalnya dari ATK ke kertas. Yang harus tepat adalah
+//! totalnya: yang diberikan Bapeda sama dengan yang dibagi dan yang diinput di rincian.
+//!
 //! Opsional, dan hanya untuk tahap awal sebelum RKA. Penandanya disimpan di tabel sendiri
 //! berdasarkan id item, jadi tidak pernah masuk ke rekam, uji coba, atau tag resmi.
 
@@ -20,6 +23,15 @@ pub struct AncerAncer {
     pub kelompok: Option<String>,
     pub uraian: String,
     pub pagu: f64,
+    /// Nominal saat dimasukkan, sebelum digeser
+    pub pagu_awal: f64,
+}
+
+/// Hasil baca tempelan. `total` dari baris jumlah, kalau ikut disalin.
+#[derive(Debug, Serialize)]
+pub struct Tempelan {
+    pub baris: Vec<BarisAncer>,
+    pub total: Option<f64>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -54,6 +66,8 @@ pub struct DaftarAncer {
     /// Belum masuk RKA, jadi ancer-ancer masih boleh dipakai
     pub tahap_awal: bool,
     pub pakai: bool,
+    /// Total yang diberikan Bapeda; None kalau belum diisi
+    pub total: Option<f64>,
     pub ancer: Vec<AncerAncer>,
     pub belanja: Vec<Belanja>,
 }
@@ -84,11 +98,14 @@ fn anggaran_dari_ancer(conn: &Connection, id: i64) -> Hasil<i64> {
 
 pub fn get(conn: &Connection, anggaran_id: i64) -> Hasil<DaftarAncer> {
     let (tahap_awal, pakai) = keadaan(conn, anggaran_id)?;
+    let total = conn
+        .query_row("SELECT total_ancer_ancer FROM anggaran WHERE id = ?1", [anggaran_id], |r| r.get(0))
+        .map_err(s)?;
     let ancer = conn
-        .prepare("SELECT id, kelompok, uraian, pagu FROM ancer_ancer WHERE anggaran_id = ?1 ORDER BY urutan, id")
+        .prepare("SELECT id, kelompok, uraian, pagu, pagu_awal FROM ancer_ancer WHERE anggaran_id = ?1 ORDER BY urutan, id")
         .map_err(s)?
         .query_map([anggaran_id], |r| {
-            Ok(AncerAncer { id: r.get(0)?, kelompok: r.get(1)?, uraian: r.get(2)?, pagu: r.get(3)? })
+            Ok(AncerAncer { id: r.get(0)?, kelompok: r.get(1)?, uraian: r.get(2)?, pagu: r.get(3)?, pagu_awal: r.get(4)? })
         })
         .map_err(s)?
         .collect::<Result<_, _>>()
@@ -134,7 +151,7 @@ pub fn get(conn: &Connection, anggaran_id: i64) -> Hasil<DaftarAncer> {
             ancer_id: r.get(9).map_err(s)?,
         });
     }
-    Ok(DaftarAncer { tahap_awal, pakai, ancer, belanja })
+    Ok(DaftarAncer { tahap_awal, pakai, total, ancer, belanja })
 }
 
 /// Mematikan hanya menyembunyikan: daftar dan penandanya tetap ada saat dinyalakan lagi.
@@ -158,14 +175,55 @@ pub fn tambah(conn: &Connection, anggaran_id: i64, baris: &[BarisAncer]) -> Hasi
     for b in baris {
         let (kelompok, uraian) = bersih(b)?;
         tx.execute(
-            "INSERT INTO ancer_ancer (anggaran_id, kelompok, uraian, pagu, urutan)
-             VALUES (?1, ?2, ?3, ?4, (SELECT COALESCE(MAX(urutan), 0) + 1 FROM ancer_ancer WHERE anggaran_id = ?1))",
+            "INSERT INTO ancer_ancer (anggaran_id, kelompok, uraian, pagu, pagu_awal, urutan)
+             VALUES (?1, ?2, ?3, ?4, ?4, (SELECT COALESCE(MAX(urutan), 0) + 1 FROM ancer_ancer WHERE anggaran_id = ?1))",
             params![anggaran_id, kelompok, uraian, b.pagu],
         )
         .map_err(s)?;
     }
     tx.commit().map_err(s)?;
     Ok(baris.len())
+}
+
+/// Simpan daftar dari Bapeda beserta totalnya. Tanpa baris jumlah, totalnya jumlah semua baris.
+/// Daftar susulan menambah total yang sudah ada.
+pub fn tempel(conn: &Connection, anggaran_id: i64, baris: &[BarisAncer], total: Option<f64>) -> Hasil<usize> {
+    let lama = get(conn, anggaran_id)?;
+    let n = tambah(conn, anggaran_id, baris)?;
+    let baru = total.unwrap_or_else(|| baris.iter().map(|b| b.pagu).sum());
+    if lama.ancer.is_empty() {
+        set_total(conn, anggaran_id, Some(baru))?;
+    } else if let Some(t) = lama.total {
+        set_total(conn, anggaran_id, Some(t + baru))?;
+    }
+    Ok(n)
+}
+
+pub fn set_total(conn: &Connection, anggaran_id: i64, total: Option<f64>) -> Hasil<()> {
+    wajib_tahap_awal(conn, anggaran_id)?;
+    conn.execute("UPDATE anggaran SET total_ancer_ancer = ?2 WHERE id = ?1", params![anggaran_id, total]).map_err(s)?;
+    Ok(())
+}
+
+/// Pindahkan nominal dari satu baris ke baris lain. Totalnya tidak berubah.
+pub fn geser(conn: &Connection, dari: i64, ke: i64, nominal: f64) -> Hasil<()> {
+    let anggaran_id = anggaran_dari_ancer(conn, dari)?;
+    wajib_tahap_awal(conn, anggaran_id)?;
+    if dari == ke || anggaran_dari_ancer(conn, ke)? != anggaran_id {
+        return Err("Pilih ancer-ancer lain di tahun yang sama".into());
+    }
+    if !nominal.is_finite() || nominal <= 0.0 {
+        return Err("Nominal yang digeser belum diisi".into());
+    }
+    let tx = conn.unchecked_transaction().map_err(s)?;
+    let cukup = tx
+        .execute("UPDATE ancer_ancer SET pagu = pagu - ?2 WHERE id = ?1 AND pagu >= ?2", params![dari, nominal])
+        .map_err(s)?;
+    if cukup == 0 {
+        return Err("Nominal yang digeser melebihi ancer-ancer asalnya".into());
+    }
+    tx.execute("UPDATE ancer_ancer SET pagu = pagu + ?2 WHERE id = ?1", params![ke, nominal]).map_err(s)?;
+    tx.commit().map_err(s)
 }
 
 pub fn ubah(conn: &Connection, id: i64, baris: &BarisAncer) -> Hasil<()> {
@@ -266,8 +324,9 @@ fn baca_nominal(teks: &str) -> Option<f64> {
 
 /// Baca baris yang disalin dari spreadsheet Bapeda. Nominalnya kolom angka terakhir dan
 /// uraiannya teks terdekat di kirinya; baris tanpa nominal menjadi nama kelompok.
-pub fn baca_tempelan(teks: &str) -> Hasil<Vec<BarisAncer>> {
+pub fn baca_tempelan(teks: &str) -> Hasil<Tempelan> {
     let mut hasil = Vec::new();
+    let mut total = None;
     let mut kelompok: Option<String> = None;
     let mut pembaca =
         csv::ReaderBuilder::new().has_headers(false).flexible(true).delimiter(b'\t').from_reader(teks.as_bytes());
@@ -298,8 +357,12 @@ pub fn baca_tempelan(teks: &str) -> Hasil<Vec<BarisAncer>> {
             (Some(i), Some(u)) => {
                 let kecil = u.to_lowercase();
                 if kecil.starts_with("jumlah") || kecil.starts_with("total") {
+                    // Jumlah per kelompok ditimpa jumlah keseluruhan di bawahnya
+                    total = baca_nominal(&sel[i]);
                     continue;
                 }
+                // Ada baris lagi sesudah jumlah, jadi itu baru jumlah per kelompok
+                total = None;
                 hasil.push(BarisAncer {
                     kelompok: kelompok.clone(),
                     uraian: u.clone(),
@@ -316,7 +379,7 @@ pub fn baca_tempelan(teks: &str) -> Hasil<Vec<BarisAncer>> {
     if hasil.is_empty() {
         return Err("Tidak ada baris yang berisi uraian dan nominal".into());
     }
-    Ok(hasil)
+    Ok(Tempelan { baris: hasil, total })
 }
 
 #[cfg(test)]
@@ -340,12 +403,15 @@ mod tests {
             1\tGAJI PNS (14 Bulan)\t2,000,000\t\n\tBelanja Operasional :\t\n2\tAlat Tulis Kantor\t16,000\tcatatan\n\
             3\t\"Alat/Bahan Lainnya\n- Sesajen\"\t30,000\n\tJUMLAH TOTAL\t2,046,000\n";
         let b = |k: &str, u: &str, pagu| BarisAncer { kelompok: Some(k.into()), uraian: u.into(), pagu };
-        assert_eq!(baca_tempelan(teks).unwrap(), vec![
+        let t = baca_tempelan(teks).unwrap();
+        assert_eq!(t.total, Some(2_046_000.0));
+        assert_eq!(t.baris, vec![
             b("Gaji dan Tunjangan", "GAJI PNS (14 Bulan)", 2_000_000.0),
             b("Belanja Operasional", "Alat Tulis Kantor", 16_000.0),
             b("Belanja Operasional", "Alat/Bahan Lainnya - Sesajen", 30_000.0),
         ]);
-        assert_eq!(baca_tempelan("Benda Pos: Rp 5.000.000").unwrap()[0].uraian, "Benda Pos");
+        assert_eq!(baca_tempelan("Benda Pos: Rp 5.000.000").unwrap().baris[0].uraian, "Benda Pos");
+        assert_eq!(baca_tempelan("A\t5,000\nJumlah\t5,000\nB\t6,000").unwrap().total, None);
         assert!(baca_tempelan("Renja Tahun 2099").is_err());
         assert!(baca_tempelan("tanpa angka").is_err());
     }
