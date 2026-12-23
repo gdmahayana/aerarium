@@ -59,7 +59,8 @@
   <p class="info">Memuat...</p>
 {:else if !tahunAktif}
   <div class="card" style="padding:48px; text-align:center; max-width:400px; margin:60px auto;">
-    <p class="info" style="margin-bottom:16px;">Belum ada tahun anggaran aktif.</p>
+    <p style="font-size:14px; font-weight:600; margin-bottom:8px;">Selamat datang di Aerarium</p>
+    <p class="info" style="margin-bottom:16px;">Mulai dengan memilih tahun anggaran yang akan disusun.</p>
     <a href="/tahun-anggaran" class="btn btn-primary">Atur Tahun Anggaran</a>
   </div>
 {:else if anggaran && ruang && isi}

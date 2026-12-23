@@ -3,6 +3,7 @@
   import { onMount, untrack } from "svelte";
   import { goto } from "$app/navigation";
   import { page } from "$app/stores";
+  import { tanya } from "$lib/stores/confirm";
   import { toast } from "$lib/stores/toast";
   import type { Jenjang } from "$lib/rekening";
 
@@ -63,7 +64,46 @@
     }
   });
 
+  /** Kode barang yang tersimpan sebagai data sendiri, menurut angka kodenya. Hanya ini yang bisa dihapus. */
+  let barang = $state<Map<string, number>>(new Map());
+  const angkaKode = (k: string) => k.split(".").map(Number).join(".");
+  let idBarang = $derived(barang.get(angkaKode(kode)));
+  let menambah = $state(false);
+  let formBarang = $state({ kode: "", uraian: "" });
+
+  async function tambahBarang() {
+    const k = formBarang.kode.trim(), uraian = formBarang.uraian.trim();
+    // Akun 4 sampai 6 adalah rekening, yang dikelola di Master Data
+    if (!/^[123789](\.\d+)+$/.test(k)) {
+      toast.error("Kode barang diawali angka seperti 1 atau 8 dan dipisah titik. Kode 4 sampai 6 adalah rekening, tambahkan di Master Data.");
+      return;
+    }
+    menyimpan = true;
+    try {
+      await invoke("tambah_kode_barang", { kode: k, uraian });
+      await muatPohon();
+      formBarang = { kode: "", uraian: "" };
+      menambah = false;
+      kata = "";
+      toast.success(`Kode barang ${k} tersimpan`);
+      pilih(k);
+    } catch (e) { toast.error(String(e)); }
+    finally { menyimpan = false; }
+  }
+
+  async function hapusBarang() {
+    const id = idBarang;
+    if (id === undefined || !(await tanya(`Hapus nama kode barang ${kode}? Item SHS dan rincian yang memakainya tidak berubah.`))) return;
+    try {
+      await invoke("hapus_kode_barang", { id });
+      await muatPohon();
+      toast.success("Kode barang dihapus");
+      goto("/kode");
+    } catch (e) { toast.error(String(e)); }
+  }
+
   async function muatPohon() {
+    barang = new Map((await invoke<[number, string, string][]>("get_kode_barang")).map(([id, k]) => [angkaKode(k), id]));
     pohon = await invoke<Simpul[]>("get_pohon_kode", { tahunAnggaranId: tahun!.id });
   }
 
@@ -183,8 +223,20 @@
     <a href="/tahun-anggaran" class="btn btn-primary">Atur Tahun Anggaran</a>
   </div>
 {:else}
-  <input class="input" style="max-width:520px; margin-bottom:16px;" bind:value={kata}
-    placeholder="Cari kode, nama rekening, kelompok barang, atau item SHS..." aria-label="Cari kode" />
+  <div style="display:flex; justify-content:space-between; gap:12px; margin-bottom:16px;">
+    <input class="input" style="max-width:520px;" bind:value={kata}
+      placeholder="Cari kode, nama rekening, kelompok barang, atau item SHS..." aria-label="Cari kode" />
+    <button class="btn btn-ghost" aria-expanded={menambah} onclick={() => menambah = !menambah}>+ Kode barang</button>
+  </div>
+  {#if menambah}
+    <form class="card tambah" onsubmit={(e) => { e.preventDefault(); tambahBarang(); }}>
+      <label style="flex:0 0 200px;">Kode<input class="input" bind:value={formBarang.kode} placeholder="1.1.xx.xx.xx.xxxx" /></label>
+      <label style="flex:1;">Nama kelompok barang<input class="input" bind:value={formBarang.uraian} /></label>
+      <button class="btn btn-primary" disabled={menyimpan || !formBarang.kode.trim() || !formBarang.uraian.trim()}>Simpan</button>
+      <button type="button" class="btn btn-ghost" onclick={() => menambah = false}>Batal</button>
+      <span class="pudar" style="flex-basis:100%;">Biasanya terisi sendiri saat SHS resmi diimpor.</span>
+    </form>
+  {/if}
 
   <div class="dua-kolom">
     <div class="card panel">
@@ -221,6 +273,7 @@
           <div style="display:flex; gap:8px; align-items:center;">
             <span class="kode" style="font-size:13px;">{kode}</span>
             {@render lencana(rinci.jenis)}
+            {#if idBarang !== undefined}<button class="btn btn-ghost" style="margin-left:auto; font-size:11px; padding:4px 10px;" onclick={hapusBarang}>Hapus</button>{/if}
           </div>
           <div style="font-size:16px; font-weight:700; margin-top:4px;">{rinci.jenjang.at(-1)?.uraian ?? "(nama belum ada)"}</div>
           {#if simpul && !rinci.jenjang.at(-1)?.uraian}
@@ -280,6 +333,8 @@
   .kode { font-family: monospace; font-size: 11px; font-weight: 600; color: var(--text-2); white-space: nowrap; }
   .nama { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   .ekor { color: var(--text-2); white-space: nowrap; font-size: 11px; }
+  .tambah { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin-bottom: 16px; padding: 16px; }
+  .tambah label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-2); }
   .pudar { color: var(--text-2); font-size: 11px; }
   .kosong { padding: 10px 16px; color: var(--text-2); }
   .shs { padding: 8px 16px; border-bottom: 1px solid var(--border); }

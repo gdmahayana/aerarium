@@ -93,10 +93,9 @@ aerarium/
 ├── src/ # Frontend Svelte
 │ ├── routes/ # Halaman aplikasi
 │ │ ├── +layout.svelte # Layout utama + sidebar
-│ │ ├── +page.svelte # Dashboard
+│ │ ├── +page.svelte # Mengarahkan ke halaman Anggaran
 │ │ ├── dokumen/ # Manajemen dokumen anggaran
 │ │ ├── ssh/ # Database SHS
-│ │ ├── kode-barang/ # Kode kelompok barang BMD
 │ │ ├── master-data/ # Program/Kegiatan/Sub Kegiatan
 │ │ └── tahun-anggaran/ # Manajemen tahun anggaran
 │ └── lib/
