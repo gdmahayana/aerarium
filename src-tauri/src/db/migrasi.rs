@@ -24,9 +24,10 @@ pub const DAFTAR: &[Migrasi] = &[
     Migrasi { versi: 16, deskripsi: "Hapus harga yang tercatat sebagai rekening", jalankan: v16 },
     Migrasi { versi: 17, deskripsi: "Tag resmi: jenis RKA dan APBD, serta dasar hukum di penetapan", jalankan: v17 },
     Migrasi { versi: 18, deskripsi: "Simpan isi awal uji coba untuk Terapkan per item", jalankan: v18 },
+    Migrasi { versi: 19, deskripsi: "Tag pergeseran DPA dan DPPA beserta persetujuannya", jalankan: v19 },
 ];
 
-pub const VERSI_TERBARU: i64 = 18;
+pub const VERSI_TERBARU: i64 = 19;
 
 pub fn kolom_ada(conn: &Connection, tabel: &str, kolom: &str) -> Result<bool> {
     conn.query_row(
@@ -492,6 +493,41 @@ fn v18(conn: &Connection) -> Result<()> {
         [],
     )? > 0 {}
     Ok(())
+}
+
+/// Seperti v17: CHECK pada `jenis` hanya bisa diubah dengan menyalin tabelnya. Tag yang
+/// sudah ada disalin apa adanya, dan trigger pengunci dibuat lagi oleh `create_tables`.
+fn v19(conn: &Connection) -> Result<()> {
+    if !kolom_ada(conn, "penetapan", "id")? || kolom_ada(conn, "penetapan", "dasar_id")? {
+        return Ok(());
+    }
+    const KOLOM: &str = "id, anggaran_id, jenis, nomor, tanggal, surat_edaran_id, data_json, created_at,
+        perda_nomor, perda_tanggal, perkada_nomor, perkada_tanggal, rekam_id";
+    conn.execute_batch(&format!(r#"
+        CREATE TABLE penetapan_new (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            anggaran_id INTEGER NOT NULL,
+            jenis TEXT NOT NULL CHECK(jenis IN ('RKA','APBD','DPA','DPPA','PERGESERAN_DPA','PERGESERAN_DPPA')),
+            nomor TEXT,
+            tanggal TEXT,
+            surat_edaran_id INTEGER,
+            data_json TEXT NOT NULL,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            perda_nomor TEXT,
+            perda_tanggal TEXT,
+            perkada_nomor TEXT,
+            perkada_tanggal TEXT,
+            rekam_id INTEGER REFERENCES rekam(id),
+            dasar_id INTEGER REFERENCES penetapan(id),
+            pergeseran_ke INTEGER,
+            persetujuan_json TEXT,
+            FOREIGN KEY (anggaran_id) REFERENCES anggaran(id),
+            FOREIGN KEY (surat_edaran_id) REFERENCES surat_edaran(id)
+        );
+        INSERT INTO penetapan_new ({KOLOM}) SELECT {KOLOM} FROM penetapan;
+        DROP TABLE penetapan;
+        ALTER TABLE penetapan_new RENAME TO penetapan;
+    "#))
 }
 
 fn arsipkan_dokumen(conn: &Connection) -> Result<()> {

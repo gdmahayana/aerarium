@@ -275,7 +275,7 @@
         ]);
         const pilihan: PilihanSumber[] = [];
         for (const p of [...pen].reverse()) {
-          const nama = `${p.jenis}${p.nomor ? " " + p.nomor : ""}`;
+          const nama = `${p.nama}${p.nomor ? " " + p.nomor : ""}`;
           pilihan.push({
             kunci: `p${p.id}`, sumber: { jenis: "penetapan", id: p.id }, bisa: p.sampai_item,
             label: `${nama} — ${p.tanggal || formatWaktu(p.created_at)}${!p.sampai_item ? " (format lama, tidak bisa disalin)" : ""}`,

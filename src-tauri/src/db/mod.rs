@@ -7,6 +7,8 @@ mod schema;
 mod tests;
 #[cfg(test)]
 mod tests_ruang_kerja;
+#[cfg(test)]
+mod tests_pergeseran;
 
 pub fn get_db_path() -> PathBuf {
     let mut path = dirs::data_dir().unwrap_or_else(|| PathBuf::from("."));

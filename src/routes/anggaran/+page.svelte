@@ -6,8 +6,9 @@
   import { toast } from "$lib/stores/toast";
   import { formatRp, formatWaktu } from "$lib/format";
   import { ujiCobaAktif, type Rekam } from "$lib/stores/ruang-kerja";
-  import { barisDasar, type Penetapan, type SuratEdaran } from "$lib/tag";
+  import { adalahPergeseran, barisDasar, type Penetapan, type SuratEdaran } from "$lib/tag";
   import BeriTag from "$lib/components/BeriTag.svelte";
+  import CatatPergeseran from "$lib/components/CatatPergeseran.svelte";
   import LencanaTag from "$lib/components/LencanaTag.svelte";
 
   interface TahunAnggaran { id: number; tahun: number; aktif: boolean; }
@@ -225,9 +226,9 @@
       </div>
       {#each penetapan.toReversed() as p (p.id)}
         <div style="display:flex; align-items:flex-start; gap:8px; padding:8px 0; border-bottom:1px solid var(--border);">
-          <LencanaTag jenis={p.jenis} />
+          <LencanaTag tag={p} />
           <div style="flex:1; min-width:0; overflow-wrap:anywhere;">
-            {#if p.jenis === "DPA" || p.jenis === "DPPA"}
+            {#if p.jenis === "DPA" || p.jenis === "DPPA" || (p.nomor && adalahPergeseran(p))}
               <div style="font-size:12px; font-weight:600;">{p.nomor || "(tanpa nomor)"}</div>
             {/if}
             {#each barisDasar(p) as baris}
@@ -276,7 +277,7 @@
             <div style="flex:1; min-width:0;">
               <div style="font-size:13px; font-weight:600; color:var(--text); display:flex; align-items:center; gap:6px; flex-wrap:wrap;">
                 {r.pesan ?? "(tanpa pesan)"}
-                {#each penetapan.filter(p => p.rekam_id === r.id) as p (p.id)}<LencanaTag jenis={p.jenis} />{/each}
+                {#each penetapan.filter(p => p.rekam_id === r.id) as p (p.id)}<LencanaTag tag={p} />{/each}
               </div>
               <div style="font-size:11px; color:var(--text-3); margin-top:2px;">
                 {formatWaktu(r.created_at)} {#if r.tahap}· tahap {tahapConfig[r.tahap]?.label ?? r.tahap}{/if} · {r.ringkasan.jumlah_sub_kegiatan} sub kegiatan · {r.ringkasan.jumlah_item} item
@@ -306,11 +307,18 @@
   <div style="display:flex; gap:10px;">
     <a href="/anggaran/sub" class="btn btn-primary">📋 Susun Rincian Belanja →</a>
     <a href="/anggaran/uji-coba" class="btn btn-ghost">Rekam & Uji Coba</a>
+    <a href="/anggaran/pergeseran" class="btn btn-ghost">⤭ Pergeseran</a>
     <a href="/anggaran/bandingkan" class="btn btn-ghost">⇄ Bandingkan</a>
     <a href="/anggaran/petakan" class="btn btn-ghost">⇢ Petakan SHS Rencana → Resmi</a>
   </div>
 
-  {#if formTag}
+  {#if formTag?.ubah && adalahPergeseran(formTag.ubah)}
+    <CatatPergeseran
+      anggaranId={anggaran.id} ubah={formTag.ubah}
+      onclose={() => formTag = null}
+      onselesai={() => { formTag = null; muat().catch(e => toast.error(String(e))); }}
+    />
+  {:else if formTag}
     <BeriTag
       anggaranId={anggaran.id} {penetapan} {suratEdaran} rekam={formTag.rekam} ubah={formTag.ubah}
       onclose={() => formTag = null}

@@ -99,13 +99,13 @@ pub fn create_tables(conn: &Connection) -> Result<()> {
             FOREIGN KEY (anggaran_id) REFERENCES anggaran(id)
         );
 
-        -- TAG resmi: menandai satu rekam sebagai RKA, APBD, DPA, atau DPPA beserta dasar
-        -- hukumnya. nomor dan tanggal adalah identitas dokumennya: SE untuk RKA, Perda
-        -- untuk APBD, dan pengesahan untuk DPA/DPPA.
+        -- TAG resmi: menandai satu rekam sebagai RKA, APBD, DPA, DPPA, atau pergeserannya
+        -- beserta dasar hukumnya. nomor dan tanggal adalah identitas dokumennya: SE untuk
+        -- RKA, Perda untuk APBD, dan pengesahan untuk lainnya.
         CREATE TABLE IF NOT EXISTS penetapan (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             anggaran_id INTEGER NOT NULL,
-            jenis TEXT NOT NULL CHECK(jenis IN ('RKA','APBD','DPA','DPPA')),
+            jenis TEXT NOT NULL CHECK(jenis IN ('RKA','APBD','DPA','DPPA','PERGESERAN_DPA','PERGESERAN_DPPA')),
             nomor TEXT,
             tanggal TEXT,
             surat_edaran_id INTEGER,
@@ -117,13 +117,18 @@ pub fn create_tables(conn: &Connection) -> Result<()> {
             perkada_tanggal TEXT,
             -- Rekam yang diberi tag; NULL untuk penetapan sebelum migrasi 14
             rekam_id INTEGER REFERENCES rekam(id),
+            -- Tiga kolom berikut hanya untuk pergeseran: tag yang digeser, nomor urutnya
+            -- sejak DPA atau DPPA, dan persetujuan tiap pejabat
+            dasar_id INTEGER REFERENCES penetapan(id),
+            pergeseran_ke INTEGER,
+            persetujuan_json TEXT,
             FOREIGN KEY (anggaran_id) REFERENCES anggaran(id),
             FOREIGN KEY (surat_edaran_id) REFERENCES surat_edaran(id)
         );
 
         -- Yang bisa diperbaiki hanya dasar hukumnya, bukan isi yang diberi tag
         CREATE TRIGGER IF NOT EXISTS penetapan_tidak_bisa_diubah
-        BEFORE UPDATE OF id, anggaran_id, jenis, data_json, created_at, rekam_id ON penetapan
+        BEFORE UPDATE OF id, anggaran_id, jenis, data_json, created_at, rekam_id, dasar_id, pergeseran_ke ON penetapan
         BEGIN
             SELECT RAISE(ABORT, 'Isi tag resmi tidak bisa diubah');
         END;

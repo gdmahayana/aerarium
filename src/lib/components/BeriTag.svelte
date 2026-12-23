@@ -20,7 +20,8 @@
   }
   let { anggaranId, penetapan, suratEdaran, rekam = null, ubah = null, onclose, onselesai }: Props = $props();
 
-  const urutan = Object.keys(JENIS_TAG) as JenisTag[];
+  // Pergeseran dicatat di halamannya sendiri karena penyetujunya dihitung dari isinya
+  const urutan: JenisTag[] = ["RKA", "APBD", "DPA", "DPPA"];
 
   function terakhir(...jenis: JenisTag[]) {
     return penetapan.findLast(p => jenis.includes(p.jenis));
@@ -69,7 +70,7 @@
   async function simpan() {
     menyimpan = true;
     try {
-      const dasar: DasarHukum = { ...f };
+      const dasar: DasarHukum = { ...f, persetujuan: [] };
       if (ubah) {
         await invoke("perbaiki_dasar_hukum", { id: ubah.id, dasar });
         toast.success(`Dasar hukum ${jenis} diperbaiki`);
@@ -111,7 +112,7 @@
             onclick={() => { jenis = j; f = isiAwal(j); }}>{j}</button>
         {/each}
       </div>
-      <p>{JENIS_TAG[jenis].arti}.</p>
+      <p>{JENIS_TAG[jenis].arti}. Untuk pergeseran, buka halaman <a href="/anggaran/pergeseran" onclick={onclose}>Pergeseran</a>.</p>
     {/if}
 
     {#if jenis === "RKA"}
@@ -153,6 +154,7 @@
 <style>
   form { display: flex; flex-direction: column; gap: 12px; }
   p { margin: 0; font-size: 12px; line-height: 1.5; color: var(--text-2); }
+  a { color: var(--accent); }
   .perhatian { color: #d97706; }
   .jenis { display: flex; gap: 6px; }
   label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-2); }

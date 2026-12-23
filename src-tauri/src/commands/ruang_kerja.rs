@@ -345,7 +345,7 @@ pub fn uji_coba_aktif(conn: &Connection, anggaran_id: i64) -> Hasil<Option<i64>>
 }
 
 /// Isi anggaran utama, baik sedang dikerjakan maupun sedang disimpan.
-fn isi_utama(conn: &Connection, anggaran_id: i64) -> Hasil<Isi> {
+pub(super) fn isi_utama(conn: &Connection, anggaran_id: i64) -> Hasil<Isi> {
     if uji_coba_aktif(conn, anggaran_id)?.is_none() {
         return baca_isi(conn, anggaran_id);
     }
@@ -353,6 +353,18 @@ fn isi_utama(conn: &Connection, anggaran_id: i64) -> Hasil<Isi> {
         .query_row("SELECT isi_utama_json FROM anggaran WHERE id = ?1", [anggaran_id], |r| r.get(0))
         .map_err(s)?;
     dari_json(&json.ok_or("Isi anggaran utama tidak ditemukan")?)
+}
+
+/// Isi uji coba, baik sedang dikerjakan maupun sedang disimpan.
+pub(super) fn isi_uji_coba(conn: &Connection, id: i64) -> Hasil<(UjiCoba, Isi)> {
+    let u = uji_coba_by_id(conn, id)?;
+    if uji_coba_aktif(conn, u.anggaran_id)? == Some(id) {
+        let isi = baca_isi(conn, u.anggaran_id)?;
+        return Ok((u, isi));
+    }
+    let json: String =
+        conn.query_row("SELECT data_json FROM uji_coba WHERE id = ?1", [id], |r| r.get(0)).map_err(s)?;
+    Ok((u, dari_json(&json)?))
 }
 
 fn simpan_isi_uji_coba(conn: &Connection, id: i64, isi: &Isi) -> Hasil<()> {

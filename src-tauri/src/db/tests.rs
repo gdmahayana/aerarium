@@ -365,6 +365,9 @@ fn rekam_bercabang_v13_mendapat_jenis_tanpa_kehilangan_cabang() {
         DROP TABLE rekam;
         DROP TRIGGER penetapan_tidak_bisa_diubah;
         ALTER TABLE penetapan DROP COLUMN rekam_id;
+        ALTER TABLE penetapan DROP COLUMN dasar_id;
+        ALTER TABLE penetapan DROP COLUMN pergeseran_ke;
+        ALTER TABLE penetapan DROP COLUMN persetujuan_json;
         CREATE TABLE rekam (
             id INTEGER PRIMARY KEY AUTOINCREMENT, anggaran_id INTEGER NOT NULL, uji_coba_id INTEGER,
             induk_id INTEGER, pesan TEXT, otomatis INTEGER NOT NULL DEFAULT 0, data_json TEXT NOT NULL,

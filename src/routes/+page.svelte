@@ -105,7 +105,7 @@
       {:else}
         {#each penetapan as p}
           <div style="display:flex; align-items:center; gap:8px; margin-bottom:6px;">
-            <LencanaTag jenis={p.jenis} />
+            <LencanaTag tag={p} />
             <span style="font-size:12px; color:var(--text-2);">{p.nomor || '(tanpa nomor)'}</span>
             <span style="font-size:11px; color:var(--text-3);">{formatTanggal(p.tanggal) || p.created_at.slice(0,10)}</span>
           </div>

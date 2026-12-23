@@ -21,16 +21,20 @@ use crate::models::ruang_kerja::Isi;
 pub enum Sumber {
     /// Kondisi kerja saat ini
     Sekarang { anggaran_id: i64 },
+    /// Anggaran utama, juga saat yang sedang dikerjakan sebuah uji coba
+    Utama { anggaran_id: i64 },
+    #[serde(rename = "uji_coba")]
+    UjiCoba { id: i64 },
     Rekam { id: i64 },
     Penetapan { id: i64 },
 }
 
-struct Sisi {
+pub(super) struct Sisi {
     label: String,
-    anggaran_id: i64,
-    data: Value,
+    pub(super) anggaran_id: i64,
+    pub(super) data: Value,
     /// Isi sampai item? (false untuk penetapan format lama)
-    penuh: bool,
+    pub(super) penuh: bool,
 }
 
 /// Isi anggaran sebagai pohon JSON, dengan `total` di setiap tingkat.
@@ -59,7 +63,7 @@ fn ke_pohon(isi: &Isi) -> Result<Value, String> {
     Ok(data)
 }
 
-fn muat_sisi(conn: &Connection, sumber: &Sumber) -> Result<Sisi, String> {
+pub(super) fn muat_sisi(conn: &Connection, sumber: &Sumber) -> Result<Sisi, String> {
     match sumber {
         Sumber::Sekarang { anggaran_id } => {
             let label = match ruang_kerja::get_uji_coba_aktif(conn, *anggaran_id)? {
@@ -68,6 +72,15 @@ fn muat_sisi(conn: &Connection, sumber: &Sumber) -> Result<Sisi, String> {
             };
             let data = ke_pohon(&ruang_kerja::baca_isi(conn, *anggaran_id)?)?;
             Ok(Sisi { label, anggaran_id: *anggaran_id, data, penuh: true })
+        }
+        Sumber::Utama { anggaran_id } => {
+            let data = ke_pohon(&ruang_kerja::isi_utama(conn, *anggaran_id)?)?;
+            Ok(Sisi { label: "Anggaran utama".into(), anggaran_id: *anggaran_id, data, penuh: true })
+        }
+        Sumber::UjiCoba { id } => {
+            let (u, isi) = ruang_kerja::isi_uji_coba(conn, *id)?;
+            let label = format!("Uji coba \"{}\"", u.nama);
+            Ok(Sisi { label, anggaran_id: u.anggaran_id, data: ke_pohon(&isi)?, penuh: true })
         }
         Sumber::Rekam { id } => {
             let (r, isi) = ruang_kerja::rekam_by_id(conn, *id)?;
@@ -83,8 +96,8 @@ fn muat_sisi(conn: &Connection, sumber: &Sumber) -> Result<Sisi, String> {
                 serde_json::from_str(&json).map_err(|e| e.to_string())?
             };
             let label = match p.dasar.nomor.filter(|n| !n.is_empty()) {
-                Some(n) => format!("{} {}", p.jenis, n),
-                None => p.jenis,
+                Some(n) => format!("{} {}", p.nama, n),
+                None => p.nama,
             };
             Ok(Sisi { label, anggaran_id: p.anggaran_id, data, penuh: p.sampai_item })
         }
@@ -379,18 +392,21 @@ fn bandingkan_tingkat(
     }
     let ka = berkunci(tingkat, a, anggaran_sama);
     let kb = berkunci(tingkat, b, anggaran_sama);
-    let peta_b: std::collections::HashMap<&str, &Value> = kb.iter().map(|(k, v)| (k.as_str(), *v)).collect();
-    let kunci_a: std::collections::HashSet<&str> = ka.iter().map(|(k, _)| k.as_str()).collect();
+    let peta_b: HashMap<&str, &Value> = kb.iter().map(|(k, v)| (k.as_str(), *v)).collect();
+    let kunci_a: HashSet<&str> = ka.iter().map(|(k, _)| k.as_str()).collect();
+    let mut sisa_b: Vec<&Value> =
+        kb.iter().filter(|(k, _)| !kunci_a.contains(k.as_str())).map(|(_, v)| *v).collect();
 
-    let mut urutan: Vec<(Option<&Value>, Option<&Value>)> = ka
-        .iter()
-        .map(|(k, va)| (Some(*va), peta_b.get(k.as_str()).copied()))
-        .collect();
-    for (k, vb) in &kb {
-        if !kunci_a.contains(k.as_str()) {
-            urutan.push((None, Some(*vb)));
-        }
+    let mut urutan: Vec<(Option<&Value>, Option<&Value>)> = Vec::new();
+    for (k, va) in &ka {
+        // Id berganti kalau rinciannya diimpor atau diketik ulang; kenali dari uraiannya
+        let vb = peta_b.get(k.as_str()).copied().or_else(|| {
+            let i = sisa_b.iter().position(|vb| kunci(tingkat, vb, false) == kunci(tingkat, va, false))?;
+            Some(sisa_b.remove(i))
+        });
+        urutan.push((Some(*va), vb));
     }
+    urutan.extend(sisa_b.into_iter().map(|vb| (None, Some(vb))));
 
     let t = &TINGKAT[tingkat];
     urutan
@@ -422,6 +438,11 @@ fn simpul(
             (Some(a), Some(b)) => perubahan_item(a, b),
             _ => isi_item(wakil, va.is_none()),
         };
+    }
+    if let (2 | 3, Some(a), Some(b)) = (tingkat, va, vb) {
+        if teks(a, "label") != teks(b, "label") {
+            perubahan.push(format!("nama \"{}\" → \"{}\"", teks(a, "label"), teks(b, "label")));
+        }
     }
     if tingkat == 0 {
         if let (Some(a), Some(b)) = (va, vb) {
@@ -491,8 +512,10 @@ fn jumlah(data: &Value, k: &str) -> f64 {
 }
 
 pub fn bandingkan(conn: &Connection, a: Sumber, b: Sumber) -> Result<HasilBandingkan, String> {
-    let mut sa = muat_sisi(conn, &a)?;
-    let mut sb = muat_sisi(conn, &b)?;
+    bandingkan_sisi(conn, muat_sisi(conn, &a)?, muat_sisi(conn, &b)?)
+}
+
+pub(super) fn bandingkan_sisi(conn: &Connection, mut sa: Sisi, mut sb: Sisi) -> Result<HasilBandingkan, String> {
     let kamus = Kamus::muat(conn).map_err(|e| e.to_string())?;
     lengkapi_nama(&mut sa.data, &kamus);
     lengkapi_nama(&mut sb.data, &kamus);
