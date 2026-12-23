@@ -15,6 +15,11 @@ use super::ruang_kerja;
 /// Tunjangan ASN (5.1.01.01) dan Tambahan Penghasilan ASN (5.1.01.02).
 pub const REKENING_GAJI: &str = "r.kode GLOB '5.1.01.0[12]*'";
 
+/// Sama seperti `REKENING_GAJI`, untuk kode yang sudah dibaca.
+pub fn rekening_gaji(kode: &str) -> bool {
+    kode.starts_with("5.1.01.01") || kode.starts_with("5.1.01.02")
+}
+
 /// Item `ri` sampai sub kegiatan `ask`, dengan rekeningnya `r`.
 const ITEM_SAMPAI_SUB: &str = "rincian_item ri
     JOIN rincian_keterangan rk ON rk.id = ri.rincian_keterangan_id
@@ -281,6 +286,74 @@ pub fn hapus_shs(conn: &Connection, ids: &[i64]) -> Result<usize, String> {
     hapus().map_err(|e| e.to_string())
 }
 
+
+// ── Kode untuk pencarian di SIPD ─────────────────────────────────────────────
+
+/// Kode sebuah SHS, untuk mencari barangnya saat menginput di SIPD.
+#[derive(Debug, Serialize, Clone, PartialEq)]
+pub struct KodeShs {
+    pub kode: String,
+    pub kode_kelompok: Option<String>,
+    pub uraian_kelompok: Option<String>,
+    pub id_sipd: Option<String>,
+    /// false = SHS rencana, yang kodenya dibuat sendiri dan tidak ada di SIPD
+    pub resmi: bool,
+    /// Kode SHS resmi lain yang uraian, spesifikasi, satuan, dan harganya sama. Bila ada,
+    /// tautan otomatis tidak bisa memastikan mana yang dipakai di SIPD.
+    pub kode_lain: Vec<String>,
+}
+
+/// Kode untuk SHS dengan id tersebut. SHS yang sudah dihapus tidak ikut.
+pub fn kode_shs(conn: &Connection, ids: &HashSet<i64>) -> rusqlite::Result<HashMap<i64, KodeShs>> {
+    if ids.is_empty() {
+        return Ok(HashMap::new());
+    }
+    type Isi = (i64, (String, String, String), i64);
+    let mut hasil: HashMap<i64, (Isi, KodeShs)> = HashMap::new();
+    let mut resmi_sama: HashMap<Isi, Vec<String>> = HashMap::new();
+    let mut stmt = conn.prepare(
+        "SELECT id, tahun_anggaran_id, uraian, COALESCE(spesifikasi, ''), satuan, harga, sumber = 'resmi',
+                kode, NULLIF(kode_kelompok, ''), NULLIF(uraian_kelompok, ''), NULLIF(id_sipd, '')
+         FROM shs ORDER BY id",
+    )?;
+    let mut baris = stmt.query([])?;
+    while let Some(r) = baris.next()? {
+        let harga: f64 = r.get(5)?;
+        let isi = (
+            r.get(1)?,
+            kunci(&r.get::<_, String>(2)?, &r.get::<_, String>(3)?, &r.get::<_, String>(4)?),
+            (harga * 100.0).round() as i64,
+        );
+        let (id, resmi, kode): (i64, bool, String) = (r.get(0)?, r.get(6)?, r.get(7)?);
+        if resmi {
+            let daftar = resmi_sama.entry(isi.clone()).or_default();
+            if !daftar.contains(&kode) {
+                daftar.push(kode.clone());
+            }
+        }
+        if ids.contains(&id) {
+            let k = KodeShs {
+                kode,
+                kode_kelompok: r.get(8)?,
+                uraian_kelompok: r.get(9)?,
+                id_sipd: r.get(10)?,
+                resmi,
+                kode_lain: Vec::new(),
+            };
+            hasil.insert(id, (isi, k));
+        }
+    }
+    Ok(hasil
+        .into_iter()
+        .map(|(id, (isi, mut k))| {
+            if k.resmi {
+                k.kode_lain = resmi_sama[&isi].iter().filter(|x| **x != k.kode).cloned().collect();
+            }
+            (id, k)
+        })
+        .collect())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -323,6 +396,25 @@ mod tests {
     fn tautan(conn: &Connection) -> Vec<Option<i64>> {
         conn.prepare("SELECT shs_id FROM rincian_item ORDER BY id").unwrap()
             .query_map([], |r| r.get(0)).unwrap().collect::<rusqlite::Result<_>>().unwrap()
+    }
+
+    #[test]
+    fn kode_shs_menandai_kode_kembar_dan_shs_rencana() {
+        let conn = db();
+        conn.execute_batch("
+            INSERT INTO shs (id, tahun_anggaran_id, sumber, kode, kode_kelompok, uraian, spesifikasi, satuan, harga) VALUES
+                (10, 1, 'resmi', '1.1.12.01.0001', '1.1.12.01', 'Pena', '-', 'Buah', 10),
+                (11, 1, 'resmi', '1.1.12.02.0001', '1.1.12.02', 'pena', NULL, 'Buah', 10),
+                (12, 1, 'resmi', '1.1.12.03.0001', '1.1.12.03', 'Pena', NULL, 'Buah', 15),
+                (13, 2, 'resmi', '1.1.12.04.0001', '1.1.12.04', 'Pena', NULL, 'Buah', 10);
+        ").unwrap();
+        let k = kode_shs(&conn, &HashSet::from([1, 10, 12, 999])).unwrap();
+        assert_eq!(k.len(), 3);
+        assert_eq!(k[&10].kode, "1.1.12.01.0001");
+        assert_eq!(k[&10].kode_kelompok.as_deref(), Some("1.1.12.01"));
+        assert_eq!(k[&10].kode_lain, ["1.1.12.02.0001"]);
+        assert!(k[&12].kode_lain.is_empty());
+        assert!(!k[&1].resmi);
     }
 
     #[test]

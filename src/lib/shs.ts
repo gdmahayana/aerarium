@@ -10,6 +10,17 @@ export interface Shs {
   kode_rekening: string | null;
 }
 
+/** Kode SHS untuk pencarian di SIPD. */
+export interface KodeShs {
+  kode: string;
+  kode_kelompok: string | null;
+  uraian_kelompok: string | null;
+  id_sipd: string | null;
+  resmi: boolean;
+  /** Kode SHS resmi lain yang isi dan harganya sama */
+  kode_lain: string[];
+}
+
 /** SHS yang sedang dipakai sebuah item. */
 export type ShsDipakai = Pick<Shs, "id" | "sumber" | "kode" | "uraian" | "satuan" | "harga">;
 

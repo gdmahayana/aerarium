@@ -4,6 +4,8 @@
   import { onMount } from "svelte";
   import { page } from "$app/stores";
   import { barisInduk, type Jenjang } from "$lib/rekening";
+  import type { KodeShs as Kode } from "$lib/shs";
+  import KodeShs from "$lib/components/KodeShs.svelte";
 
   interface RincianItem {
     id: number;
@@ -16,7 +18,7 @@
     koef4: number | null; satuan4: string | null;
     harga: number;
     ppn: number;
-    shs_kode: string | null;
+    shs_id: number | null;
     realisasi: number;
     dikunci: boolean;
   }
@@ -27,6 +29,7 @@
   const sid = $derived(Number($page.params.sid));
 
   let rekeningList = $state<RincianRekening[]>([]);
+  let kodeShs = $state<Record<number, Kode>>({});
   let loading = $state(true);
 
   function formatRp(n: number) {
@@ -64,6 +67,8 @@
         }
         result.push({ ...rek, pengelompokanList });
       }
+      const ids = result.flatMap(r => r.pengelompokanList.flatMap(p => p.keteranganList.flatMap(k => k.items.flatMap(i => i.shs_id ?? []))));
+      kodeShs = await invoke<Record<number, Kode>>("get_kode_shs", { ids });
       rekeningList = result;
     } catch(e) { toast.error(String(e)); }
     finally { loading = false; }
@@ -105,13 +110,6 @@
           {#each ket.items as item, idx}
             <div style="display:flex; align-items:flex-start; gap:12px; padding:10px 16px 10px 64px; border-bottom:1px solid var(--border); {idx % 2 === 0 ? '' : 'background:rgba(255,255,255,0.01);'}">
               <div style="min-width:20px; font-size:11px; color:var(--text-3); padding-top:2px;">{idx + 1}</div>
-              <div style="min-width:160px;">
-                {#if item.shs_kode}
-                  <div style="font-size:10px; font-family:monospace; background:var(--surface-2); border:1px solid var(--border); border-radius:3px; padding:2px 6px; color:var(--text-3); display:inline-block; margin-bottom:3px;">{item.shs_kode}</div>
-                {:else}
-                  <div style="font-size:10px; color:var(--text-3); font-style:italic; margin-bottom:3px;">— tanpa SHS</div>
-                {/if}
-              </div>
               <div style="flex:1;">
                 <div style="font-size:13px; font-weight:500; color:var(--text);">{item.uraian}</div>
                 {#if item.spesifikasi}
@@ -120,6 +118,11 @@
                 <div style="font-size:11px; color:var(--text-3); margin-top:3px; font-family:monospace;">
                   {koefString(item)} × {formatRp(item.harga)}{item.ppn > 0 ? " +PPN" : ""}
                 </div>
+                {#if item.shs_id !== null && kodeShs[item.shs_id]}
+                  <KodeShs shs={kodeShs[item.shs_id]} />
+                {:else}
+                  <div style="font-size:11px; color:var(--text-3); margin-top:4px;">Tanpa SHS</div>
+                {/if}
               </div>
               <div style="min-width:120px; text-align:right;">
                 <div style="font-size:13px; font-weight:600; color:var(--text);">{formatRp(totalItemCalc(item))}</div>
