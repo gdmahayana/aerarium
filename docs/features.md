@@ -104,7 +104,8 @@ Tag hanya bisa dibuat kalau dasar hukumnya lengkap:
 Status: ✅ (pengelolaan anggaran kas 📋, baru diingatkan)
 
 Membaca apa yang bergeser dari DPA, DPPA, atau pergeseran terakhir ke uji coba atau anggaran
-utama, lalu menunjukkan penyetujunya (Anggaran → Pergeseran). Dasarnya Permendagri 77/2020,
+utama, lalu menunjukkan penyetujunya. Tombol **Geser anggaran** dan riwayatnya ada di halaman
+Anggaran; halaman Pergeseran hanya terbuka untuk memproses satu pergeseran. Dasarnya Permendagri 77/2020,
 Lampiran, hlm. 332–334:
 
 | Yang bergeser | Penyetuju |

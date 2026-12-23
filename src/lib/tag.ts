@@ -66,6 +66,16 @@ export const JENIS_TAG: Record<JenisTag, { warna: string; arti: string }> = {
 
 export const adalahPergeseran = (p: { jenis: JenisTag }) => p.jenis.startsWith("PERGESERAN_");
 
+/** DPA, DPPA, dan pergeserannya (terlama dulu), serta nama pergeseran berikutnya. */
+export function urutanPergeseran(penetapan: Penetapan[]) {
+  const riwayat = penetapan.filter(p => p.jenis !== "RKA" && p.jenis !== "APBD");
+  /** Titik awal resmi pergeseran berikutnya */
+  const resmi = riwayat.at(-1) ?? null;
+  const jenis: JenisTag = resmi?.jenis.endsWith("DPPA") ? "PERGESERAN_DPPA" : "PERGESERAN_DPA";
+  const ke = resmi && adalahPergeseran(resmi) ? Number(resmi.nama.split(" ").at(-1)) + 1 : 1;
+  return { riwayat, resmi, jenis, nama: `Pergeseran ${jenis === "PERGESERAN_DPPA" ? "DPPA" : "DPA"} ${ke}` };
+}
+
 /** "2026-12-30" menjadi "30 Des 2026" */
 export function formatTanggal(s: string | null) {
   if (!s) return "";

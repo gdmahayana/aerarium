@@ -112,7 +112,7 @@
             onclick={() => { jenis = j; f = isiAwal(j); }}>{j}</button>
         {/each}
       </div>
-      <p>{JENIS_TAG[jenis].arti}. Untuk pergeseran, buka halaman <a href="/anggaran/pergeseran" onclick={onclose}>Pergeseran</a>.</p>
+      <p>{JENIS_TAG[jenis].arti}. Untuk pergeseran, pakai tombol Geser anggaran di halaman ini.</p>
     {/if}
 
     {#if jenis === "RKA"}
