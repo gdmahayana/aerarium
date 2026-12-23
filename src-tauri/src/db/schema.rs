@@ -33,6 +33,8 @@ pub fn create_tables(conn: &Connection) -> Result<()> {
             uji_coba_aktif_id INTEGER REFERENCES uji_coba(id),
             -- Isi anggaran utama selama uji coba dimuat; NULL di luar itu
             isi_utama_json TEXT,
+            -- Perencana memilih menandai rincian dengan ancer-ancer pagu di tahap awal
+            pakai_ancer_ancer INTEGER NOT NULL DEFAULT 0,
             FOREIGN KEY (tahun_anggaran_id) REFERENCES tahun_anggaran(id)
         );
 
@@ -302,6 +304,28 @@ pub fn create_tables(conn: &Connection) -> Result<()> {
         );
 
         CREATE INDEX IF NOT EXISTS idx_rincian_item_shs ON rincian_item(shs_id);
+
+        -- Ancer-ancer pagu dari Bapeda per uraian belanja, hanya untuk tahap sebelum RKA
+        CREATE TABLE IF NOT EXISTS ancer_ancer (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            anggaran_id INTEGER NOT NULL,
+            kelompok TEXT,
+            uraian TEXT NOT NULL,
+            pagu REAL NOT NULL DEFAULT 0,
+            urutan INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (anggaran_id) REFERENCES anggaran(id)
+        );
+
+        -- Item memakai ancer-ancer mana. item_id sengaja tanpa foreign key: item dihapus lalu
+        -- dimuat lagi dengan id yang sama saat berpindah uji coba, dan penandanya harus bertahan.
+        CREATE TABLE IF NOT EXISTS ancer_ancer_item (
+            item_id INTEGER PRIMARY KEY,
+            ancer_ancer_id INTEGER NOT NULL,
+            FOREIGN KEY (ancer_ancer_id) REFERENCES ancer_ancer(id) ON DELETE CASCADE
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_ancer_ancer_item ON ancer_ancer_item(ancer_ancer_id);
 
         -- Audit trail: setiap perubahan rincian tercatat
         CREATE TABLE IF NOT EXISTS jejak_rekam (

@@ -56,6 +56,8 @@
   let anggaran = $state<Anggaran | null>(null);
   let askList = $state<AnggaranSubKegiatan[]>([]);
   let selisihShs = $state<SelisihShs>();
+  // Ancer-ancer hanya untuk tahap sebelum RKA
+  let tahapAwal = $state(false);
   let ringkasan = $state<Record<number, RingkasanSub>>({});
   let mskAktif = $state<MasterSubKegiatan[]>([]);
   let loading = $state(true);
@@ -73,6 +75,7 @@
       if (tahunAktif) {
         anggaran = await invoke<Anggaran>("get_anggaran", { tahunAnggaranId: tahunAktif.id });
         if (anggaran) await muat();
+        tahapAwal = (await invoke<{ tahap_awal: boolean }>("get_ancer_ancer", { anggaranId: anggaran.id })).tahap_awal;
       }
     } catch(e) { toast.error(String(e)); }
     finally { loading = false; }
@@ -399,6 +402,7 @@
       {#if semuaTahun.length > 1}
         <button onclick={bukaSalin} class="btn btn-ghost" style="font-size:12px;">Salin dari tahun lain</button>
       {/if}
+      {#if tahapAwal}<a href="/anggaran/sub/ancer-ancer" class="btn btn-ghost" style="font-size:12px;">Ancer-ancer pagu</a>{/if}
       <button onclick={pilihFilePagu} class="btn btn-ghost" style="font-size:12px;">Impor Pagu (CSV)</button>
       <button onclick={pilihFileRincian} class="btn btn-ghost" style="font-size:12px;">Impor Rincian (CSV)</button>
       <button onclick={() => showForm = !showForm} class="btn btn-primary" style="font-size:12px;">+ Tambah Sub Kegiatan</button>

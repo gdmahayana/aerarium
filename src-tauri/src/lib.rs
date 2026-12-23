@@ -2,6 +2,7 @@ mod db;
 mod commands;
 mod models;
 
+use commands::ancer_ancer;
 use commands::anggaran as ang;
 use commands::import_ssh::{
     import_shs_from_excel, get_shs as get_shs_cmd, search_shs as search_shs_cmd,
@@ -499,6 +500,49 @@ fn hapus_master_sub_kegiatan(id: i64) -> Result<(), String> {
     keg::hapus_master_sub_kegiatan(&conn, id)
 }
 
+// ── Ancer-ancer Pagu ─────────────────────────────────────────────────────────
+
+#[tauri::command]
+fn get_ancer_ancer(anggaran_id: i64) -> Result<ancer_ancer::DaftarAncer, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    ancer_ancer::get(&conn, anggaran_id)
+}
+
+#[tauri::command]
+fn set_pakai_ancer_ancer(anggaran_id: i64, pakai: bool) -> Result<(), String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    ancer_ancer::set_pakai(&conn, anggaran_id, pakai)
+}
+
+#[tauri::command]
+fn baca_tempelan_ancer_ancer(teks: String) -> Result<Vec<ancer_ancer::BarisAncer>, String> {
+    ancer_ancer::baca_tempelan(&teks)
+}
+
+#[tauri::command]
+fn tambah_ancer_ancer(anggaran_id: i64, baris: Vec<ancer_ancer::BarisAncer>) -> Result<usize, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    ancer_ancer::tambah(&conn, anggaran_id, &baris)
+}
+
+#[tauri::command]
+fn ubah_ancer_ancer(id: i64, baris: ancer_ancer::BarisAncer) -> Result<(), String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    ancer_ancer::ubah(&conn, id, &baris)
+}
+
+#[tauri::command]
+fn hapus_ancer_ancer(id: i64) -> Result<(), String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    ancer_ancer::hapus(&conn, id)
+}
+
+#[tauri::command]
+fn tandai_ancer_ancer(anggaran_id: i64, item_ids: Vec<i64>, ancer_id: Option<i64>) -> Result<(), String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    ancer_ancer::tandai(&conn, anggaran_id, &item_ids, ancer_id)
+}
+
 // ── Anggaran Sub Kegiatan ─────────────────────────────────────────────────────
 
 #[tauri::command]
@@ -825,6 +869,14 @@ pub fn run() {
             periksa_nomenklatur,
             impor_nomenklatur,
             hapus_master_sub_kegiatan,
+            // Ancer-ancer Pagu
+            get_ancer_ancer,
+            set_pakai_ancer_ancer,
+            baca_tempelan_ancer_ancer,
+            tambah_ancer_ancer,
+            ubah_ancer_ancer,
+            hapus_ancer_ancer,
+            tandai_ancer_ancer,
             // Anggaran Sub Kegiatan
             get_anggaran_sub_kegiatan,
             tambah_anggaran_sub_kegiatan,

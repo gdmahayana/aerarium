@@ -9,6 +9,8 @@ mod tests;
 mod tests_ruang_kerja;
 #[cfg(test)]
 mod tests_pergeseran;
+#[cfg(test)]
+mod tests_ancer_ancer;
 
 pub fn get_db_path() -> PathBuf {
     let mut path = dirs::data_dir().unwrap_or_else(|| PathBuf::from("."));

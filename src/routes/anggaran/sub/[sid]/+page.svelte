@@ -12,6 +12,7 @@
   import InputRupiah from "$lib/components/InputRupiah.svelte";
   import { daftarSub } from "$lib/stores/daftar-sub.svelte";
   import { page } from "$app/stores";
+  import { melebihi, terpakai, tulisPersen, type DaftarAncer } from "$lib/ancer";
 
   interface RincianItem {
     id: number;
@@ -112,6 +113,10 @@
   let bebasShs = $state(false);
   let tahapAnggaran = $state("");
   let adaPenetapan = $state(false);
+  let anggaranId = $state<number | null>(null);
+  /** Hanya terisi bila perencana memakai ancer-ancer dan belum masuk RKA */
+  let ancer = $state<DaftarAncer | null>(null);
+  let ancerTerpakai = $derived(terpakai(ancer?.belanja ?? []));
   let paguSub = $state(0);
   let urutanSub = $state<{ id: number; kode: string; uraian: string }[]>([]);
   let posisiSub = $derived(urutanSub.findIndex(s => s.id === subId));
@@ -219,7 +224,26 @@
       if (untuk !== subId) return;
       kodeShs = kode;
       rekeningList = result;
+      await muatAncer();
     } catch(e) { toast.error(String(e)); }
+  }
+
+  async function muatAncer() {
+    if (anggaranId === null) return;
+    const d = await invoke<DaftarAncer>("get_ancer_ancer", { anggaranId });
+    ancer = d.tahap_awal && d.pakai && d.ancer.length ? d : null;
+  }
+
+  /** Ancer-ancer yang dipakai item di satu rekening; null berarti ada yang belum ditandai */
+  const ancerRekening = (rek: RincianRekening) =>
+    [...new Set(ancer?.belanja.find(b => b.rincian_rekening_id === rek.id)?.item.map(i => i.ancer_id) ?? [])];
+
+  async function tandaiRekening(rek: RincianRekening, nilai: string) {
+    try {
+      const itemIds = rek.pengelompokanList.flatMap(p => p.keteranganList.flatMap(k => k.items.map(i => i.id)));
+      await invoke("tandai_ancer_ancer", { anggaranId, itemIds, ancerId: nilai ? Number(nilai) : null });
+    } catch(e) { toast.error(String(e)); }
+    await muatAncer();
   }
 
   /** Pagu, nama, dan urutan sub kegiatan ini di anggaran. */
@@ -229,6 +253,8 @@
     tahunAktifId = ta.id;
     const ang = await invoke<{ id: number; tahap: string }>("get_anggaran", { tahunAnggaranId: ta.id });
     tahapAnggaran = ang.tahap;
+    anggaranId = ang.id;
+    await muatAncer();
     const [askList, ringk, penetapan] = await Promise.all([
       invoke<{ id: number; bebas_shs: boolean; pagu: number }[]>("get_anggaran_sub_kegiatan", { anggaranId: ang.id }),
       invoke<{ anggaran_sub_kegiatan_id: number; kode: string; uraian: string }[]>("get_ringkasan_sub_kegiatan", { anggaranId: ang.id }),
@@ -775,6 +801,23 @@
         </div>
       </div>
 
+      {#if ancer && jumlahItem(rek) > 0}
+        {@const dipakai = ancerRekening(rek)}
+        <div class="ancer">
+          <label for="ancer-{rek.id}">Ancer-ancer</label>
+          <select id="ancer-{rek.id}" class="input" value={dipakai.length > 1 ? "campur" : String(dipakai[0] ?? "")}
+            onchange={(e) => tandaiRekening(rek, e.currentTarget.value)}>
+            <option value="">Belum ditandai</option>
+            {#if dipakai.length > 1}<option value="campur" disabled>Berbeda tiap item</option>{/if}
+            {#each ancer.ancer as a (a.id)}<option value={String(a.id)}>{a.uraian}</option>{/each}
+          </select>
+          {#each ancer.ancer.filter(a => dipakai.includes(a.id)) as a (a.id)}
+            {@const n = ancerTerpakai.get(a.id) ?? 0}
+            <a href="/anggaran/sub/ancer-ancer" class:lebih={melebihi(n, a.pagu)}>{dipakai.length > 1 ? `${a.uraian} ` : ""}terpakai {tulisPersen(n, a.pagu)} dari {formatRp(a.pagu)}</a>
+          {/each}
+        </div>
+      {/if}
+
       <!-- Form Pengelompokan -->
       {#if showFormPg && activeRekId === rek.id}
         <div style="padding:12px 20px; border-bottom:1px solid var(--border); background:var(--surface-2);">
@@ -910,5 +953,8 @@
     display: flex; flex: 1; align-items: baseline; gap: 10px; min-width: 0; padding: 0; border: none;
     background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
   }
+  .ancer { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 8px 20px; border-bottom: 1px solid var(--border); font-size: 12px; color: var(--text-2); }
+  .ancer .input { width: 300px; padding-top: 4px; padding-bottom: 4px; font-size: 12px; }
+  .ancer .lebih { color: var(--danger); }
   .kosong { padding: 12px 20px; font-size: 12px; color: var(--text-2); }
 </style>
