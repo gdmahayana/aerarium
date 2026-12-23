@@ -25,9 +25,10 @@ pub const DAFTAR: &[Migrasi] = &[
     Migrasi { versi: 17, deskripsi: "Tag resmi: jenis RKA dan APBD, serta dasar hukum di penetapan", jalankan: v17 },
     Migrasi { versi: 18, deskripsi: "Simpan isi awal uji coba untuk Terapkan per item", jalankan: v18 },
     Migrasi { versi: 19, deskripsi: "Tag pergeseran DPA dan DPPA beserta persetujuannya", jalankan: v19 },
+    Migrasi { versi: 20, deskripsi: "Ancer-ancer pagu untuk tahap awal", jalankan: v20 },
 ];
 
-pub const VERSI_TERBARU: i64 = 19;
+pub const VERSI_TERBARU: i64 = 20;
 
 pub fn kolom_ada(conn: &Connection, tabel: &str, kolom: &str) -> Result<bool> {
     conn.query_row(
@@ -528,6 +529,14 @@ fn v19(conn: &Connection) -> Result<()> {
         DROP TABLE penetapan;
         ALTER TABLE penetapan_new RENAME TO penetapan;
     "#))
+}
+
+/// Tabel ancer-ancer sendiri dibuat oleh `create_tables`.
+fn v20(conn: &Connection) -> Result<()> {
+    if !kolom_ada(conn, "anggaran", "id")? || kolom_ada(conn, "anggaran", "pakai_ancer_ancer")? {
+        return Ok(());
+    }
+    conn.execute_batch("ALTER TABLE anggaran ADD COLUMN pakai_ancer_ancer INTEGER NOT NULL DEFAULT 0;")
 }
 
 fn arsipkan_dokumen(conn: &Connection) -> Result<()> {

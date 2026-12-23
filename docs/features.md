@@ -65,6 +65,14 @@ Status: 📋
 - Kalkulasi otomatis total per rekening dan sub kegiatan
 - Kalkulasi otomatis total per kegiatan dan dokumen
 
+### 3a. Ancer-ancer Pagu
+Status: ✅
+
+- Opsional per tahun anggaran, mati dari awal, dan hanya tampil sebelum tahap RKA
+- Daftar batas belanja dari Bapeda ditempel dari spreadsheet atau diisi manual
+- Item rincian ditandai memakai ancer-ancer mana; terlihat persen terpakai dan sub kegiatannya
+- Hanya penunjuk: melebihi ancer-ancer tidak menghalangi, dan penandanya tidak masuk rekam atau tag resmi
+
 ### 4. Rekam (commit)
 Status: ✅
 

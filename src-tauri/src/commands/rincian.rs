@@ -222,7 +222,9 @@ pub fn tambah_rincian_item(conn: &Connection, input: TambahRincianItemInput) -> 
             urutan,
                     ],
     ).map_err(|e| format!("Gagal tambah item: {}", e))?;
-    Ok(conn.last_insert_rowid())
+    let id = conn.last_insert_rowid();
+    crate::commands::ancer_ancer::ikutkan_item_baru(conn, id).map_err(|e| e.to_string())?;
+    Ok(id)
 }
 
 pub fn update_realisasi(conn: &Connection, id: i64, realisasi: f64) -> Result<(), String> {
