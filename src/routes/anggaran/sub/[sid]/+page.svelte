@@ -114,7 +114,7 @@
   let tahapAnggaran = $state("");
   let adaPenetapan = $state(false);
   let anggaranId = $state<number | null>(null);
-  /** Hanya terisi bila perencana memakai ancer-ancer dan belum masuk RKA */
+  /** Hanya terisi bila perencana memakai ancer-ancer belum masuk RKA, dan sub kegiatan ini terkena */
   let ancer = $state<DaftarAncer | null>(null);
   let ancerTerpakai = $derived(terpakai(ancer?.belanja ?? []));
   let paguSub = $state(0);
@@ -231,7 +231,7 @@
   async function muatAncer() {
     if (anggaranId === null) return;
     const d = await invoke<DaftarAncer>("get_ancer_ancer", { anggaranId });
-    ancer = d.tahap_awal && d.pakai && d.ancer.length ? d : null;
+    ancer = d.tahap_awal && d.pakai && d.ancer.length && d.sub.some(s => s.id === subId && s.ikut) ? d : null;
   }
 
   /** Ancer-ancer yang dipakai item di satu rekening; null berarti ada yang belum ditandai */

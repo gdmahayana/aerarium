@@ -27,9 +27,10 @@ pub const DAFTAR: &[Migrasi] = &[
     Migrasi { versi: 19, deskripsi: "Tag pergeseran DPA dan DPPA beserta persetujuannya", jalankan: v19 },
     Migrasi { versi: 20, deskripsi: "Ancer-ancer pagu untuk tahap awal", jalankan: v20 },
     Migrasi { versi: 21, deskripsi: "Total ancer-ancer dari Bapeda dan nominal semula tiap baris", jalankan: v21 },
+    Migrasi { versi: 22, deskripsi: "Angka Bapeda kembali seperti semula, dan pilihan sub kegiatan yang terkena", jalankan: v22 },
 ];
 
-pub const VERSI_TERBARU: i64 = 21;
+pub const VERSI_TERBARU: i64 = 22;
 
 pub fn kolom_ada(conn: &Connection, tabel: &str, kolom: &str) -> Result<bool> {
     conn.query_row(
@@ -548,6 +549,19 @@ fn v21(conn: &Connection) -> Result<()> {
         conn.execute_batch(
             "ALTER TABLE ancer_ancer ADD COLUMN pagu_awal REAL NOT NULL DEFAULT 0;
              UPDATE ancer_ancer SET pagu_awal = pagu;",
+        )?;
+    }
+    Ok(())
+}
+
+/// Pergeseran kini dibaca dari rincian, jadi geseran manual dikembalikan. Geseran tidak mengubah
+/// jumlah; daftar yang jumlahnya berbeda pernah dibetulkan lewat Ubah, jadi dibiarkan.
+fn v22(conn: &Connection) -> Result<()> {
+    if kolom_ada(conn, "ancer_ancer", "pagu_awal")? {
+        conn.execute_batch(
+            "UPDATE ancer_ancer SET pagu = pagu_awal WHERE anggaran_id IN (
+                SELECT anggaran_id FROM ancer_ancer GROUP BY anggaran_id HAVING ABS(SUM(pagu) - SUM(pagu_awal)) < 0.5);
+             ALTER TABLE ancer_ancer DROP COLUMN pagu_awal;",
         )?;
     }
     Ok(())

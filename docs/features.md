@@ -71,7 +71,8 @@ Status: ✅
 - Opsional per tahun anggaran, mati dari awal, dan hanya tampil sebelum tahap RKA
 - Daftar batas belanja dari Bapeda ditempel dari spreadsheet atau diisi manual
 - Item rincian ditandai memakai ancer-ancer mana; terlihat persen terpakai dan sub kegiatannya
-- Nominal bisa digeser antar baris; total dari Bapeda dibandingkan dengan jumlah baris dan belanja yang ditandai
+- Perencana memilih sub kegiatan mana yang terkena; bawaannya program penunjang
+- Angka Bapeda tetap; pergeseran antar baris terbaca dari rincian yang diinput, dan totalnya dicocokkan dengan total Bapeda
 - Hanya penunjuk: melebihi ancer-ancer tidak menghalangi, dan penandanya tidak masuk rekam atau tag resmi
 
 ### 4. Rekam (commit)

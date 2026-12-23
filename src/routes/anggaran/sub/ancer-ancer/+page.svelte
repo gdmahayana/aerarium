@@ -7,7 +7,7 @@
   import Modal from "$lib/components/Modal.svelte";
   import InputRupiah from "$lib/components/InputRupiah.svelte";
   import TandaiAncer from "$lib/components/TandaiAncer.svelte";
-  import { jumlah, melebihi, penunjang, terpakai, tulisPersen, type AncerAncer, type BarisAncer, type Belanja, type DaftarAncer, type Tempelan } from "$lib/ancer";
+  import { jumlah, melebihi, terpakai, tulisPersen, type AncerAncer, type BarisAncer, type Belanja, type DaftarAncer, type SubAncer, type Tempelan } from "$lib/ancer";
 
   let anggaranId = $state<number | null>(null);
   let tahun = $state(0);
@@ -22,7 +22,9 @@
   let menempel = $state(false);
   let teks = $state("");
   let hasilTempel = $state<Tempelan | null>(null);
-  let menggeser = $state<{ dari: AncerAncer; ke: string; nominal: string } | null>(null);
+  /** Id master sub kegiatan yang dicentang selama dialog pilihan terbuka */
+  let memilihSub = $state<Set<number> | null>(null);
+  let lihatGeser = $state(false);
   let isiTotal = $state<string | null>(null);
   let lihatBelum = $state(false);
 
@@ -55,7 +57,30 @@
   /** Total dari Bapeda. Kalau belum diisi, jumlah semua baris. */
   let totalAncer = $derived(data?.total ?? totalBaris);
   const tepat = (a: number, b: number) => Math.abs(a - b) < 0.5;
-  let totalTerpakai = $derived([...pakaiPer.values()].reduce((n, x) => n + x, 0));
+  let subIkut = $derived(data?.sub.filter(s => s.ikut) ?? []);
+  /** Semua belanja di sub kegiatan yang terkena, termasuk yang belum ditandai */
+  let totalInput = $derived(jumlah(data?.belanja.flatMap(b => b.item) ?? []));
+
+  /** Pergeseran dari angka Bapeda yang terbaca dari input. Baris yang belum diisi bukan pergeseran. */
+  let geser = $derived.by(() => {
+    const beda = (data?.ancer ?? []).filter(a => pakaiPer.has(a.id))
+      .map(a => ({ id: a.id, uraian: a.uraian, nilai: (pakaiPer.get(a.id) ?? 0) - a.pagu }))
+      .filter(x => Math.abs(x.nilai) >= 0.5)
+      .toSorted((x, y) => Math.abs(y.nilai) - Math.abs(x.nilai));
+    const tambah = beda.filter(x => x.nilai > 0), kurang = beda.filter(x => x.nilai < 0);
+    const total = (d: typeof beda) => Math.abs(d.reduce((n, x) => n + x.nilai, 0));
+    return { tambah, kurang, totalTambah: total(tambah), totalKurang: total(kurang) };
+  });
+
+  let programSub = $derived.by(() => {
+    const hasil: { kode: string; uraian: string; sub: SubAncer[] }[] = [];
+    for (const s of data?.sub ?? []) {
+      let p = hasil.find(x => x.kode === s.program_kode);
+      if (!p) hasil.push(p = { kode: s.program_kode, uraian: s.program_uraian, sub: [] });
+      p.sub.push(s);
+    }
+    return hasil;
+  });
 
   /** Belanja yang memakai satu ancer-ancer, hanya dengan item yang ditandai, urut sub kegiatan */
   const pemakai = (id: number) => (data?.belanja ?? [])
@@ -75,12 +100,8 @@
     return hasil;
   }
 
-  // Bapeda memberi ancer-ancer untuk program penunjang, jadi yang diingatkan hanya itu
-  let belum = $derived.by(() => {
-    const semua = data?.belanja ?? [];
-    const lingkup = semua.some(b => penunjang(b.sub_kode)) ? semua.filter(b => penunjang(b.sub_kode)) : semua;
-    return lingkup.map(b => ({ ...b, item: b.item.filter(i => i.ancer_id === null) })).filter(b => b.item.length);
-  });
+  let belum = $derived((data?.belanja ?? [])
+    .map(b => ({ ...b, item: b.item.filter(i => i.ancer_id === null) })).filter(b => b.item.length));
 
   function buka(id: number) {
     const s = new Set(dibuka);
@@ -101,10 +122,16 @@
     await jalankan(() => invoke("hapus_ancer_ancer", { id: a.id }));
   }
 
-  const simpanGeser = () => jalankan(async () => {
-    if (!menggeser) return;
-    await invoke("geser_ancer_ancer", { dari: menggeser.dari.id, ke: Number(menggeser.ke), nominal: parseFloat(menggeser.nominal) || 0 });
-    menggeser = null;
+  function centangSub(sub: SubAncer[], ya: boolean) {
+    const s = new Set(memilihSub);
+    for (const x of sub) ya ? s.add(x.master_id) : s.delete(x.master_id);
+    memilihSub = s;
+  }
+
+  const simpanSub = () => jalankan(async () => {
+    if (!memilihSub) return;
+    await invoke("set_sub_ancer_ancer", { anggaranId, masterIds: [...memilihSub] });
+    memilihSub = null;
   });
 
   const simpanTotal = () => jalankan(async () => {
@@ -162,13 +189,14 @@
       <button class="tautan" onclick={() => isiTotal = data?.total == null ? "" : String(data.total)}>{data.total === null ? "Isi total dari Bapeda" : "Ubah"}</button>
     </div>
     <div>
-      <div class="kecil">Diinput dan ditandai</div>
-      <strong>{formatRp(totalTerpakai)}</strong> <span class="kecil">{tulisPersen(totalTerpakai, totalAncer)}</span>
+      <div class="kecil">Diinput di {subIkut.length} sub kegiatan</div>
+      <strong>{formatRp(totalInput)}</strong>
+      <button class="tautan" onclick={() => memilihSub = new Set(subIkut.map(s => s.master_id))}>Pilih sub kegiatan</button>
     </div>
     <div>
-      <div class="kecil">{tepat(totalTerpakai, totalAncer) ? "Total" : totalTerpakai > totalAncer ? "Melebihi total" : "Belum terisi"}</div>
-      <strong class:lebih={melebihi(totalTerpakai, totalAncer)} class:pas={tepat(totalTerpakai, totalAncer)}>
-        {tepat(totalTerpakai, totalAncer) ? "Sudah tepat" : formatRp(Math.abs(totalAncer - totalTerpakai))}
+      <div class="kecil">{tepat(totalInput, totalAncer) ? "Total" : totalInput > totalAncer ? "Melebihi total" : "Kurang dari total"}</div>
+      <strong class:lebih={melebihi(totalInput, totalAncer)} class:pas={tepat(totalInput, totalAncer)}>
+        {tepat(totalInput, totalAncer) ? "Sudah tepat" : formatRp(Math.abs(totalAncer - totalInput))}
       </strong>
     </div>
     <div class="aksi">
@@ -190,6 +218,27 @@
       <p>Salin kolom uraian dan pagu dari spreadsheet Bapeda, lalu tempel di sini.</p>
     </div>
   {:else}
+    {#if geser.tambah.length || geser.kurang.length}
+      <div class="card tabel">
+        <button class="nama belum" aria-expanded={lihatGeser} onclick={() => lihatGeser = !lihatGeser}>
+          <span aria-hidden="true" class="panah">{lihatGeser ? "▾" : "▸"}</span>
+          <span>Pergeseran dari angka Bapeda<span class="kecil blok">Terbaca dari rincian: bertambah {formatRp(geser.totalTambah)} di {geser.tambah.length} baris, berkurang {formatRp(geser.totalKurang)} di {geser.kurang.length} baris</span></span>
+        </button>
+        {#if lihatGeser}
+          <div class="pemakai geser">
+            {#each [{ judul: "Bertambah", isi: geser.tambah, tanda: "+" }, { judul: "Berkurang", isi: geser.kurang, tanda: "−" }] as k (k.judul)}
+              <div>
+                <div class="kecil">{k.judul}</div>
+                {#each k.isi as x (x.id)}
+                  <div class="sub"><span>{x.uraian}</span><b>{k.tanda} {formatRp(Math.abs(x.nilai))}</b></div>
+                {:else}<div class="sub kecil">Tidak ada</div>{/each}
+              </div>
+            {/each}
+          </div>
+        {/if}
+      </div>
+    {/if}
+
     <div class="card tabel">
       {#each data.ancer as a, n (a.id)}
         {@const pakaiIni = pakaiPer.get(a.id) ?? 0}
@@ -205,11 +254,10 @@
             <div class="kecil"><b class:lewat={lebih}>{tulisPersen(pakaiIni, a.pagu)}</b> terpakai</div>
             <div class="bilah"><div class:penuh={lebih} style="width:{a.pagu > 0 ? Math.min(100, pakaiIni / a.pagu * 100) : pakaiIni > 0 ? 100 : 0}%"></div></div>
           </div>
-          <div class="nominal">{formatRp(pakaiIni)}<span class="kecil blok">dari {formatRp(a.pagu)}</span>{#if !tepat(a.pagu, a.pagu_awal)}<span class="kecil blok">semula {formatRp(a.pagu_awal)}</span>{/if}</div>
-          <div class="nominal" class:lewat={lebih}>{formatRp(Math.abs(a.pagu - pakaiIni))}<span class="kecil blok">{lebih ? "melebihi" : "sisa"}</span></div>
+          <div class="nominal">{formatRp(pakaiIni)}<span class="kecil blok">dari {formatRp(a.pagu)}</span></div>
+          <div class="nominal" class:lewat={lebih}>{formatRp(Math.abs(a.pagu - pakaiIni))}<span class="kecil blok">{lebih ? "lebih" : "sisa"}</span></div>
           <div class="tombol">
             <button class="btn btn-ghost" onclick={() => menandai = a}>Tandai belanja</button>
-            <button class="btn btn-ghost" disabled={data.ancer.length < 2 || a.pagu <= 0} onclick={() => menggeser = { dari: a, ke: "", nominal: "" }}>Geser</button>
             <button class="btn btn-ghost" onclick={() => isian = { id: a.id, kelompok: a.kelompok ?? "", uraian: a.uraian, pagu: String(a.pagu) }}>Ubah</button>
             <button class="btn btn-ghost" onclick={() => hapus(a)}>Hapus</button>
           </div>
@@ -237,7 +285,7 @@
       <div class="card tabel">
         <button class="nama belum" aria-expanded={lihatBelum} onclick={() => lihatBelum = !lihatBelum}>
           <span aria-hidden="true" class="panah">{lihatBelum ? "▾" : "▸"}</span>
-          <span>Belum memakai ancer-ancer<span class="kecil blok">{belum.reduce((n, b) => n + b.item.length, 0)} item belanja penunjang, {formatRp(belum.reduce((n, b) => n + jumlah(b.item), 0))}</span></span>
+          <span>Belum memakai ancer-ancer<span class="kecil blok">{belum.reduce((n, b) => n + b.item.length, 0)} item belanja, {formatRp(belum.reduce((n, b) => n + jumlah(b.item), 0))}</span></span>
         </button>
         {#if lihatBelum}
           <div class="pemakai">
@@ -273,34 +321,36 @@
   {/if}
 </Modal>
 
-<Modal open={menggeser !== null} judul="Geser ancer-ancer" onclose={() => menggeser = null}>
-  {#if menggeser}
-    {@const g = menggeser}
-    {@const n = parseFloat(g.nominal) || 0}
-    {@const ke = data?.ancer.find(a => String(a.id) === g.ke)}
-    <form class="isian" onsubmit={(e) => { e.preventDefault(); simpanGeser(); }}>
-      <p class="info">Dari <strong>{g.dari.uraian}</strong>, {formatRp(g.dari.pagu)}. Totalnya tidak berubah.</p>
-      <div>
-        <label class="label" for="g-ke">Ke</label>
-        <select id="g-ke" class="input" bind:value={g.ke}>
-          <option value="">Pilih ancer-ancer...</option>
-          {#each data?.ancer.filter(a => a.id !== g.dari.id) ?? [] as a (a.id)}<option value={String(a.id)}>{a.uraian}</option>{/each}
-        </select>
-      </div>
-      <div><label class="label" for="g-n">Nominal</label><InputRupiah id="g-n" bind:value={g.nominal} placeholder="0" /></div>
-      {#if n > g.dari.pagu}<p class="info lebih">Melebihi {g.dari.uraian}.</p>
-      {:else if ke && n > 0}<p class="info">Menjadi {g.dari.uraian} {formatRp(g.dari.pagu - n)} dan {ke.uraian} {formatRp(ke.pagu + n)}.</p>{/if}
-      <div class="aksi">
-        <button class="btn btn-primary" disabled={sibuk || !ke || n <= 0 || n > g.dari.pagu}>Geser</button>
-        <button type="button" class="btn btn-ghost" onclick={() => menggeser = null}>Batal</button>
-      </div>
-    </form>
+<Modal open={memilihSub !== null} judul="Sub kegiatan yang terkena ancer-ancer" lebar={720} onclose={() => memilihSub = null}>
+  {#if memilihSub}
+    {@const dipilih = memilihSub}
+    <p class="info">Hanya belanja di sub kegiatan yang dicentang yang dihitung. Penanda di sub kegiatan lain tetap tersimpan.</p>
+    <div class="pratinjau">
+      {#each programSub as p (p.kode)}
+        {@const n = p.sub.filter(s => dipilih.has(s.master_id)).length}
+        <label class="pilih program">
+          <input type="checkbox" checked={n === p.sub.length} indeterminate={n > 0 && n < p.sub.length}
+            onchange={(e) => centangSub(p.sub, e.currentTarget.checked)} />
+          <span>{p.uraian}<span class="kecil blok">{n} dari {p.sub.length} sub kegiatan</span></span>
+        </label>
+        {#each p.sub as s (s.id)}
+          <label class="pilih">
+            <input type="checkbox" checked={dipilih.has(s.master_id)} onchange={(e) => centangSub([s], e.currentTarget.checked)} />
+            <span><span class="kode">{s.kode}</span> {s.uraian}</span>
+          </label>
+        {/each}
+      {:else}<p class="info">Belum ada sub kegiatan di anggaran ini.</p>{/each}
+    </div>
+    <div class="aksi">
+      <button class="btn btn-primary" disabled={sibuk} onclick={simpanSub}>Simpan {dipilih.size} sub kegiatan</button>
+      <button class="btn btn-ghost" onclick={() => memilihSub = null}>Batal</button>
+    </div>
   {/if}
 </Modal>
 
 <Modal open={isiTotal !== null} judul="Total dari Bapeda" onclose={() => isiTotal = null}>
   <form class="isian" onsubmit={(e) => { e.preventDefault(); simpanTotal(); }}>
-    <p class="info">Baris ancer-ancer boleh digeser, tetapi jumlahnya dan belanja yang sudah ditandai dibandingkan dengan total ini. Kosongkan untuk memakai jumlah semua baris.</p>
+    <p class="info">Belanja di sub kegiatan yang terkena dibandingkan dengan total ini. Kosongkan untuk memakai jumlah semua baris.</p>
     <InputRupiah aria-label="Total dari Bapeda" bind:value={() => isiTotal ?? "", v => isiTotal = v} placeholder="0" />
     <div class="aksi">
       <button class="btn btn-primary" disabled={sibuk}>Simpan</button>
@@ -340,7 +390,7 @@
   .info { font-size: 13px; color: var(--text-2); margin-bottom: 10px; }
   .kecil { font-size: 11px; font-weight: 400; color: var(--text-2); }
   .blok { display: block; }
-  .lebih, .info.lebih { color: var(--danger); }
+  .lebih { color: var(--danger); }
   .pas { color: var(--success); }
   .lewat, .kecil .lewat, .selisih { color: var(--warning); }
   .tautan { padding: 0; border: none; background: none; color: var(--accent); font: inherit; font-size: 12px; cursor: pointer; }
@@ -372,6 +422,9 @@
   .sub a:hover { color: var(--accent); }
   .kode { font-family: monospace; font-size: 12px; color: var(--text-2); }
   .item { padding: 1px 0 1px 16px; font-size: 12px; color: var(--text-2); }
+  .geser { display: grid; grid-template-columns: 1fr 1fr; gap: 32px; padding-top: 10px; }
+  .pilih { display: flex; align-items: baseline; gap: 10px; padding: 5px 0 5px 24px; font-size: 13px; cursor: pointer; }
+  .program { padding: 12px 0 5px; font-weight: 600; }
   .isian { display: flex; flex-direction: column; gap: 14px; }
   .isian .label { display: block; margin-bottom: 6px; }
   textarea { font-family: monospace; font-size: 12px; resize: vertical; white-space: pre; }

@@ -1,4 +1,4 @@
-export interface AncerAncer { id: number; kelompok: string | null; uraian: string; pagu: number; pagu_awal: number; }
+export interface AncerAncer { id: number; kelompok: string | null; uraian: string; pagu: number; }
 export interface Tempelan { baris: BarisAncer[]; total: number | null; }
 export interface BarisAncer { kelompok: string | null; uraian: string; pagu: number; }
 export interface ItemBelanja { id: number; uraian: string; jumlah: number; ancer_id: number | null; }
@@ -12,7 +12,9 @@ export interface Belanja {
   rekening_uraian: string;
   item: ItemBelanja[];
 }
-export interface DaftarAncer { tahap_awal: boolean; pakai: boolean; total: number | null; ancer: AncerAncer[]; belanja: Belanja[]; }
+export interface SubAncer { id: number; master_id: number; kode: string; uraian: string; program_kode: string; program_uraian: string; ikut: boolean; }
+/** `belanja` hanya dari sub kegiatan yang ikut */
+export interface DaftarAncer { tahap_awal: boolean; pakai: boolean; total: number | null; ancer: AncerAncer[]; sub: SubAncer[]; belanja: Belanja[]; }
 
 export const jumlah = (item: ItemBelanja[]) => item.reduce((n, i) => n + i.jumlah, 0);
 
@@ -30,9 +32,6 @@ export function tulisPersen(bagian: number, total: number): string {
 }
 
 export const melebihi = (bagian: number, batas: number) => bagian > batas + 0.5;
-
-/** Program penunjang urusan pemerintahan berkode x.xx.01 */
-export const penunjang = (kodeSub: string) => kodeSub.split(".")[2] === "01";
 
 const UMUM = new Set(["belanja", "untuk", "dan", "kegiatan", "kantor", "alat", "bahan", "bulan", "lainnya"]);
 const kataPenting = (s: string) => s.toLowerCase().split(/[^a-z0-9]+/).filter(k => k.length > 2 && !UMUM.has(k));

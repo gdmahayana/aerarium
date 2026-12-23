@@ -59,12 +59,13 @@ fn item_ditandai_dijumlah_dan_bisa_dipindah_atau_dilepas() {
 }
 
 #[test]
-fn item_baru_mengikuti_rekening_yang_sama_di_program_yang_sama() {
+fn item_baru_mengikuti_rekening_yang_sama_di_sub_yang_terkena() {
     let conn = db_isi();
+    aa::set_sub(&conn, 1, &[1, 2]).unwrap();
     aa::tandai(&conn, 1, &[1], Some(1)).unwrap();
-    rincian::tambah_rincian_item(&conn, item_baru(2, 10.0)).unwrap(); // sub B, program sama
+    rincian::tambah_rincian_item(&conn, item_baru(2, 10.0)).unwrap(); // sub B
     assert!((terpakai(&conn, 1) - 676.0).abs() < 1e-6);
-    rincian::tambah_rincian_item(&conn, item_baru(3, 10.0)).unwrap(); // program lain
+    rincian::tambah_rincian_item(&conn, item_baru(3, 10.0)).unwrap(); // sub C tidak terkena
     assert!((terpakai(&conn, 1) - 676.0).abs() < 1e-6);
     // Rekeningnya terbagi ke dua ancer-ancer: tidak ditebak
     aa::tandai(&conn, 1, &[2], Some(2)).unwrap();
@@ -112,7 +113,7 @@ fn ancer_ancer_tahun_lain_ditolak() {
 fn migrasi_20_tidak_mengubah_anggaran_yang_ada() {
     let conn = db_isi();
     conn.execute_batch("
-        DROP TABLE ancer_ancer_item; DROP TABLE ancer_ancer;
+        DROP TABLE ancer_ancer_item; DROP TABLE ancer_ancer_sub; DROP TABLE ancer_ancer;
         ALTER TABLE anggaran DROP COLUMN pakai_ancer_ancer;
         ALTER TABLE anggaran DROP COLUMN total_ancer_ancer;
         UPDATE anggaran SET catatan = 'tetap';
@@ -125,15 +126,30 @@ fn migrasi_20_tidak_mengubah_anggaran_yang_ada() {
 }
 
 #[test]
-fn geser_antar_baris_menjaga_total() {
+fn sub_di_luar_pilihan_tidak_dihitung_tetapi_penandanya_tersimpan() {
     let conn = db_isi();
-    aa::geser(&conn, 1, 2, 300.0).unwrap();
-    let d = aa::get(&conn, 1).unwrap();
-    assert_eq!(d.ancer.iter().map(|a| (a.pagu, a.pagu_awal)).collect::<Vec<_>>(), [(700.0, 1000.0), (800.0, 500.0)]);
-    assert!(aa::geser(&conn, 1, 2, 700.5).is_err());
-    assert!(aa::geser(&conn, 1, 1, 10.0).is_err());
-    assert!(aa::geser(&conn, 1, 2, -10.0).is_err());
-    assert_eq!(aa::get(&conn, 1).unwrap().ancer.iter().map(|a| a.pagu).sum::<f64>(), 1500.0);
+    aa::tandai(&conn, 1, &[1, 2, 3], Some(1)).unwrap();
+    assert!((terpakai(&conn, 1) - 916.0).abs() < 1e-6);
+    aa::set_sub(&conn, 1, &[1, 3]).unwrap();
+    assert!((terpakai(&conn, 1) - 716.0).abs() < 1e-6);
+    rincian::tambah_rincian_item(&conn, item_baru(2, 10.0)).unwrap(); // sub B tidak ikut
+    aa::set_sub(&conn, 1, &[1, 2, 3]).unwrap();
+    assert!((terpakai(&conn, 1) - 916.0).abs() < 1e-6);
+    // Angka Bapeda tidak pernah berubah karena rincian
+    assert_eq!(aa::get(&conn, 1).unwrap().ancer.iter().map(|a| a.pagu).collect::<Vec<_>>(), [1000.0, 500.0]);
+}
+
+#[test]
+fn bawaannya_program_penunjang_dan_pilihan_bertahan_melewati_uji_coba() {
+    let conn = db_isi();
+    conn.execute_batch("UPDATE master_sub_kegiatan SET kode = '9.99.0' || id || '.2.01.0001'").unwrap();
+    let ikut = || aa::get(&conn, 1).unwrap().sub.iter().filter(|b| b.ikut).map(|b| b.master_id).collect::<Vec<_>>();
+    assert_eq!(ikut(), [1]);
+    aa::set_sub(&conn, 1, &[2, 3]).unwrap();
+    rk::rekam(&conn, 1, None).unwrap();
+    rk::buat_uji_coba(&conn, 1, "coba", None).unwrap();
+    rk::pindah_uji_coba(&conn, 1, None).unwrap();
+    assert_eq!(ikut(), [2, 3]);
 }
 
 #[test]
@@ -149,15 +165,20 @@ fn total_dari_bapeda_tersimpan_terpisah_dari_jumlah_baris() {
 }
 
 #[test]
-fn migrasi_21_menjadikan_nominal_sekarang_sebagai_semula() {
+fn migrasi_22_mengembalikan_geseran_manual() {
     let conn = db_isi();
+    aa::tambah(&conn, 2, &[baris("x", 70.0)]).unwrap();
     conn.execute_batch("
-        ALTER TABLE ancer_ancer DROP COLUMN pagu_awal;
-        ALTER TABLE anggaran DROP COLUMN total_ancer_ancer;
-        DELETE FROM migrasi WHERE versi >= 21;
+        DROP TABLE ancer_ancer_sub;
+        ALTER TABLE ancer_ancer ADD COLUMN pagu_awal REAL NOT NULL DEFAULT 0;
+        UPDATE ancer_ancer SET pagu_awal = pagu;
+        UPDATE ancer_ancer SET pagu = pagu - 300 WHERE id = 1;
+        UPDATE ancer_ancer SET pagu = pagu + 300 WHERE id = 2;
+        UPDATE ancer_ancer SET pagu = 75 WHERE id = 3; -- dibetulkan lewat Ubah
+        DELETE FROM migrasi WHERE versi >= 22;
     ").unwrap();
     siapkan(&conn, None).unwrap();
-    let d = aa::get(&conn, 1).unwrap();
-    assert!(d.pakai && d.total.is_none() && d.ancer.len() == 2);
-    assert!(d.ancer.iter().all(|a| a.pagu_awal == a.pagu));
+    let pagu = |id| aa::get(&conn, id).unwrap().ancer.iter().map(|a| a.pagu).collect::<Vec<_>>();
+    assert_eq!(pagu(1), [1000.0, 500.0]);
+    assert_eq!(pagu(2), [75.0]);
 }

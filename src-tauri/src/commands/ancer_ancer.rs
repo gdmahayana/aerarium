@@ -2,14 +2,16 @@
 //! dibagi perencana ke beberapa sub kegiatan. Item rincian ditandai memakai ancer-ancer mana,
 //! sehingga terlihat berapa persen yang terpakai dan di sub kegiatan apa.
 //!
-//! Nominal antar baris bebas digeser, misalnya dari ATK ke kertas. Yang harus tepat adalah
-//! totalnya: yang diberikan Bapeda sama dengan yang dibagi dan yang diinput di rincian.
+//! Angka Bapeda dibiarkan seperti aslinya. Pergeseran antar baris, misalnya dari ATK ke kertas,
+//! terbaca dari belanja yang diinput. Yang harus tepat adalah totalnya. Hanya sub kegiatan yang
+//! dipilih perencana yang dihitung; penanda di sub lain tetap tersimpan tetapi tidak dibaca.
 //!
 //! Opsional, dan hanya untuk tahap awal sebelum RKA. Penandanya disimpan di tabel sendiri
 //! berdasarkan id item, jadi tidak pernah masuk ke rekam, uji coba, atau tag resmi.
 
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
+use std::collections::HashSet;
 
 type Hasil<T> = Result<T, String>;
 
@@ -23,8 +25,6 @@ pub struct AncerAncer {
     pub kelompok: Option<String>,
     pub uraian: String,
     pub pagu: f64,
-    /// Nominal saat dimasukkan, sebelum digeser
-    pub pagu_awal: f64,
 }
 
 /// Hasil baca tempelan. `total` dari baris jumlah, kalau ikut disalin.
@@ -62,6 +62,17 @@ pub struct Belanja {
 }
 
 #[derive(Debug, Serialize)]
+pub struct SubAncer {
+    pub id: i64,
+    pub master_id: i64,
+    pub kode: String,
+    pub uraian: String,
+    pub program_kode: String,
+    pub program_uraian: String,
+    pub ikut: bool,
+}
+
+#[derive(Debug, Serialize)]
 pub struct DaftarAncer {
     /// Belum masuk RKA, jadi ancer-ancer masih boleh dipakai
     pub tahap_awal: bool,
@@ -69,6 +80,8 @@ pub struct DaftarAncer {
     /// Total yang diberikan Bapeda; None kalau belum diisi
     pub total: Option<f64>,
     pub ancer: Vec<AncerAncer>,
+    pub sub: Vec<SubAncer>,
+    /// Hanya dari sub kegiatan yang ikut
     pub belanja: Vec<Belanja>,
 }
 
@@ -96,21 +109,77 @@ fn anggaran_dari_ancer(conn: &Connection, id: i64) -> Hasil<i64> {
         .map_err(|_| "Ancer-ancer tidak ditemukan".into())
 }
 
+/// Semua sub kegiatan di anggaran ini. Yang belum pernah dipilih mengikuti bawaan: program
+/// penunjang (kode x.xx.01), atau semuanya kalau tidak ada program penunjang.
+fn daftar_sub(conn: &Connection, anggaran_id: i64) -> Hasil<Vec<SubAncer>> {
+    let baris: Vec<(SubAncer, Option<bool>)> = conn
+        .prepare(
+            "SELECT ask.id, m.id, m.kode, m.uraian, p.kode, p.uraian, s.ikut
+             FROM anggaran_sub_kegiatan ask
+             JOIN master_sub_kegiatan m ON m.id = ask.master_sub_kegiatan_id
+             JOIN master_kegiatan k ON k.id = m.master_kegiatan_id
+             JOIN master_program p ON p.id = k.master_program_id
+             LEFT JOIN ancer_ancer_sub s ON s.anggaran_id = ask.anggaran_id AND s.master_sub_kegiatan_id = m.id
+             WHERE ask.anggaran_id = ?1 ORDER BY m.kode",
+        )
+        .map_err(s)?
+        .query_map([anggaran_id], |r| {
+            Ok((
+                SubAncer {
+                    id: r.get(0)?,
+                    master_id: r.get(1)?,
+                    kode: r.get(2)?,
+                    uraian: r.get(3)?,
+                    program_kode: r.get(4)?,
+                    program_uraian: r.get(5)?,
+                    ikut: false,
+                },
+                r.get(6)?,
+            ))
+        })
+        .map_err(s)?
+        .collect::<Result<_, _>>()
+        .map_err(s)?;
+    let penunjang = |b: &SubAncer| b.kode.split('.').nth(2) == Some("01");
+    let ada_penunjang = baris.iter().any(|(b, _)| penunjang(b));
+    Ok(baris
+        .into_iter()
+        .map(|(b, pilihan)| SubAncer { ikut: pilihan.unwrap_or(!ada_penunjang || penunjang(&b)), ..b })
+        .collect())
+}
+
+/// Simpan pilihan sub kegiatan. `master_ids` yang ikut; selebihnya di anggaran ini tidak ikut.
+pub fn set_sub(conn: &Connection, anggaran_id: i64, master_ids: &[i64]) -> Hasil<()> {
+    wajib_tahap_awal(conn, anggaran_id)?;
+    let tx = conn.unchecked_transaction().map_err(s)?;
+    for b in daftar_sub(&tx, anggaran_id)? {
+        tx.execute(
+            "INSERT INTO ancer_ancer_sub (anggaran_id, master_sub_kegiatan_id, ikut) VALUES (?1, ?2, ?3)
+             ON CONFLICT(anggaran_id, master_sub_kegiatan_id) DO UPDATE SET ikut = excluded.ikut",
+            params![anggaran_id, b.master_id, master_ids.contains(&b.master_id)],
+        )
+        .map_err(s)?;
+    }
+    tx.commit().map_err(s)
+}
+
 pub fn get(conn: &Connection, anggaran_id: i64) -> Hasil<DaftarAncer> {
     let (tahap_awal, pakai) = keadaan(conn, anggaran_id)?;
     let total = conn
         .query_row("SELECT total_ancer_ancer FROM anggaran WHERE id = ?1", [anggaran_id], |r| r.get(0))
         .map_err(s)?;
     let ancer = conn
-        .prepare("SELECT id, kelompok, uraian, pagu, pagu_awal FROM ancer_ancer WHERE anggaran_id = ?1 ORDER BY urutan, id")
+        .prepare("SELECT id, kelompok, uraian, pagu FROM ancer_ancer WHERE anggaran_id = ?1 ORDER BY urutan, id")
         .map_err(s)?
         .query_map([anggaran_id], |r| {
-            Ok(AncerAncer { id: r.get(0)?, kelompok: r.get(1)?, uraian: r.get(2)?, pagu: r.get(3)?, pagu_awal: r.get(4)? })
+            Ok(AncerAncer { id: r.get(0)?, kelompok: r.get(1)?, uraian: r.get(2)?, pagu: r.get(3)? })
         })
         .map_err(s)?
         .collect::<Result<_, _>>()
         .map_err(s)?;
 
+    let sub = daftar_sub(conn, anggaran_id)?;
+    let ikut: HashSet<i64> = sub.iter().filter(|b| b.ikut).map(|b| b.id).collect();
     let mut stmt = conn
         .prepare(
             "SELECT rr.id, ask.id, m.kode, m.uraian, r.kode, r.uraian, ri.id, ri.uraian,
@@ -133,10 +202,14 @@ pub fn get(conn: &Connection, anggaran_id: i64) -> Hasil<DaftarAncer> {
     let mut belanja: Vec<Belanja> = Vec::new();
     while let Some(r) = rows.next().map_err(s)? {
         let rr: i64 = r.get(0).map_err(s)?;
+        let sub_id: i64 = r.get(1).map_err(s)?;
+        if !ikut.contains(&sub_id) {
+            continue;
+        }
         if belanja.last().map(|b| b.rincian_rekening_id) != Some(rr) {
             belanja.push(Belanja {
                 rincian_rekening_id: rr,
-                sub_id: r.get(1).map_err(s)?,
+                sub_id,
                 sub_kode: r.get(2).map_err(s)?,
                 sub_uraian: r.get(3).map_err(s)?,
                 rekening_kode: r.get(4).map_err(s)?,
@@ -151,7 +224,7 @@ pub fn get(conn: &Connection, anggaran_id: i64) -> Hasil<DaftarAncer> {
             ancer_id: r.get(9).map_err(s)?,
         });
     }
-    Ok(DaftarAncer { tahap_awal, pakai, total, ancer, belanja })
+    Ok(DaftarAncer { tahap_awal, pakai, total, ancer, sub, belanja })
 }
 
 /// Mematikan hanya menyembunyikan: daftar dan penandanya tetap ada saat dinyalakan lagi.
@@ -175,8 +248,8 @@ pub fn tambah(conn: &Connection, anggaran_id: i64, baris: &[BarisAncer]) -> Hasi
     for b in baris {
         let (kelompok, uraian) = bersih(b)?;
         tx.execute(
-            "INSERT INTO ancer_ancer (anggaran_id, kelompok, uraian, pagu, pagu_awal, urutan)
-             VALUES (?1, ?2, ?3, ?4, ?4, (SELECT COALESCE(MAX(urutan), 0) + 1 FROM ancer_ancer WHERE anggaran_id = ?1))",
+            "INSERT INTO ancer_ancer (anggaran_id, kelompok, uraian, pagu, urutan)
+             VALUES (?1, ?2, ?3, ?4, (SELECT COALESCE(MAX(urutan), 0) + 1 FROM ancer_ancer WHERE anggaran_id = ?1))",
             params![anggaran_id, kelompok, uraian, b.pagu],
         )
         .map_err(s)?;
@@ -205,27 +278,7 @@ pub fn set_total(conn: &Connection, anggaran_id: i64, total: Option<f64>) -> Has
     Ok(())
 }
 
-/// Pindahkan nominal dari satu baris ke baris lain. Totalnya tidak berubah.
-pub fn geser(conn: &Connection, dari: i64, ke: i64, nominal: f64) -> Hasil<()> {
-    let anggaran_id = anggaran_dari_ancer(conn, dari)?;
-    wajib_tahap_awal(conn, anggaran_id)?;
-    if dari == ke || anggaran_dari_ancer(conn, ke)? != anggaran_id {
-        return Err("Pilih ancer-ancer lain di tahun yang sama".into());
-    }
-    if !nominal.is_finite() || nominal <= 0.0 {
-        return Err("Nominal yang digeser belum diisi".into());
-    }
-    let tx = conn.unchecked_transaction().map_err(s)?;
-    let cukup = tx
-        .execute("UPDATE ancer_ancer SET pagu = pagu - ?2 WHERE id = ?1 AND pagu >= ?2", params![dari, nominal])
-        .map_err(s)?;
-    if cukup == 0 {
-        return Err("Nominal yang digeser melebihi ancer-ancer asalnya".into());
-    }
-    tx.execute("UPDATE ancer_ancer SET pagu = pagu + ?2 WHERE id = ?1", params![ke, nominal]).map_err(s)?;
-    tx.commit().map_err(s)
-}
-
+/// Untuk membetulkan salah ketik, bukan untuk mencatat pergeseran.
 pub fn ubah(conn: &Connection, id: i64, baris: &BarisAncer) -> Hasil<()> {
     wajib_tahap_awal(conn, anggaran_dari_ancer(conn, id)?)?;
     let (kelompok, uraian) = bersih(baris)?;
@@ -267,31 +320,37 @@ pub fn tandai(conn: &Connection, anggaran_id: i64, item_ids: &[i64], ancer_id: O
     tx.commit().map_err(s)
 }
 
-/// Item baru ikut ancer-ancer rekening yang sama di program yang sama, asalkan semuanya
+/// Item baru ikut ancer-ancer rekening yang sama di sub kegiatan yang terkena, asalkan semuanya
 /// memakai satu ancer-ancer. Kalau berbeda-beda, dibiarkan untuk ditandai sendiri.
-pub fn ikutkan_item_baru(conn: &Connection, item_id: i64) -> rusqlite::Result<()> {
-    conn.execute(
-        "WITH letak AS (
-            SELECT ri.id AS item_id, rr.rekening_id, ask.anggaran_id, mk.master_program_id
-            FROM rincian_item ri
-            JOIN rincian_keterangan rk ON rk.id = ri.rincian_keterangan_id
-            JOIN rincian_pengelompokan rp ON rp.id = rk.rincian_pengelompokan_id
-            JOIN rincian_rekening rr ON rr.id = rp.rincian_rekening_id
-            JOIN anggaran_sub_kegiatan ask ON ask.id = rr.anggaran_sub_kegiatan_id
-            JOIN master_sub_kegiatan m ON m.id = ask.master_sub_kegiatan_id
-            JOIN master_kegiatan mk ON mk.id = m.master_kegiatan_id
-         )
-         INSERT OR IGNORE INTO ancer_ancer_item (item_id, ancer_ancer_id)
-         SELECT baru.item_id, MIN(ai.ancer_ancer_id)
-         FROM letak baru
-         JOIN anggaran a ON a.id = baru.anggaran_id AND a.pakai_ancer_ancer = 1 AND a.tahap IN ('bebas','ppas')
-         JOIN letak lain ON lain.anggaran_id = baru.anggaran_id AND lain.rekening_id = baru.rekening_id
-            AND lain.master_program_id = baru.master_program_id
-         JOIN ancer_ancer_item ai ON ai.item_id = lain.item_id
-         WHERE baru.item_id = ?1
-         GROUP BY baru.item_id HAVING COUNT(DISTINCT ai.ancer_ancer_id) = 1",
-        [item_id],
-    )?;
+pub fn ikutkan_item_baru(conn: &Connection, item_id: i64) -> Hasil<()> {
+    let anggaran_id: i64 = conn
+        .query_row(
+            "SELECT ask.anggaran_id
+             FROM rincian_item ri
+             JOIN rincian_keterangan rk ON rk.id = ri.rincian_keterangan_id
+             JOIN rincian_pengelompokan rp ON rp.id = rk.rincian_pengelompokan_id
+             JOIN rincian_rekening rr ON rr.id = rp.rincian_rekening_id
+             JOIN anggaran_sub_kegiatan ask ON ask.id = rr.anggaran_sub_kegiatan_id
+             WHERE ri.id = ?1",
+            [item_id],
+            |r| r.get(0),
+        )
+        .map_err(s)?;
+    if keadaan(conn, anggaran_id)? != (true, true) {
+        return Ok(());
+    }
+    let belanja = get(conn, anggaran_id)?.belanja;
+    let Some(baru) = belanja.iter().find(|b| b.item.iter().any(|i| i.id == item_id)) else {
+        return Ok(());
+    };
+    let dipakai: HashSet<i64> = belanja
+        .iter()
+        .filter(|b| b.rekening_kode == baru.rekening_kode)
+        .flat_map(|b| b.item.iter().filter_map(|i| i.ancer_id))
+        .collect();
+    if let (1, Some(id)) = (dipakai.len(), dipakai.iter().next()) {
+        tandai(conn, anggaran_id, &[item_id], Some(*id))?;
+    }
     Ok(())
 }
 
