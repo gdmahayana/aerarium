@@ -1,5 +1,6 @@
 use super::tests::{angka, db_baru, db_v9, item_baru};
 use super::*;
+use crate::commands::terapkan::{self, Asal, DaftarPerubahan, Perubahan};
 use crate::commands::{anggaran, kegiatan, rincian, ruang_kerja as rk, tahun_anggaran};
 use crate::models::anggaran::{BuatSuratEdaranInput, DasarHukum, TetapkanInput};
 use crate::models::ruang_kerja::{HasilMuat, Isi};
@@ -47,6 +48,26 @@ fn isi(conn: &Connection) -> Isi {
 
 fn harga(conn: &Connection, id: i64, nilai: f64) {
     conn.execute("UPDATE rincian_item SET harga = ?2 WHERE id = ?1", rusqlite::params![id, nilai]).unwrap();
+}
+
+fn perubahan(conn: &Connection, id: i64) -> DaftarPerubahan {
+    terapkan::get_perubahan(conn, id).unwrap()
+}
+
+fn pilih(d: &DaftarPerubahan, syarat: impl Fn(&Perubahan) -> bool) -> Vec<String> {
+    d.semua().filter(|p| syarat(p)).map(|p| p.kunci.clone()).collect()
+}
+
+fn terapkan_semua(conn: &Connection, id: i64) -> Result<HasilMuat, String> {
+    terapkan::terapkan(conn, id, &pilih(&perubahan(conn, id), |_| true))
+}
+
+fn terapkan_saran(conn: &Connection, id: i64) -> HasilMuat {
+    terapkan::terapkan(conn, id, &pilih(&perubahan(conn, id), |p| p.disarankan)).unwrap()
+}
+
+fn cari<'a>(d: &'a DaftarPerubahan, label: &str) -> &'a Perubahan {
+    d.semua().find(|p| p.label == label).unwrap()
 }
 
 fn pesan_rekam(conn: &Connection) -> Vec<Option<String>> {
@@ -161,7 +182,7 @@ fn terapkan_mengganti_utama_dan_bisa_dibatalkan() {
     rincian::update_realisasi(&conn, 2, 50.0).unwrap();
     let sebelum = isi(&conn);
 
-    let hasil = rk::terapkan_uji_coba(&conn, a).unwrap();
+    let hasil = terapkan_semua(&conn, a).unwrap();
     assert_eq!(hasil.realisasi_hilang, 1);
     assert_eq!(isi(&conn), isi_a);
     let r = rk::get_ruang_kerja(&conn, 1).unwrap();
@@ -179,7 +200,7 @@ fn terapkan_dari_dalam_uji_coba_memakai_isi_terbaru() {
     let a = rk::buat_uji_coba(&conn, 1, "A", None).unwrap();
     harga(&conn, 1, 42.0);
     let isi_a = isi(&conn);
-    rk::terapkan_uji_coba(&conn, a).unwrap();
+    terapkan_semua(&conn, a).unwrap();
     assert_eq!(isi(&conn), isi_a);
     sehat(&conn);
 }
@@ -404,4 +425,176 @@ fn dasar_hukum_bisa_diperbaiki_tetapi_isi_tag_tidak() {
         AND nilai_lama LIKE '%900/12%' AND nilai_baru LIKE '%900/21%'"), 1);
     assert!(conn.execute("UPDATE penetapan SET data_json = '{}'", []).is_err());
     assert!(conn.execute("DELETE FROM penetapan", []).is_err());
+}
+
+#[test]
+fn terapkan_per_item_tidak_menimpa_perubahan_utama() {
+    let conn = db_isi();
+    let tambah = |uraian: &str, harga: f64| {
+        let id = rincian::tambah_rincian_item(&conn, item_baru(1, harga)).unwrap();
+        conn.execute("UPDATE rincian_item SET uraian = ?2 WHERE id = ?1", rusqlite::params![id, uraian]).unwrap();
+        id
+    };
+    let (map, pena, tinta) = (tambah("Map", 10.0), tambah("Pena", 20.0), tambah("Tinta", 30.0));
+    let a = rk::buat_uji_coba(&conn, 1, "A", None).unwrap();
+    harga(&conn, 1, 111.0); // hanya di uji coba
+    harga(&conn, map, 11.0); // bentrok
+    rincian::hapus_rincian_item(&conn, tinta).unwrap();
+    tambah("Baru", 40.0);
+    conn.execute("UPDATE anggaran_sub_kegiatan SET pagu = 1100 WHERE id = 1", []).unwrap();
+    rk::pindah_uji_coba(&conn, 1, None).unwrap();
+    harga(&conn, map, 12.0);
+    harga(&conn, pena, 22.0); // hanya di utama
+    conn.execute("UPDATE anggaran_sub_kegiatan SET pagu = 2500 WHERE id = 2", []).unwrap();
+    let utama = isi(&conn);
+    let isi_a: String = conn.query_row("SELECT data_json FROM uji_coba", [], |r| r.get(0)).unwrap();
+
+    // Melihat daftarnya tidak mengubah apa pun
+    let d = perubahan(&conn, a);
+    assert_eq!((isi(&conn), rk::get_rekam(&conn, 1).unwrap().len()), (utama, 1));
+    let ringkas = |l: &str| { let p = cari(&d, l); (p.jenis, p.asal, p.disarankan) };
+    assert_eq!(d.semua().count(), 7);
+    assert_eq!(ringkas("Kertas"), ("ubah", Asal::Uji, true));
+    assert_eq!(ringkas("Map"), ("ubah", Asal::Keduanya, false));
+    assert_eq!(ringkas("Pena"), ("ubah", Asal::Utama, false));
+    assert_eq!(ringkas("Tinta"), ("hapus", Asal::Uji, true));
+    assert_eq!(ringkas("Baru"), ("tambah", Asal::Uji, true));
+    assert_eq!(ringkas("Sub A"), ("ubah", Asal::Uji, true));
+    assert_eq!(ringkas("Sub B"), ("ubah", Asal::Utama, false));
+    assert_eq!(cari(&d, "Map").perubahan, ["harga 12 → 11"]);
+    assert_eq!(cari(&d, "Map").di_utama, ["harga 10 → 12"]);
+
+    // Hanya dua yang dipilih
+    terapkan::terapkan(&conn, a, &pilih(&d, |p| ["Kertas", "Baru"].contains(&p.label.as_str()))).unwrap();
+    let nilai = |u: &str| isi(&conn).semua_item().find(|i| i.uraian == u).map(|i| i.harga);
+    assert_eq!((nilai("Kertas"), nilai("Baru")), (Some(111.0), Some(40.0)));
+    assert_eq!((nilai("Map"), nilai("Pena"), nilai("Tinta")), (Some(12.0), Some(22.0), Some(30.0)));
+    assert_eq!(isi(&conn).ringkasan().total_pagu, 3500.0);
+    assert_eq!(pesan_rekam(&conn)[0].as_deref(), Some("Menerapkan 2 dari 5 perubahan uji coba \"A\""));
+    assert_eq!(conn.query_row("SELECT data_json FROM uji_coba", [], |r| r.get::<_, String>(0)).unwrap(), isi_a);
+
+    // Sisanya masih bisa dipilih nanti, dan yang sudah masuk lalu diubah di utama tidak ditawarkan lagi
+    harga(&conn, 1, 112.0);
+    conn.execute("DELETE FROM rincian_item WHERE uraian = 'Baru'", []).unwrap();
+    let d = perubahan(&conn, a);
+    assert_eq!((cari(&d, "Kertas").asal, cari(&d, "Baru").asal, cari(&d, "Tinta").asal), (Asal::Utama, Asal::Utama, Asal::Uji));
+    terapkan_saran(&conn, a);
+    assert_eq!((nilai("Kertas"), nilai("Baru"), nilai("Tinta"), nilai("Map")), (Some(112.0), None, None, Some(12.0)));
+    assert_eq!(isi(&conn).ringkasan().total_pagu, 3600.0);
+    assert!(terapkan::terapkan(&conn, a, &[]).is_err());
+    assert!(terapkan::terapkan(&conn, a, &["item:9999".into()]).unwrap_err().contains("Buka ulang"));
+    sehat(&conn);
+}
+
+#[test]
+fn terapkan_sub_kegiatan_utuh_bersama_itemnya() {
+    let conn = db_isi();
+    let a = rk::buat_uji_coba(&conn, 1, "A", None).unwrap();
+    kegiatan::hapus_anggaran_sub_kegiatan(&conn, 1).unwrap();
+    rk::pindah_uji_coba(&conn, 1, None).unwrap();
+    let baru = rincian::tambah_rincian_item(&conn, item_baru(1, 7.0)).unwrap();
+    // Item yang ditambahkan di utama membuat penghapusan sub kegiatannya perlu diputuskan sendiri
+    let d = perubahan(&conn, a);
+    assert!(d.semua().all(|p| !p.disarankan));
+    let tanpa_baru = pilih(&d, |p| p.kunci != format!("item:{baru}"));
+    assert!(terapkan::terapkan(&conn, a, &tanpa_baru).unwrap_err().contains("tidak bisa dihapus"));
+    rincian::hapus_rincian_item(&conn, baru).unwrap();
+    assert_eq!(terapkan_saran(&conn, a), HasilMuat::default());
+    assert_eq!(isi(&conn).sub_kegiatan.len(), 1);
+
+    // Sebaliknya: sub kegiatan yang hanya ada di uji coba
+    let b = rk::buat_uji_coba(&conn, 1, "B", None).unwrap();
+    let rekam_awal = rk::get_rekam(&conn, 1).unwrap().last().unwrap().id;
+    rk::pulihkan_rekam(&conn, rekam_awal).unwrap();
+    let isi_b = isi(&conn);
+    rk::pindah_uji_coba(&conn, 1, None).unwrap();
+    let hanya_item = pilih(&perubahan(&conn, b), |p| p.kunci.starts_with("item:"));
+    assert!(terapkan::terapkan(&conn, b, &hanya_item).unwrap_err().contains("harus ikut dipilih"));
+    terapkan_saran(&conn, b);
+    assert_eq!(isi(&conn), isi_b);
+    sehat(&conn);
+}
+
+#[test]
+fn hapus_item_terealisasi_tidak_disarankan() {
+    let conn = db_isi();
+    let a = rk::buat_uji_coba(&conn, 1, "A", None).unwrap();
+    rincian::hapus_rincian_item(&conn, 2).unwrap();
+    rk::pindah_uji_coba(&conn, 1, None).unwrap();
+    rincian::update_realisasi(&conn, 1, 5.0).unwrap();
+    rincian::update_realisasi(&conn, 2, 50.0).unwrap();
+    let d = perubahan(&conn, a);
+    assert_eq!(d.semua().count(), 1); // realisasi sendiri bukan perubahan
+    assert_eq!((d.semua().next().unwrap().disarankan, d.semua().next().unwrap().realisasi), (false, 50.0));
+}
+
+#[test]
+fn impor_ulang_tidak_menggandakan_item() {
+    let conn = db_isi();
+    let a = rk::buat_uji_coba(&conn, 1, "A", None).unwrap();
+    harga(&conn, 1, 50.0);
+    rk::pindah_uji_coba(&conn, 1, None).unwrap();
+    // Rincian yang sama diimpor ulang: semua id baris berganti
+    conn.execute_batch("
+        INSERT INTO rincian_rekening (id, anggaran_sub_kegiatan_id, rekening_id) VALUES (11, 1, 1);
+        INSERT INTO rincian_pengelompokan (id, rincian_rekening_id, label, sumber_dana_id) VALUES (11, 11, 'x', 1);
+        INSERT INTO rincian_keterangan (id, rincian_pengelompokan_id, label) VALUES (11, 11, 'x');
+        UPDATE rincian_item SET id = 11, rincian_keterangan_id = 11 WHERE id = 1;
+        DELETE FROM rincian_keterangan WHERE id = 1; DELETE FROM rincian_pengelompokan WHERE id = 1; DELETE FROM rincian_rekening WHERE id = 1;
+    ").unwrap();
+    let d = perubahan(&conn, a);
+    let p: Vec<_> = d.semua().collect();
+    assert_eq!((p.len(), p[0].jenis, p[0].asal, p[0].kunci.as_str()), (1, "ubah", Asal::Uji, "item:11"));
+    terapkan_saran(&conn, a);
+    assert_eq!(isi(&conn).semua_item().map(|i| (i.id, i.harga)).collect::<Vec<_>>(), [(11, 50.0), (2, 200.0)]);
+    assert_eq!(perubahan(&conn, a).semua().count(), 0);
+}
+
+#[test]
+fn uji_coba_dari_uji_coba_membawa_perubahan_induknya() {
+    let conn = db_isi();
+    rk::buat_uji_coba(&conn, 1, "A", None).unwrap();
+    harga(&conn, 1, 50.0);
+    let b = rk::buat_uji_coba(&conn, 1, "B", None).unwrap();
+    harga(&conn, 2, 60.0);
+    let isi_b = isi(&conn);
+    let d = perubahan(&conn, b);
+    assert!(d.semua().count() == 2 && d.semua().all(|p| p.asal == Asal::Uji));
+    // Melihat daftar dari dalam uji coba tidak memindahkan perencana
+    assert_eq!(rk::uji_coba_aktif(&conn, 1).unwrap(), Some(b));
+    assert_eq!(isi(&conn), isi_b);
+    terapkan_saran(&conn, b);
+    assert_eq!(isi(&conn), isi_b);
+    sehat(&conn);
+}
+
+#[test]
+fn migrasi_18_tidak_mengubah_isi_yang_ada() {
+    let conn = db_isi();
+    let tetap = |conn: &Connection| -> Vec<String> {
+        ["SELECT id || nama || data_json || updated_at || COALESCE(rekam_dasar_id, '') FROM uji_coba",
+         "SELECT id || COALESCE(pesan, '') || data_json || COALESCE(induk_id, '') FROM rekam",
+         "SELECT id || jenis || data_json || rekam_id || perda_nomor FROM penetapan",
+         "SELECT id || COALESCE(isi_utama_json, '') || COALESCE(uji_coba_aktif_id, '') FROM anggaran",
+         "SELECT id || uraian || harga || volume || COALESCE(shs_id, '') || realisasi FROM rincian_item"]
+            .iter()
+            .flat_map(|q| conn.prepare(q).unwrap().query_map([], |r| r.get::<_, String>(0)).unwrap().map(Result::unwrap).collect::<Vec<_>>())
+            .collect()
+    };
+    anggaran::tetapkan(&conn, tag("APBD", None, dasar())).unwrap();
+    let a = rk::buat_uji_coba(&conn, 1, "A", None).unwrap();
+    harga(&conn, 1, 50.0);
+    let b = rk::buat_uji_coba(&conn, 1, "B", None).unwrap();
+    harga(&conn, 2, 60.0);
+    conn.execute("INSERT INTO uji_coba (anggaran_id, nama, data_json) SELECT anggaran_id, 'C', data_json FROM uji_coba WHERE id = ?1", [a]).unwrap();
+    conn.execute_batch("ALTER TABLE uji_coba DROP COLUMN dasar_json; DELETE FROM migrasi WHERE versi >= 18;").unwrap();
+    let sebelum = tetap(&conn);
+
+    siapkan(&conn, None).unwrap();
+    assert_eq!(tetap(&conn), sebelum);
+    assert_eq!(perubahan(&conn, b).semua().filter(|p| p.asal == Asal::Uji).count(), 2);
+    // Rekam dasarnya tidak ada: semua ditanyakan, tidak ada yang dipilihkan
+    let c = perubahan(&conn, b + 1);
+    assert!(!c.dasar_diketahui && c.semua().count() == 1 && c.semua().all(|p| p.asal == Asal::Keduanya && !p.disarankan));
+    sehat(&conn);
 }

@@ -157,7 +157,7 @@ fn label(tingkat: usize, v: &Value) -> String {
     }
 }
 
-fn angka(n: f64) -> String {
+pub(super) fn angka(n: f64) -> String {
     // 1234567.5 → "1.234.567,5" (format Indonesia, tanpa desimal bila bulat)
     let neg = n < 0.0;
     let abs = n.abs();
@@ -185,7 +185,7 @@ fn angka(n: f64) -> String {
 }
 
 /// Isi item yang hanya ada di satu sisi, mis. "volume 0 → 30 Buah" dan "harga 106.300".
-fn isi_item(v: &Value, baru: bool) -> Vec<String> {
+pub(super) fn isi_item(v: &Value, baru: bool) -> Vec<String> {
     let koef: Vec<String> = [("volume", "satuan"), ("koef2", "satuan2"), ("koef3", "satuan3"), ("koef4", "satuan4")]
         .iter()
         .filter_map(|(k, s)| Some(format!("{} {}", angka(v[*k].as_f64()?), teks(v, s)).trim().to_string()))
@@ -202,7 +202,7 @@ fn isi_item(v: &Value, baru: bool) -> Vec<String> {
 }
 
 /// Daftar perubahan isian item, mis. "harga 50.000 → 55.000".
-fn perubahan_item(a: &Value, b: &Value) -> Vec<String> {
+pub(super) fn perubahan_item(a: &Value, b: &Value) -> Vec<String> {
     let mut out = Vec::new();
     for k in ["uraian", "spesifikasi", "satuan"] {
         let (x, y) = (teks(a, k), teks(b, k));

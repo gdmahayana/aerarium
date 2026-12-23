@@ -155,9 +155,15 @@ fn ubah_nama_uji_coba(id: i64, nama: String) -> Result<(), String> {
 }
 
 #[tauri::command]
-fn terapkan_uji_coba(id: i64) -> Result<HasilMuat, String> {
+fn get_perubahan_uji_coba(id: i64) -> Result<commands::terapkan::DaftarPerubahan, String> {
     let conn = db::init_db().map_err(|e| e.to_string())?;
-    rk::terapkan_uji_coba(&conn, id)
+    commands::terapkan::get_perubahan(&conn, id)
+}
+
+#[tauri::command]
+fn terapkan_uji_coba(id: i64, pilihan: Vec<String>) -> Result<HasilMuat, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::terapkan::terapkan(&conn, id, &pilihan)
 }
 
 #[tauri::command]
@@ -756,6 +762,7 @@ pub fn run() {
             buat_uji_coba,
             pindah_uji_coba,
             ubah_nama_uji_coba,
+            get_perubahan_uji_coba,
             terapkan_uji_coba,
             buang_uji_coba,
             // SHS

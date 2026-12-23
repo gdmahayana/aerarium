@@ -78,7 +78,9 @@ Status: ✅ (perbandingan antar skenario 📋)
 
 - Beberapa skenario berdampingan, terpisah dari anggaran utama
 - Tidak ada isian wajib atau peringatan saat mengubah isi
-- Lanjutkan, ubah nama, buang, atau terapkan ke anggaran utama
+- Lanjutkan, ubah nama, atau buang
+- Terapkan (merge) per perubahan: pilih item, pagu, atau sub kegiatan yang masuk ke anggaran utama.
+  Yang hanya berubah di anggaran utama sejak uji coba dibuat tetap, dan yang berubah di keduanya diputuskan sendiri
 - Tag resmi dan realisasi hanya dicatat di anggaran utama
 
 ### Tag Resmi (tag)

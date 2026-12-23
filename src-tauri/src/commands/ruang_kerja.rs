@@ -9,7 +9,7 @@ use std::collections::HashMap;
 
 use rusqlite::{params, Connection, OptionalExtension, Row};
 
-use crate::commands::tautan_shs;
+use crate::commands::{tautan_shs, terapkan};
 use crate::models::ruang_kerja::{
     HasilMuat, Isi, IsiItem, IsiKeterangan, IsiPengelompokan, IsiRekening, IsiSubKegiatan, Rekam,
     Ringkasan, RuangKerja, UjiCoba,
@@ -313,7 +313,7 @@ fn tulis_isi(conn: &Connection, anggaran_id: i64, isi: &Isi) -> Hasil<i64> {
 
 /// Muat isi ke ruang kerja dengan realisasi menurut anggaran utama, bukan menurut
 /// saat isi itu disimpan: realisasi adalah kejadian nyata, bukan bagian rencana.
-fn muat(conn: &Connection, anggaran_id: i64, mut isi: Isi, utama: &Isi) -> Hasil<HasilMuat> {
+pub(super) fn muat(conn: &Connection, anggaran_id: i64, mut isi: Isi, utama: &Isi) -> Hasil<HasilMuat> {
     let mut nyata: HashMap<i64, f64> = utama.semua_item().map(|i| (i.id, i.realisasi)).collect();
     for item in isi.semua_item_mut() {
         if let Some(r) = nyata.remove(&item.id) {
@@ -331,7 +331,7 @@ fn muat(conn: &Connection, anggaran_id: i64, mut isi: Isi, utama: &Isi) -> Hasil
 
 // ── Cabang ───────────────────────────────────────────────────────────────────
 
-fn ke_json(isi: &Isi) -> Hasil<String> {
+pub(super) fn ke_json(isi: &Isi) -> Hasil<String> {
     serde_json::to_string(isi).map_err(s)
 }
 
@@ -395,7 +395,7 @@ fn tandai_aktif(conn: &Connection, anggaran_id: i64, uji_coba_id: Option<i64>) -
     Ok(())
 }
 
-fn pindah(conn: &Connection, anggaran_id: i64, tujuan: Option<i64>) -> Hasil<HasilMuat> {
+pub(super) fn pindah(conn: &Connection, anggaran_id: i64, tujuan: Option<i64>) -> Hasil<HasilMuat> {
     if uji_coba_aktif(conn, anggaran_id)? == tujuan {
         return Ok(HasilMuat::default());
     }
@@ -595,8 +595,8 @@ pub fn buat_uji_coba(conn: &Connection, anggaran_id: i64, nama: &str, dari_rekam
         return Err("Rekam itu milik tahun anggaran lain".into());
     }
     tx.execute(
-        "INSERT INTO uji_coba (anggaran_id, nama, rekam_dasar_id, data_json) VALUES (?1, ?2, ?3, '')",
-        params![anggaran_id, nama, dasar_id],
+        "INSERT INTO uji_coba (anggaran_id, nama, rekam_dasar_id, data_json, dasar_json) VALUES (?1, ?2, ?3, '', ?4)",
+        params![anggaran_id, nama, dasar_id, terapkan::dasar_dari_rekam(&tx, dasar_id)?],
     )
     .map_err(s)?;
     let id = tx.last_insert_rowid();
@@ -618,23 +618,6 @@ pub fn ubah_nama_uji_coba(conn: &Connection, id: i64, nama: &str) -> Hasil<()> {
     conn.execute("UPDATE uji_coba SET nama = ?2 WHERE id = ?1", params![id, nama_bersih(nama)?])
         .map_err(s)?;
     Ok(())
-}
-
-/// Jadikan isi uji coba sebagai isi anggaran utama. Uji cobanya tetap ada, dan isi
-/// anggaran utama sebelumnya tersimpan sebagai rekam.
-pub fn terapkan_uji_coba(conn: &Connection, id: i64) -> Hasil<HasilMuat> {
-    let tx = conn.unchecked_transaction().map_err(s)?;
-    let UjiCoba { anggaran_id, nama, .. } = uji_coba_by_id(&tx, id)?;
-    pindah(&tx, anggaran_id, None)?;
-    amankan(&tx, anggaran_id, &format!("Sebelum menerapkan uji coba \"{nama}\""))?;
-    let json: String = tx
-        .query_row("SELECT data_json FROM uji_coba WHERE id = ?1", [id], |r| r.get(0))
-        .map_err(s)?;
-    let utama = baca_isi(&tx, anggaran_id)?;
-    let hasil = muat(&tx, anggaran_id, dari_json(&json)?, &utama)?;
-    amankan(&tx, anggaran_id, &format!("Menerapkan uji coba \"{nama}\""))?;
-    tx.commit().map_err(s)?;
-    Ok(hasil)
 }
 
 /// Hapus uji coba beserta semua rekamnya. Anggaran utama tidak tersentuh.
