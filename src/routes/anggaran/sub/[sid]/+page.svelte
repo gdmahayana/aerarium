@@ -8,7 +8,9 @@
   import { tanya } from "$lib/stores/confirm";
   import { invoke } from "@tauri-apps/api/core";
   import { toast } from "$lib/stores/toast";
-  import { onMount } from "svelte";
+  import { untrack } from "svelte";
+  import InputRupiah from "$lib/components/InputRupiah.svelte";
+  import { daftarSub } from "$lib/stores/daftar-sub.svelte";
   import { page } from "$app/stores";
 
   interface RincianItem {
@@ -111,7 +113,11 @@
   let tahapAnggaran = $state("");
   let adaPenetapan = $state(false);
   let paguSub = $state(0);
-  let namaSub = $state<{ kode: string; uraian: string } | null>(null);
+  let urutanSub = $state<{ id: number; kode: string; uraian: string }[]>([]);
+  let posisiSub = $derived(urutanSub.findIndex(s => s.id === subId));
+  let namaSub = $derived(urutanSub[posisiSub] ?? null);
+  /** Rekening yang isinya sedang diringkas */
+  let tutup = $state<Record<number, boolean>>({});
   let total = $derived(totalSemua());
   let lebih = $derived(total > paguSub + 0.5);
   // Realisasi berjalan sejak DPA ditetapkan, bukan baru di tahap perubahan
@@ -162,6 +168,13 @@
     return pg.keteranganList.reduce((s, k) => s + totalKeterangan(k), 0);
   }
 
+  function totalRekening(rek: RincianRekening) {
+    return rek.pengelompokanList.reduce((s, p) => s + totalPengelompokan(p), 0);
+  }
+
+  const jumlahItem = (rek: RincianRekening) =>
+    rek.pengelompokanList.reduce((s, p) => s + p.keteranganList.reduce((n, k) => n + k.items.length, 0), 0);
+
   function totalSemua() {
     return rekeningList.reduce((s, r) => s + r.pengelompokanList.reduce((s2, p) => s2 + totalPengelompokan(p), 0), 0);
   }
@@ -185,6 +198,7 @@
   async function muat() {
     try {
       const rekList = await invoke<any[]>("get_rincian_rekening", { anggaranSubKegiatanId: subId });
+      const untuk = subId;
       const result: RincianRekening[] = [];
       for (const rek of rekList) {
         const pgList = await invoke<any[]>("get_rincian_pengelompokan", { rincianRekeningId: rek.id });
@@ -201,37 +215,45 @@
         result.push({ ...rek, pengelompokanList });
       }
       const ids = result.flatMap(r => r.pengelompokanList.flatMap(p => p.keteranganList.flatMap(k => k.items.flatMap(i => i.shs_id ?? []))));
-      kodeShs = await invoke<Record<number, Kode>>("get_kode_shs", { ids });
+      const kode = await invoke<Record<number, Kode>>("get_kode_shs", { ids });
+      if (untuk !== subId) return;
+      kodeShs = kode;
       rekeningList = result;
     } catch(e) { toast.error(String(e)); }
   }
 
-  onMount(async () => {
-    await muat();
-    loading = false;
-    try {
-      // Load info sub kegiatan untuk cek bebas_shs
-      const tahunList = await invoke<any[]>("get_tahun_anggaran");
-      const ta = tahunList.find((t: any) => t.aktif);
-      if (ta) {
-        tahunAktifId = ta.id;
-        const ang = await invoke<any>("get_anggaran", { tahunAnggaranId: ta.id });
-        if (ang) {
-          tahapAnggaran = ang.tahap;
-          const askList = await invoke<any[]>("get_anggaran_sub_kegiatan", { anggaranId: ang.id });
-          const thisAsk = askList.find((a: any) => a.id === subId);
-          if (thisAsk) { bebasShs = thisAsk.bebas_shs; paguSub = thisAsk.pagu; }
-          const ringk = await invoke<any[]>("get_ringkasan_sub_kegiatan", { anggaranId: ang.id });
-          const r = ringk.find((x: any) => x.anggaran_sub_kegiatan_id === subId);
-          if (r) namaSub = { kode: r.kode, uraian: r.uraian };
-          const penetapan = await invoke<{ jenis: string }[]>("get_penetapan", { anggaranId: ang.id });
-          adaPenetapan = penetapan.some(p => p.jenis === "DPA" || p.jenis === "DPPA");
-        }
-      }
-    } catch(e) { toast.error(String(e)); }
+  /** Pagu, nama, dan urutan sub kegiatan ini di anggaran. */
+  async function muatInfo() {
+    const ta = (await invoke<{ id: number; aktif: boolean }[]>("get_tahun_anggaran")).find(t => t.aktif);
+    if (!ta) return;
+    tahunAktifId = ta.id;
+    const ang = await invoke<{ id: number; tahap: string }>("get_anggaran", { tahunAnggaranId: ta.id });
+    tahapAnggaran = ang.tahap;
+    const [askList, ringk, penetapan] = await Promise.all([
+      invoke<{ id: number; bebas_shs: boolean; pagu: number }[]>("get_anggaran_sub_kegiatan", { anggaranId: ang.id }),
+      invoke<{ anggaran_sub_kegiatan_id: number; kode: string; uraian: string }[]>("get_ringkasan_sub_kegiatan", { anggaranId: ang.id }),
+      invoke<{ jenis: string }[]>("get_penetapan", { anggaranId: ang.id }),
+    ]);
+    const ini = askList.find(a => a.id === subId);
+    if (ini) { bebasShs = ini.bebas_shs; paguSub = ini.pagu; }
+    urutanSub = ringk.toSorted((a, b) => a.kode.localeCompare(b.kode)).map(r => ({ id: r.anggaran_sub_kegiatan_id, kode: r.kode, uraian: r.uraian }));
+    adaPenetapan = penetapan.some(p => p.jenis === "DPA" || p.jenis === "DPPA");
+  }
+
+  // Tombol sebelumnya dan berikutnya memakai halaman yang sama, jadi muat ulang saat sub kegiatannya berganti
+  $effect(() => {
+    const id = subId;
+    untrack(() => {
+      loading = true;
+      showFormRekening = showFormPg = showFormKet = false;
+      editRealisasiId = null;
+      tutup = {};
+      daftarSub.terakhir = id;
+      Promise.all([muat(), muatInfo()])
+        .catch(e => toast.error(String(e)))
+        .finally(() => { if (id === subId) loading = false; });
+    });
   });
-
-
 
   function pilihShsItem(shs: Shs) {
     isiDariShs(fItem, shs, shsItem);
@@ -248,10 +270,21 @@
     submitting = true;
     try {
       const rekId = await invoke<number>("cari_atau_buat_rekening", { kode: fRekKode, uraian: fRekUraian });
-      await invoke("tambah_rincian_rekening", { input: { anggaran_sub_kegiatan_id: subId, rekening_id: rekId } });
-      fRekKode = ""; fRekUraian = ""; showFormRekening = false;
+      const id = await invoke<number>("tambah_rincian_rekening", { input: { anggaran_sub_kegiatan_id: subId, rekening_id: rekId } });
+      fPgLabel = fRekUraian; fRekKode = ""; fRekUraian = ""; showFormRekening = false;
       await muat();
+      // Item baru bisa diisi setelah ada pengelompokan dan keterangan, jadi langsung lanjut ke sana
+      bukaFormPg(id);
     } catch(e) { toast.error(String(e)); } finally { submitting = false; }
+  }
+
+  function bukaFormPg(rekId: number) {
+    activeRekId = rekId; showFormPg = true; activePgId = null; showFormKet = false;
+    tutup[rekId] = false;
+  }
+
+  function bukaFormKet(pgId: number) {
+    activePgId = pgId; showFormKet = true; activeRekId = null; showFormPg = false;
   }
 
   async function cariRekening(q: string) {
@@ -272,9 +305,10 @@
     if (!fPgLabel || !activeRekId) return;
     submitting = true;
     try {
-      await invoke("tambah_rincian_pengelompokan", { input: { rincian_rekening_id: activeRekId, label: fPgLabel } });
-      fPgLabel = ""; showFormPg = false;
+      const id = await invoke<number>("tambah_rincian_pengelompokan", { input: { rincian_rekening_id: activeRekId, label: fPgLabel } });
+      fKetLabel = fPgLabel; fPgLabel = ""; showFormPg = false;
       await muat();
+      bukaFormKet(id);
     } catch(e) { toast.error(String(e)); } finally { submitting = false; }
   }
 
@@ -282,9 +316,11 @@
     if (!fKetLabel || !activePgId) return;
     submitting = true;
     try {
-      await invoke("tambah_rincian_keterangan", { input: { rincian_pengelompokan_id: activePgId, label: fKetLabel } });
+      const id = await invoke<number>("tambah_rincian_keterangan", { input: { rincian_pengelompokan_id: activePgId, label: fKetLabel } });
       fKetLabel = ""; showFormKet = false;
       await muat();
+      const rek = rekeningList.find(r => r.pengelompokanList.some(p => p.keteranganList.some(k => k.id === id)));
+      if (rek) bukaModalItem(id, rek);
     } catch(e) { toast.error(String(e)); } finally { submitting = false; }
   }
 
@@ -433,7 +469,7 @@
           <PilihShs tahunId={tahunAktifId} rekening={rekeningItem?.rekening_kode ?? null} dipakai={shsItem} onpilih={pilihShsItem} onlepas={() => shsItem = null} />
         {/if}
         <div style="border-top:1px solid var(--border); padding-top:14px;">
-          <div style="font-size:11px; color:var(--text-3); margin-bottom:10px;">Detail item — terisi otomatis dari SHS atau input manual</div>
+          <div style="font-size:11px; color:var(--text-3); margin-bottom:10px;">Terisi otomatis dari SHS, atau isi sendiri</div>
         </div>
 
         <!-- Komponen -->
@@ -493,7 +529,7 @@
         <div style="display:flex; gap:12px; align-items:flex-end;">
           <div style="flex:1;">
             <div class="label" style="margin-bottom:6px;">Harga Satuan <span style="color:var(--accent);">*</span></div>
-            <input class="input" type="number" bind:value={fItem.harga} placeholder="0" />
+            <InputRupiah aria-label="Harga satuan" bind:value={fItem.harga} placeholder="0" />
           </div>
           <div style="padding-bottom:8px;">
             <label style="display:flex; align-items:center; gap:8px; font-size:12px; color:var(--text-2); cursor:pointer;">
@@ -530,7 +566,7 @@
 </Modal>
 
 <!-- Modal Edit Item -->
-<Modal open={showModalEdit} judul="Edit Item Belanja" onclose={() => showModalEdit = false}>
+<Modal open={showModalEdit} judul="Ubah Item Belanja" onclose={() => showModalEdit = false}>
       <div style="display:flex; flex-direction:column; gap:14px;">
         {#if !rekeningItem?.gaji && !bebasShs}
           <PilihShs tahunId={tahunAktifId} rekening={rekeningItem?.rekening_kode ?? null} dipakai={shsEdit} usulan={fEdit.uraian} onpilih={pilihShsEdit} onlepas={() => shsEdit = null} />
@@ -578,7 +614,7 @@
         <div style="display:flex; gap:12px; align-items:flex-end;">
           <div style="flex:1;">
             <div class="label" style="margin-bottom:6px;">Harga Satuan <span style="color:var(--accent);">*</span></div>
-            <input class="input" type="number" bind:value={fEdit.harga} />
+            <InputRupiah aria-label="Harga satuan" bind:value={fEdit.harga} />
           </div>
           <div style="padding-bottom:8px;">
             <label style="display:flex; align-items:center; gap:8px; font-size:12px; color:var(--text-2); cursor:pointer;">
@@ -589,9 +625,9 @@
         </div>
         {#if realisasiAktif && editItemRealisasi > 0}
           {@const anggaranBaru = (Number.isFinite(parseFloat(fEdit.volume)) ? parseFloat(fEdit.volume) : 1) * (parseFloat(fEdit.koef2) || 1) * (parseFloat(fEdit.koef3) || 1) * (parseFloat(fEdit.koef4) || 1) * (parseFloat(fEdit.harga) || 0) * (fEdit.ppn ? 1.11 : 1)}
-          <div style="padding:10px 14px; border-radius:6px; background:{anggaranBaru < editItemRealisasi ? '#2d1f00' : '#052e16'}; border:1px solid {anggaranBaru < editItemRealisasi ? '#4a3200' : '#14532d'};">
-            <div style="font-size:11px; font-weight:600; color:{anggaranBaru < editItemRealisasi ? '#fbbf24' : '#4ade80'}; margin-bottom:2px;">
-              {anggaranBaru < editItemRealisasi ? '⚠ Anggaran baru di bawah realisasi!' : '✓ Anggaran mencukupi realisasi'}
+          <div style="padding:10px 14px; border-radius:6px; border:1px solid {anggaranBaru < editItemRealisasi ? 'var(--warning)' : 'var(--success)'};">
+            <div style="font-size:11px; font-weight:600; color:{anggaranBaru < editItemRealisasi ? 'var(--warning)' : 'var(--success)'}; margin-bottom:2px;">
+              {anggaranBaru < editItemRealisasi ? 'Anggaran baru di bawah realisasi' : 'Anggaran mencukupi realisasi'}
             </div>
             <div style="font-size:11px; color:var(--text-3);">Realisasi: {formatRp(editItemRealisasi)}</div>
           </div>
@@ -605,8 +641,8 @@
         </div>
 
         <div style="display:flex; gap:10px; padding-top:4px;">
-          <button onclick={simpanEditItem} disabled={submitting} class="btn btn-primary">
-            {submitting ? "Menyimpan..." : "Simpan Perubahan"}
+          <button onclick={simpanEditItem} disabled={submitting || !fEdit.uraian || !fEdit.satuan || !fEdit.harga} class="btn btn-primary">
+            {submitting ? "Menyimpan..." : "Simpan perubahan"}
           </button>
           <button onclick={() => showModalEdit = false} class="btn btn-ghost">Batal</button>
         </div>
@@ -615,7 +651,18 @@
 
 <!-- Header -->
 <div class="page-header">
-  <div><a href="/anggaran/sub" style="font-size:12px; color:var(--text-3); text-decoration:none;">← Daftar sub kegiatan</a></div>
+  <div style="display:flex; justify-content:space-between; align-items:center; gap:12px;">
+    <a href="/anggaran/sub" style="font-size:12px; color:var(--text-2); text-decoration:none;">← Daftar sub kegiatan</a>
+    {#if posisiSub >= 0}
+      {@const sebelum = urutanSub[posisiSub - 1]}
+      {@const sesudah = urutanSub[posisiSub + 1]}
+      <div style="display:flex; align-items:center; gap:8px; font-size:12px; color:var(--text-2);">
+        {#if sebelum}<a href="/anggaran/sub/{sebelum.id}" class="btn btn-ghost" style="font-size:12px;" title="{sebelum.kode} {sebelum.uraian}">Sebelumnya</a>{/if}
+        <span>{posisiSub + 1} dari {urutanSub.length}</span>
+        {#if sesudah}<a href="/anggaran/sub/{sesudah.id}" class="btn btn-ghost" style="font-size:12px;" title="{sesudah.kode} {sesudah.uraian}">Berikutnya</a>{/if}
+      </div>
+    {/if}
+  </div>
   {#if namaSub}
     <div style="font-size:12px; font-family:monospace; color:var(--text-3); margin-top:4px;">{namaSub.kode}</div>
     <h2 style="margin-top:0;">{namaSub.uraian}</h2>
@@ -624,50 +671,53 @@
   {/if}
 </div>
 
-<div class="card" style="padding:14px 16px; margin-bottom:16px; display:flex; align-items:center; gap:24px; flex-wrap:wrap;">
+{#if !loading}
+<div class="card ringkasan">
   <div>
     <div style="font-size:11px; color:var(--text-3);">Pagu</div>
     <div style="font-size:15px; font-weight:700;">{formatRp(paguSub)}</div>
   </div>
   <div>
     <div style="font-size:11px; color:var(--text-3);">Total rincian</div>
-    <div style="font-size:15px; font-weight:700; color:{lebih ? '#dc2626' : 'var(--text)'};">{formatRp(total)}</div>
+    <div style="font-size:15px; font-weight:700; color:{lebih ? 'var(--danger)' : 'var(--text)'};">{formatRp(total)}</div>
   </div>
   <div>
     <div style="font-size:11px; color:var(--text-3);">{lebih ? "Melebihi pagu" : "Sisa pagu"}</div>
-    <div style="font-size:15px; font-weight:700; color:{lebih ? '#dc2626' : '#15803d'};">{formatRp(Math.abs(paguSub - total))}</div>
+    <div style="font-size:15px; font-weight:700; color:{lebih ? 'var(--danger)' : 'var(--success)'};">{formatRp(Math.abs(paguSub - total))}</div>
   </div>
   {#if realisasiAktif && totalRealisasiSemua() > 0}
     <div>
       <div style="font-size:11px; color:var(--text-3);">Realisasi</div>
-      <div style="font-size:15px; font-weight:700; color:#15803d;">{formatRp(totalRealisasiSemua())} <span style="font-size:11px; font-weight:400;">({persen(totalRealisasiSemua(), total)}%)</span></div>
+      <div style="font-size:15px; font-weight:700; color:var(--success);">{formatRp(totalRealisasiSemua())} <span style="font-size:11px; font-weight:400;">({persen(totalRealisasiSemua(), total)}%)</span></div>
     </div>
   {/if}
   <div style="flex:1; min-width:120px;">
     <div style="height:6px; background:var(--surface-2); border-radius:3px; overflow:hidden;">
-      <div style="height:100%; width:{paguSub > 0 ? Math.min(100, total / paguSub * 100) : 0}%; background:{lebih ? '#dc2626' : 'var(--accent)'}; border-radius:3px;"></div>
+      <div style="height:100%; width:{paguSub > 0 ? Math.min(100, total / paguSub * 100) : 0}%; background:{lebih ? 'var(--danger)' : 'var(--accent)'}; border-radius:3px;"></div>
     </div>
   </div>
-  <a href="/anggaran/sub/{subId}/sipd" class="btn btn-ghost" style="font-size:12px;">Tampilan SIPD</a>
+  <a href="/anggaran/sub/{subId}/sipd" class="btn btn-ghost" style="font-size:12px;">Lihat untuk SIPD</a>
   <button onclick={() => { showFormRekening = !showFormRekening; }} class="btn btn-primary" style="font-size:12px;">+ Rekening</button>
 </div>
+{/if}
 
 
 <!-- Form Rekening -->
 {#if showFormRekening}
-  <div class="card" style="padding:16px; margin-bottom:16px; max-width:600px;">
-    <div style="display:flex; gap:10px; align-items:flex-end;">
-      <div style="flex:0 0 200px; position:relative;">
-        <div class="label" style="margin-bottom:6px;">Kode Rekening</div>
-        <input class="input" bind:value={fRekKode}
+  <div class="card" style="padding:16px; margin-bottom:16px; max-width:900px;">
+    <form style="display:flex; gap:10px; align-items:flex-end;" onsubmit={(e) => { e.preventDefault(); tambahRekening(); }}>
+      <div style="flex:1; position:relative;">
+        <div class="label" style="margin-bottom:6px;">Cari kode atau nama</div>
+        <input class="input" aria-label="Kode rekening" bind:value={fRekKode}
           oninput={() => cariRekening(fRekKode)}
           onfocus={() => cariRekening(fRekKode)}
           onblur={() => setTimeout(() => showRekeningAC = false, 150)}
-          placeholder="5.1.02.01.001" />
+          placeholder="mis. 5.1.02 atau alat tulis" />
         {#if showRekeningAC}
-          <div style="position:absolute; top:100%; left:0; right:0; z-index:200; background:var(--surface); border:1px solid var(--border); border-radius:6px; margin-top:2px; box-shadow:0 4px 16px rgba(0,0,0,0.3); max-height:200px; overflow-y:auto;">
+          <div style="position:absolute; top:100%; left:0; width:560px; z-index:200; background:var(--surface); border:1px solid var(--border); border-radius:6px; margin-top:2px; box-shadow:0 4px 16px rgba(0,0,0,0.3); max-height:280px; overflow-y:auto;">
             {#each rekeningHasil as [, kode, uraian]}
               <button
+                type="button"
                 style="width:100%; text-align:left; padding:8px 12px; background:transparent; border:none; border-bottom:1px solid var(--border); cursor:pointer; display:flex; gap:12px; align-items:baseline;"
                 onmousedown={() => pilihRekening(kode, uraian)}
               >
@@ -679,12 +729,12 @@
         {/if}
       </div>
       <div style="flex:1;">
-        <div class="label" style="margin-bottom:6px;">Uraian</div>
-        <input class="input" bind:value={fRekUraian} placeholder="Belanja Bahan Habis Pakai..." />
+        <div class="label" style="margin-bottom:6px;">Nama rekening</div>
+        <input class="input" aria-label="Nama rekening" bind:value={fRekUraian} placeholder="Belanja Bahan Habis Pakai..." />
       </div>
-      <button onclick={tambahRekening} disabled={submitting} class="btn btn-primary">Simpan</button>
-      <button onclick={() => showFormRekening = false} class="btn btn-ghost">Batal</button>
-    </div>
+      <button disabled={submitting || !fRekKode.trim() || !fRekUraian.trim()} class="btn btn-primary">Simpan</button>
+      <button type="button" onclick={() => showFormRekening = false} class="btn btn-ghost">Batal</button>
+    </form>
   </div>
 {/if}
 
@@ -693,46 +743,58 @@
 {:else if rekeningList.length === 0}
   <div class="card" style="padding:48px; text-align:center;">
     <p style="font-size:13px; color:var(--text-3); margin-bottom:8px;">Belum ada rincian belanja.</p>
-    <p style="font-size:12px; color:var(--text-3);">Mulai dengan menambah kode rekening.</p>
+    <p style="font-size:12px; color:var(--text-2); margin-bottom:16px;">Urutannya rekening, pengelompokan, keterangan, lalu item. Isian berikutnya terbuka sendiri setelah Anda menyimpan.</p>
+    {#if !showFormRekening}<button class="btn btn-primary" onclick={() => showFormRekening = true}>+ Rekening</button>{/if}
   </div>
 {:else}
-  {#each rekeningList as rek}
+  <div style="display:flex; align-items:center; gap:8px; margin-bottom:10px; font-size:12px; color:var(--text-2);">
+    <span style="flex:1;">{rekeningList.length} rekening, {rekeningList.reduce((n, r) => n + jumlahItem(r), 0)} item</span>
+    <button class="btn btn-ghost" style="font-size:12px;" onclick={() => tutup = Object.fromEntries(rekeningList.map(r => [r.id, true]))}>Ringkas semua</button>
+    <button class="btn btn-ghost" style="font-size:12px;" onclick={() => tutup = {}}>Buka semua</button>
+  </div>
+  {#each rekeningList as rek (rek.id)}
     <div class="card" style="margin-bottom:16px; overflow:hidden;">
 
       <!-- Header Rekening -->
-      <div style="padding:12px 20px; background:var(--surface-2); border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center;">
-        <div style="display:flex; align-items:baseline; gap:12px;">
-          <span style="font-size:11px; font-family:monospace; color:var(--text-3);">{rek.rekening_kode}</span>
-          <div>
+      <div style="padding:12px 20px; background:var(--surface-2); border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; gap:16px;">
+        <button class="lipat" aria-expanded={!tutup[rek.id]} onclick={() => tutup[rek.id] = !tutup[rek.id]}>
+          <span aria-hidden="true" style="color:var(--text-2);">{tutup[rek.id] ? "▸" : "▾"}</span>
+          <div style="min-width:0;">
+            <div style="font-size:12px; font-family:monospace; color:var(--text-2);">{rek.rekening_kode}</div>
             <div style="font-size:13px; font-weight:600; color:var(--text);">{rek.rekening_uraian}</div>
             <div style="font-size:11px; color:var(--text-2); margin-top:2px;">{barisInduk(rek.jenjang.slice(0, -1))}</div>
           </div>
+        </button>
+        <div style="text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums;">
+          <div style="font-size:14px; font-weight:700;">{formatRp(totalRekening(rek))}</div>
+          <div style="font-size:11px; color:var(--text-2);">{jumlahItem(rek)} item</div>
         </div>
         <div style="display:flex; gap:6px;">
-          <button onclick={() => { activeRekId = rek.id; showFormPg = true; activePgId = null; showFormKet = false; }} class="btn btn-ghost" style="font-size:11px;">+ Pengelompokan</button>
-          <button onclick={() => hapusRekening(rek.id)} class="btn btn-ghost" style="font-size:11px; color:var(--text-3);">Hapus</button>
+          <button onclick={() => { fPgLabel = ""; bukaFormPg(rek.id); }} class="btn btn-ghost" style="font-size:11px;">+ Pengelompokan</button>
+          <button onclick={() => hapusRekening(rek.id)} class="btn btn-ghost" style="font-size:11px;">Hapus</button>
         </div>
       </div>
 
       <!-- Form Pengelompokan -->
       {#if showFormPg && activeRekId === rek.id}
         <div style="padding:12px 20px; border-bottom:1px solid var(--border); background:var(--surface-2);">
-          <div style="display:flex; gap:8px; align-items:flex-end;">
+ <form style="display:flex; gap:8px; align-items:flex-end;" onsubmit={(e) => { e.preventDefault(); tambahPengelompokan(); }}>
             <div style="flex:1;">
-              <div class="label" style="margin-bottom:4px;"># Label Pengelompokan</div>
-              <input class="input" bind:value={fPgLabel} placeholder="Belanja ATK, Fotocopy, dst..." autofocus />
+              <div class="label" style="margin-bottom:4px;">Pengelompokan, tanda [#] di SIPD</div>
+              <input class="input" aria-label="Pengelompokan" bind:value={fPgLabel} placeholder="Belanja ATK, Fotocopy, dst..." autofocus />
             </div>
-            <button onclick={tambahPengelompokan} disabled={submitting} class="btn btn-primary">Simpan</button>
-            <button onclick={() => showFormPg = false} class="btn btn-ghost">Batal</button>
-          </div>
+            <button disabled={submitting || !fPgLabel.trim()} class="btn btn-primary">Simpan</button>
+            <button type="button" onclick={() => showFormPg = false} class="btn btn-ghost">Batal</button>
+          </form>
         </div>
       {/if}
 
-      {#each rek.pengelompokanList as pg}
+      {#if !tutup[rek.id]}
+      {#each rek.pengelompokanList as pg (pg.id)}
         <!-- Header Pengelompokan -->
         <div style="padding:10px 20px; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center;">
           <div style="display:flex; align-items:center; gap:8px;">
-            <span style="font-size:11px; color:var(--text-3); font-weight:600;">[#]</span>
+            <span style="font-size:11px; color:var(--text-3); font-weight:600;" title="Pengelompokan">[#]</span>
             <span style="font-size:12px; font-weight:600; color:var(--text);">{pg.label}</span>
             {#if pg.sumber_dana_nama}
               <span style="font-size:11px; color:var(--text-3);">— {pg.sumber_dana_nama}</span>
@@ -741,8 +803,8 @@
           <div style="display:flex; gap:10px; align-items:center;">
             <span style="font-size:12px; color:var(--text-2);">{formatRp(totalPengelompokan(pg))}</span>
             <div style="display:flex; gap:6px;">
-              <button onclick={() => { activePgId = pg.id; showFormKet = true; activeRekId = null; showFormPg = false; }} class="btn btn-ghost" style="font-size:11px;">+ Keterangan</button>
-              <button onclick={() => hapusPengelompokan(pg.id)} class="btn btn-ghost" style="font-size:11px; color:var(--text-3);">Hapus</button>
+              <button onclick={() => { fKetLabel = ""; bukaFormKet(pg.id); }} class="btn btn-ghost" style="font-size:11px;">+ Keterangan</button>
+              <button onclick={() => hapusPengelompokan(pg.id)} class="btn btn-ghost" style="font-size:11px;">Hapus</button>
             </div>
           </div>
         </div>
@@ -750,14 +812,14 @@
         <!-- Form Keterangan -->
         {#if showFormKet && activePgId === pg.id}
           <div style="padding:10px 20px 10px 44px; border-bottom:1px solid var(--border); background:var(--surface-2);">
-            <div style="display:flex; gap:8px; align-items:flex-end;">
+            <form style="display:flex; gap:8px; align-items:flex-end;" onsubmit={(e) => { e.preventDefault(); tambahKeterangan(); }}>
               <div style="flex:1;">
-                <div class="label" style="margin-bottom:4px;">- Label Keterangan</div>
-                <input class="input" bind:value={fKetLabel} placeholder="Alat Tulis Kantor, Transport, dst..." autofocus />
+                <div class="label" style="margin-bottom:4px;">Keterangan, tanda [-] di SIPD</div>
+                <input class="input" aria-label="Keterangan" bind:value={fKetLabel} placeholder="Alat Tulis Kantor, Transport, dst..." autofocus />
               </div>
-              <button onclick={tambahKeterangan} disabled={submitting} class="btn btn-primary">Simpan</button>
-              <button onclick={() => showFormKet = false} class="btn btn-ghost">Batal</button>
-            </div>
+              <button disabled={submitting || !fKetLabel.trim()} class="btn btn-primary">Simpan</button>
+              <button type="button" onclick={() => showFormKet = false} class="btn btn-ghost">Batal</button>
+            </form>
           </div>
         {/if}
 
@@ -765,14 +827,14 @@
           <!-- Header Keterangan -->
           <div style="padding:8px 20px 8px 44px; border-bottom:1px solid var(--border); display:flex; justify-content:space-between; align-items:center; background:rgba(255,255,255,0.01);">
             <div style="display:flex; align-items:center; gap:8px;">
-              <span style="font-size:11px; color:var(--text-3);">[-]</span>
+              <span style="font-size:11px; color:var(--text-3);" title="Keterangan">[-]</span>
               <span style="font-size:12px; color:var(--text-2);">{ket.label}</span>
             </div>
             <div style="display:flex; gap:10px; align-items:center;">
               <span style="font-size:12px; color:var(--text-2);">{formatRp(totalKeterangan(ket))}</span>
               <div style="display:flex; gap:6px;">
                 <button onclick={() => bukaModalItem(ket.id, rek)} class="btn btn-ghost" style="font-size:11px;">+ Item</button>
-                <button onclick={() => hapusKeterangan(ket.id)} class="btn btn-ghost" style="font-size:11px; color:var(--text-3);">Hapus</button>
+                <button onclick={() => hapusKeterangan(ket.id)} class="btn btn-ghost" style="font-size:11px;">Hapus</button>
               </div>
             </div>
           </div>
@@ -782,7 +844,7 @@
             <div style="padding:10px 20px 10px 64px; {idx < ket.items.length - 1 ? 'border-bottom:1px solid var(--border);' : ''} display:flex; justify-content:space-between; align-items:flex-start;">
               <div style="flex:1;">
                 <div style="font-size:13px; color:var(--text); font-weight:500;">{item.uraian}</div>
-                {#if item.spesifikasi}
+                {#if item.spesifikasi && item.spesifikasi !== "-"}
                   <div style="font-size:11px; color:var(--text-3); margin-top:2px;">{item.spesifikasi}</div>
                 {/if}
                 <div style="font-size:12px; color:var(--text-3); margin-top:4px; font-family:monospace;">
@@ -794,7 +856,7 @@
                 {/if}
                 {#if !rek.gaji && !bebasShs}
                   {#if item.shs_id === null}
-                    <div style="font-size:11px; color:#b45309; margin-top:3px;">Belum terhubung ke SHS</div>
+                    <div style="font-size:11px; color:var(--warning); margin-top:3px;">Belum terhubung ke SHS</div>
                   {/if}
                   {#if item.shs_harga && Math.abs(item.shs_harga - item.harga) >= 0.005}
                     <div style="font-size:11px; color:var(--text-2); margin-top:3px;">Harga SHS {formatRp(item.shs_harga)} / {item.shs_satuan}</div>
@@ -806,30 +868,47 @@
                 <!-- Realisasi — hanya DPA/DPPA -->
                 {#if realisasiAktif}
                 {#if editRealisasiId === item.id}
-                  <input
-                    class="input" type="number"
-                    style="width:120px; font-size:12px;"
+                  <InputRupiah
+                    aria-label="Realisasi" style="width:170px; font-size:12px;"
                     bind:value={fRealisasi}
                     onkeydown={(e) => { if (e.key === 'Enter') simpanRealisasi(item.id); if (e.key === 'Escape') editRealisasiId = null; }}
                     autofocus
                   />
-                  <button onclick={() => simpanRealisasi(item.id)} class="btn btn-primary" style="font-size:11px;">✓</button>
-                  <button onclick={() => editRealisasiId = null} class="btn btn-ghost" style="font-size:11px;">✕</button>
+                  <button onclick={() => simpanRealisasi(item.id)} class="btn btn-primary" style="font-size:11px;">Simpan</button>
+                  <button onclick={() => editRealisasiId = null} class="btn btn-ghost" style="font-size:11px;">Batal</button>
                 {:else}
                   <button
                     onclick={() => { editRealisasiId = item.id; fRealisasi = String(item.realisasi || 0); }}
-                    style="font-size:11px; padding:2px 8px; border-radius:4px; border:1px solid {item.realisasi > 0 ? '#14532d' : 'var(--border)'}; background:{item.realisasi > 0 ? '#052e16' : 'transparent'}; color:{item.realisasi > 0 ? '#4ade80' : 'var(--text-3)'}; cursor:pointer; font-family:inherit;"
-                    title="Klik untuk input realisasi"
-                  >{item.realisasi > 0 ? formatRp(item.realisasi) : 'Realisasi'}</button>
+                    style="font-size:11px; padding:2px 8px; border-radius:4px; border:1px solid {item.realisasi > 0 ? 'var(--success)' : 'var(--border)'}; background:transparent; color:{item.realisasi > 0 ? 'var(--success)' : 'var(--text-2)'}; cursor:pointer; font-family:inherit;"
+                    title="Klik untuk mengisi realisasi"
+                  >{item.realisasi > 0 ? `Realisasi ${formatRp(item.realisasi)}` : 'Isi realisasi'}</button>
                 {/if}
                 {/if}
-                <button onclick={() => bukaEditItem(item, rek)} class="btn btn-ghost" style="font-size:11px;">{rek.gaji || bebasShs ? "Edit" : item.shs_id === null ? "Edit / Pilih SHS" : "Edit / Ganti SHS"}</button>
-                <button onclick={() => hapusItem(item.id, item.realisasi)} class="btn btn-ghost" style="font-size:11px; color:var(--text-3);">Hapus</button>
+                <button onclick={() => bukaEditItem(item, rek)} class="btn btn-ghost" style="font-size:11px;">{rek.gaji || bebasShs ? "Ubah" : item.shs_id === null ? "Ubah / pilih SHS" : "Ubah / ganti SHS"}</button>
+                <button onclick={() => hapusItem(item.id, item.realisasi)} class="btn btn-ghost" style="font-size:11px;">Hapus</button>
               </div>
             </div>
           {/each}
+        {:else}
+          {#if !(showFormKet && activePgId === pg.id)}<p class="kosong">Belum ada keterangan. Tekan "+ Keterangan" untuk mulai mengisi item.</p>{/if}
         {/each}
+      {:else}
+        {#if !(showFormPg && activeRekId === rek.id)}<p class="kosong">Belum ada pengelompokan. Tekan "+ Pengelompokan" untuk mulai mengisi item.</p>{/if}
       {/each}
+      {/if}
     </div>
   {/each}
 {/if}
+
+<style>
+  .ringkasan {
+    /* <main> berjarak dalam 32px, jadi -32px berarti menempel di tepi atas */
+    position: sticky; top: -32px; z-index: 10; display: flex; flex-wrap: wrap; align-items: center; gap: 24px;
+    margin-bottom: 16px; padding: 14px 16px; box-shadow: 0 6px 16px #0002;
+  }
+  .lipat {
+    display: flex; flex: 1; align-items: baseline; gap: 10px; min-width: 0; padding: 0; border: none;
+    background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
+  }
+  .kosong { padding: 12px 20px; font-size: 12px; color: var(--text-2); }
+</style>

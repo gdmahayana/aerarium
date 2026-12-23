@@ -86,7 +86,7 @@
   async function loadRekening() {
     try {
       rekeningList = await invoke<Rekening[]>("get_semua_rekening");
-    } catch(e) {}
+    } catch(e) { toast.error(String(e)); }
   }
 
   async function tambahRekening() {
@@ -97,7 +97,7 @@
       formRekening = { kode: "", uraian: "" };
       showFormRekening = false;
       await loadRekening();
-    } catch(e) {}
+    } catch(e) { toast.error(String(e)); }
     finally { submittingRekening = false; }
   }
 
@@ -108,7 +108,7 @@
     try {
       const { data, dilewati } = bacaRekening(importCsv);
       if (data.length === 0) {
-        importResult = "❌ Tidak ada rekening yang dikenali. Untuk sub kegiatan, pakai tab Program & Kegiatan.";
+        importResult = "Tidak ada rekening yang dikenali. Untuk sub kegiatan, pakai tab Program & Kegiatan.";
         return;
       }
       const count = await invoke<number>("import_rekening_bulk", { data });
@@ -116,7 +116,7 @@
       importCsv = "";
       showImportRekening = false;
       await loadRekening();
-    } catch(e) { importResult = "❌ " + String(e); }
+    } catch(e) { importResult = String(e); }
     finally { submittingRekening = false; }
   }
 
@@ -136,7 +136,7 @@
     try {
       await invoke("hapus_rekening", { id });
       await loadRekening();
-    } catch(e) {}
+    } catch(e) { toast.error(String(e)); }
   }
 
   let namaRekening = $derived(new Map(rekeningList.map(r => [r.kode, r.uraian])));
@@ -337,22 +337,22 @@
 
 <div class="page-header">
   <h2>Master Data</h2>
-  <p>Kelola program, kegiatan, dan sub kegiatan dari Renstra/Renja</p>
+  <p>Program, kegiatan, sub kegiatan, sumber dana, dan rekening yang dipakai saat menyusun anggaran</p>
 </div>
 
 
 <!-- Tab switcher -->
 <div style="display:flex; gap:0; border:1px solid var(--border); border-radius:8px; overflow:hidden; margin-bottom:24px; width:fit-content;">
   <button
-    style="padding:8px 20px; font-size:12px; font-weight:600; border:none; cursor:pointer; font-family:inherit; background:{activeTab === 'program' ? 'var(--accent)' : 'transparent'}; color:{activeTab === 'program' ? 'white' : 'var(--text-3)'}; "
+    style="padding:8px 20px; font-size:12px; font-weight:600; border:none; cursor:pointer; font-family:inherit; background:{activeTab === 'program' ? 'var(--accent)' : 'transparent'}; color:{activeTab === 'program' ? 'var(--on-accent)' : 'var(--text-2)'}; "
     onclick={() => activeTab = 'program'}
   >Program & Kegiatan</button>
   <button
-    style="padding:8px 20px; font-size:12px; font-weight:600; border:none; cursor:pointer; font-family:inherit; background:{activeTab === 'sumber_dana' ? 'var(--accent)' : 'transparent'}; color:{activeTab === 'sumber_dana' ? 'white' : 'var(--text-3)'}; border-left:1px solid var(--border);"
+    style="padding:8px 20px; font-size:12px; font-weight:600; border:none; cursor:pointer; font-family:inherit; background:{activeTab === 'sumber_dana' ? 'var(--accent)' : 'transparent'}; color:{activeTab === 'sumber_dana' ? 'var(--on-accent)' : 'var(--text-2)'}; border-left:1px solid var(--border);"
     onclick={() => activeTab = 'sumber_dana'}
   >Sumber Dana</button>
   <button
-    style="padding:8px 20px; font-size:12px; font-weight:600; border:none; cursor:pointer; font-family:inherit; background:{activeTab === 'rekening' ? 'var(--accent)' : 'transparent'}; color:{activeTab === 'rekening' ? 'white' : 'var(--text-3)'}; border-left:1px solid var(--border);"
+    style="padding:8px 20px; font-size:12px; font-weight:600; border:none; cursor:pointer; font-family:inherit; background:{activeTab === 'rekening' ? 'var(--accent)' : 'transparent'}; color:{activeTab === 'rekening' ? 'var(--on-accent)' : 'var(--text-2)'}; border-left:1px solid var(--border);"
     onclick={() => activeTab = 'rekening'}
   >Rekening {rekeningList.length > 0 ? '(' + rekeningList.length + ')' : ''}</button>
 </div>
@@ -409,12 +409,12 @@
 {#if showFormProgram}
   <div class="card" style="padding:16px; margin-bottom:16px; display:flex; gap:10px; align-items:flex-end;">
     <div style="flex:0 0 160px;">
-      <label class="label">Kode</label>
-      <input class="input" bind:value={formProgram.kode} placeholder="1.02.02" />
+      <div class="label">Kode</div>
+        <input class="input" aria-label="Kode" bind:value={formProgram.kode} placeholder="1.02.02" />
     </div>
     <div style="flex:1;">
-      <label class="label">Uraian</label>
-      <input class="input" bind:value={formProgram.uraian} placeholder="Nama program..." />
+      <div class="label">Uraian</div>
+        <input class="input" aria-label="Uraian" bind:value={formProgram.uraian} placeholder="Nama program..." />
     </div>
     <button class="btn btn-primary" onclick={tambahProgram}>Simpan</button>
     <button class="btn btn-ghost" onclick={() => showFormProgram = false}>Batal</button>
@@ -432,13 +432,15 @@
     {#each programs as prog}
       <div class="card">
         <!-- Program Row -->
-        <div style="display:flex; align-items:center; gap:10px; padding:12px 16px; cursor:pointer;" onclick={() => toggleProgram(prog.id)}>
-          <span style="font-size:12px; color:var(--text-3); width:16px;">{expandedProgram === prog.id ? "▾" : "▸"}</span>
-          <span style="font-size:12px; font-weight:600; color:var(--text-3); min-width:100px;">{prog.kode}</span>
-          <span style="font-size:13px; font-weight:600; color:var(--text); flex:1;">{prog.uraian}</span>
+        <div style="display:flex; align-items:center; gap:10px; padding:12px 16px;">
+          <button class="lipat" aria-expanded={expandedProgram === prog.id} onclick={() => toggleProgram(prog.id)}>
+            <span style="font-size:12px; color:var(--text-3); width:16px;">{expandedProgram === prog.id ? "▾" : "▸"}</span>
+            <span style="font-size:12px; font-weight:600; color:var(--text-3); min-width:100px;">{prog.kode}</span>
+            <span style="font-size:13px; font-weight:600; color:var(--text); flex:1;">{prog.uraian}</span>
+          </button>
           <button
             class="btn btn-ghost" style="font-size:11px; padding:3px 10px;"
-            onclick={(e) => { e.stopPropagation(); toggleAktifProgram(prog.id); }}
+            onclick={() => toggleAktifProgram(prog.id)}
           >{prog.aktif ? "Nonaktifkan" : "Aktifkan"}</button>
           {#if !prog.aktif}
             <span style="font-size:11px; color:var(--text-3); background:var(--surface-2); padding:2px 8px; border-radius:4px;">nonaktif</span>
@@ -450,13 +452,15 @@
           <div style="border-top:1px solid var(--border); padding:8px 16px 8px 40px;">
             {#each (kegiatanMap[prog.id] || []) as keg}
               <div style="margin-bottom:4px;">
-                <div style="display:flex; align-items:center; gap:10px; padding:8px 12px; border-radius:6px; background:var(--surface-2); cursor:pointer;" onclick={() => toggleKegiatan(keg.id)}>
-                  <span style="font-size:11px; color:var(--text-3); width:16px;">{expandedKegiatan === keg.id ? "▾" : "▸"}</span>
-                  <span style="font-size:11px; font-weight:600; color:var(--text-3); min-width:120px;">{keg.kode}</span>
-                  <span style="font-size:12px; font-weight:600; color:var(--text); flex:1;">{keg.uraian}</span>
+                <div style="display:flex; align-items:center; gap:10px; padding:8px 12px; border-radius:6px; background:var(--surface-2);">
+          <button class="lipat" aria-expanded={expandedKegiatan === keg.id} onclick={() => toggleKegiatan(keg.id)}>
+            <span style="font-size:11px; color:var(--text-3); width:16px;">{expandedKegiatan === keg.id ? "▾" : "▸"}</span>
+            <span style="font-size:11px; font-weight:600; color:var(--text-3); min-width:120px;">{keg.kode}</span>
+            <span style="font-size:12px; font-weight:600; color:var(--text); flex:1;">{keg.uraian}</span>
+          </button>
                   <button
                     class="btn btn-ghost" style="font-size:11px; padding:2px 8px;"
-                    onclick={(e) => { e.stopPropagation(); toggleAktifKegiatan(keg.id, prog.id); }}
+                    onclick={() => toggleAktifKegiatan(keg.id, prog.id)}
                   >{keg.aktif ? "Nonaktifkan" : "Aktifkan"}</button>
                   {#if !keg.aktif}
                     <span style="font-size:11px; color:var(--text-3);">nonaktif</span>
@@ -475,7 +479,7 @@
                             <div style="font-size:11px; color:var(--text-3); margin-top:2px;">{sub.indikator ?? "—"} ({sub.satuan ?? "satuan kosong"})</div>
                           {/if}
                         </div>
-                        <button class="btn btn-ghost" style="font-size:11px; padding:2px 8px;" onclick={() => mulaiEditKinerja(sub)}>Edit kinerja</button>
+                        <button class="btn btn-ghost" style="font-size:11px; padding:2px 8px;" onclick={() => mulaiEditKinerja(sub)}>Ubah kinerja</button>
                         <button
                           class="btn btn-ghost" style="font-size:11px; padding:2px 8px;"
                           onclick={() => toggleAktifSubKegiatan(sub.id, keg.id)}
@@ -552,12 +556,12 @@
   {#if showFormSD}
     <div class="card" style="padding:16px; margin-bottom:12px; display:flex; gap:10px; align-items:flex-end; max-width:560px;">
       <div style="flex:0 0 140px;">
-        <label class="label" style="display:block; margin-bottom:6px;">Kode</label>
-        <input class="input" bind:value={formSD.kode} placeholder="APBD / DAK / ..." />
+        <div class="label" style="display:block; margin-bottom:6px;">Kode</div>
+        <input class="input" aria-label="Kode" bind:value={formSD.kode} placeholder="APBD / DAK / ..." />
       </div>
       <div style="flex:1;">
-        <label class="label" style="display:block; margin-bottom:6px;">Nama</label>
-        <input class="input" bind:value={formSD.nama} placeholder="Dana Alokasi Khusus" />
+        <div class="label" style="display:block; margin-bottom:6px;">Nama</div>
+        <input class="input" aria-label="Nama" bind:value={formSD.nama} placeholder="Dana Alokasi Khusus" />
       </div>
       <button class="btn btn-primary" onclick={tambahSumberDana}>Simpan</button>
       <button class="btn btn-ghost" onclick={() => showFormSD = false}>Batal</button>
@@ -592,7 +596,7 @@
       <span style="font-size:12px; color:var(--text-3); margin-left:8px;">daftar bawaan dan yang pernah dipakai</span>
     </div>
     <div style="display:flex; gap:8px;">
-      <button class="btn btn-ghost" style="font-size:12px;" onclick={() => { showImportRekening = !showImportRekening; showFormRekening = false; }}>⬆ Import CSV</button>
+      <button class="btn btn-ghost" style="font-size:12px;" onclick={() => { showImportRekening = !showImportRekening; showFormRekening = false; }}>Impor CSV</button>
       <button class="btn btn-primary" style="font-size:12px;" onclick={() => { showFormRekening = !showFormRekening; showImportRekening = false; }}>+ Tambah Rekening</button>
     </div>
   </div>
@@ -600,7 +604,7 @@
   {#if showImportRekening}
     <div class="card" style="padding:16px; margin-bottom:12px; max-width:640px;">
       <div style="font-size:12px; color:var(--text-3); margin-bottom:10px;">
-        Paste data dari Excel — format: <code style="background:var(--surface-2); padding:1px 6px; border-radius:3px;">kode,uraian</code> per baris. Pemisah bisa koma, titik koma, atau tab.
+        Tempel data dari Excel dengan format <code style="background:var(--surface-2); padding:1px 6px; border-radius:3px;">kode,uraian</code> per baris. Pemisah bisa koma, titik koma, atau tab.
       </div>
       <textarea
         class="input"
@@ -610,7 +614,7 @@
       ></textarea>
       <div style="display:flex; gap:8px; margin-top:10px; align-items:center;">
         <button class="btn btn-primary" onclick={importRekening} disabled={submittingRekening || !importCsv.trim()}>
-          {submittingRekening ? 'Mengimport...' : 'Import'}
+          {submittingRekening ? 'Mengimpor...' : 'Impor'}
         </button>
         <button class="btn btn-ghost" onclick={() => { showImportRekening = false; importCsv = ''; importResult = ''; }}>Batal</button>
         {#if importResult}
@@ -623,12 +627,12 @@
   {#if showFormRekening}
     <div class="card" style="padding:16px; margin-bottom:12px; display:flex; gap:10px; align-items:flex-end; max-width:640px;">
       <div style="flex:0 0 180px;">
-        <label class="label" style="display:block; margin-bottom:6px;">Kode Rekening</label>
-        <input class="input" bind:value={formRekening.kode} placeholder="5.1.02.01.001" autofocus />
+        <div class="label" style="display:block; margin-bottom:6px;">Kode Rekening</div>
+        <input class="input" aria-label="Kode Rekening" bind:value={formRekening.kode} placeholder="5.1.02.01.001" autofocus />
       </div>
       <div style="flex:1;">
-        <label class="label" style="display:block; margin-bottom:6px;">Uraian</label>
-        <input class="input" bind:value={formRekening.uraian} placeholder="Belanja Bahan Habis Pakai..." />
+        <div class="label" style="display:block; margin-bottom:6px;">Uraian</div>
+        <input class="input" aria-label="Uraian" bind:value={formRekening.uraian} placeholder="Belanja Bahan Habis Pakai..." />
       </div>
       <button class="btn btn-primary" onclick={tambahRekening} disabled={submittingRekening || !formRekening.kode || !formRekening.uraian}>
         {submittingRekening ? '...' : 'Simpan'}
@@ -655,7 +659,7 @@
           <tr style="background:var(--surface-2); border-bottom:1px solid var(--border);">
             <th style="text-align:left; padding:10px 16px; color:var(--text-3); font-weight:600; width:180px;">Kode</th>
             <th style="text-align:left; padding:10px 16px; color:var(--text-3); font-weight:600;">Uraian</th>
-            <th style="padding:10px 16px; width:60px;"></th>
+            <th style="padding:10px 16px; width:150px;"></th>
           </tr>
         </thead>
         <tbody>
@@ -684,8 +688,8 @@
                     <button onclick={() => simpanEditRekening(rek.id)} disabled={submittingRekening} class="btn btn-primary" style="font-size:11px;">Simpan</button>
                     <button onclick={() => editRekeningId = null} class="btn btn-ghost" style="font-size:11px;">Batal</button>
                   {:else}
-                    <button onclick={() => { editRekeningId = rek.id; editRekeningUraian = rek.uraian; }} class="btn btn-ghost" style="font-size:11px;">Edit</button>
-                    <button onclick={() => hapusRekeningMaster(rek.id)} class="btn btn-ghost" style="font-size:11px; color:var(--text-3);">✕</button>
+                    <button onclick={() => { editRekeningId = rek.id; editRekeningUraian = rek.uraian; }} class="btn btn-ghost" style="font-size:11px;">Ubah</button>
+                    <button onclick={() => hapusRekeningMaster(rek.id)} class="btn btn-ghost" style="font-size:11px;">Hapus</button>
                   {/if}
                 </div>
               </td>
@@ -697,3 +701,10 @@
   {/if}
 </div>
 {/if}
+
+<style>
+  .lipat {
+    display: flex; flex: 1; align-items: center; gap: 10px; min-width: 0; padding: 0; border: none;
+    background: none; color: inherit; font: inherit; text-align: left; cursor: pointer;
+  }
+</style>

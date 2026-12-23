@@ -24,7 +24,6 @@
 
   let loading = $state(true);
   let submitting = $state(false);
-  let sukses = $state("");
 
   let shsRencanaList = $state<ShsRencana[]>([]);
   let tahunAktifId = $state<number | null>(null);
@@ -107,8 +106,8 @@
         anggaranId,
         pemetaan: entries,
       });
-      sukses = `✅ ${n} item berhasil diperbarui ke SHS Resmi.`;
-      setTimeout(() => goto("/anggaran"), 1500);
+      toast.success(`${n} item sekarang memakai SHS resmi`);
+      await goto("/anggaran");
     } catch(e) { toast.error(String(e)); }
     finally { submitting = false; }
   }
@@ -123,24 +122,16 @@
 </script>
 
 <div class="page-header">
-  <div style="display:flex; align-items:center; gap:10px;">
-    <a href="/anggaran" class="btn btn-ghost" style="font-size:12px;">← Kembali</a>
-    <h2>Petakan SHS Rencana → Resmi</h2>
-  </div>
+  <div><a href="/anggaran" style="font-size:12px; color:var(--text-2);">← Anggaran</a></div>
+  <h2>Ganti SHS rencana ke SHS resmi</h2>
+  <p>Setelah SHS resmi terbit, pilih padanan tiap SHS rencana supaya harga itemnya ikut harga resmi</p>
 </div>
-
-{#if sukses}
-  <div style="padding:12px 16px; background:#d1e7dd; color:#0a3622; border-radius:8px; margin-bottom:16px; font-size:13px;">
-    {sukses}
-  </div>
-{/if}
 
 {#if loading}
   <p style="font-size:13px; color:var(--text-3);">Memuat...</p>
 {:else if shsRencanaList.length === 0}
   <div class="card" style="padding:48px; text-align:center;">
-    <p style="font-size:13px; color:var(--text-3);">Tidak ada SHS Rencana yang dipakai.</p>
-    <p style="font-size:12px; color:var(--text-3); margin-top:8px;">Semua item mungkin sudah menggunakan SHS Resmi.</p>
+    <p style="font-size:13px; color:var(--text-3);">Tidak ada item yang memakai SHS rencana, jadi tidak ada yang perlu diganti.</p>
   </div>
 {:else}
   <div style="font-size:12px; color:var(--text-3); margin-bottom:16px;">
@@ -171,7 +162,7 @@
               <div>
                 <div style="font-size:11px; font-family:monospace; color:var(--text-3);">[{dipilih.jenis}] {dipilih.kode}</div>
                 <div style="font-size:13px; font-weight:600; color:var(--text);">{dipilih.uraian}</div>
-                <div style="font-size:12px; color:{dipilih.harga !== r.harga ? '#856404' : 'var(--text-3)'};">
+                <div style="font-size:12px; color:{dipilih.harga !== r.harga ? 'var(--warning)' : 'var(--text-3)'};">
                   {formatRp(dipilih.harga)}
                   {#if dipilih.harga !== r.harga}
                     ({dipilih.harga > r.harga ? "+" : ""}{formatRp(dipilih.harga - r.harga)})
@@ -218,7 +209,7 @@
       disabled={submitting || Object.values(pemetaan).filter(v => v > 0).length === 0}
       class="btn btn-primary"
     >
-      {submitting ? "Menerapkan..." : "Terapkan Pemetaan (" + Object.values(pemetaan).filter(v => v > 0).length + ")"}
+      {submitting ? "Menerapkan..." : "Terapkan (" + Object.values(pemetaan).filter(v => v > 0).length + ")"}
     </button>
     <a href="/anggaran" class="btn btn-ghost">Batal</a>
     <span style="font-size:12px; color:var(--text-3); margin-left:8px;">

@@ -87,8 +87,9 @@
       ]);
       const rekam: Rekam[] = ruang.rekam;
 
+      const aktif = ruang.uji_coba.find(u => u.id === ruang.uji_coba_aktif_id);
       const daftar: Pilihan[] = [
-        { kunci: "sekarang", label: "Kondisi sekarang", sumber: { jenis: "sekarang", anggaran_id: anggaran.id } },
+        { kunci: "sekarang", label: aktif ? `Sekarang: uji coba ${aktif.nama}` : "Sekarang: anggaran utama", sumber: { jenis: "sekarang", anggaran_id: anggaran.id } },
       ];
       // Penetapan terbaru dulu
       for (const p of [...penetapan].reverse()) {
@@ -172,6 +173,9 @@
   function formatSelisih(n: number) {
     if (Math.abs(n) < 0.5) return "—";
     return (n > 0 ? "+" : "−") + formatRp(Math.abs(n));
+  }
+  function teksSelisih(a: number, b: number) {
+    return Math.abs(b - a) < 0.5 ? "tidak berubah" : `${formatSelisih(b - a)} dari ${formatRp(a)}`;
   }
   // Naik atau turun belum tentu baik atau buruk, jadi cukup dibedakan dari nol
   function warnaSelisih(n: number) {
@@ -273,7 +277,7 @@
 <div class="page-header">
   <div><a href="/anggaran" style="font-size:12px; color:var(--text-3); text-decoration:none;">← Anggaran</a></div>
   <h2>Bandingkan</h2>
-  <p>Kondisi sekarang, uji coba, rekam, atau tag resmi — sampai level item</p>
+  <p>Kondisi sekarang, uji coba, rekam, atau tag resmi, sampai tingkat item</p>
 </div>
 
 {#if loading}
@@ -285,7 +289,7 @@
 {:else if pilihan.length < 2}
   <div class="card" style="padding:48px; text-align:center;">
     <p style="font-size:13px; color:var(--text-3); margin-bottom:12px;">Belum ada rekam atau tag untuk dibandingkan dengan kondisi sekarang.</p>
-    <a href="/anggaran" class="btn btn-primary">Buat Rekam di halaman Anggaran →</a>
+    <a href="/anggaran" class="btn btn-primary">Buat rekam di halaman Anggaran</a>
   </div>
 {:else}
   <!-- Pemilih A / B -->
@@ -315,12 +319,12 @@
       <div class="card" style="padding:14px 16px;">
         <div class="ringkas-judul">Total pagu</div>
         <div class="ringkas-nilai">{formatRp(hasil.total_pagu_b)}</div>
-        <div style="font-size:12px; color:{warnaSelisih(hasil.total_pagu_b - hasil.total_pagu_a)};">{formatSelisih(hasil.total_pagu_b - hasil.total_pagu_a)} dari {formatRp(hasil.total_pagu_a)}</div>
+        <div style="font-size:12px; color:{warnaSelisih(hasil.total_pagu_b - hasil.total_pagu_a)};">{teksSelisih(hasil.total_pagu_a, hasil.total_pagu_b)}</div>
       </div>
       <div class="card" style="padding:14px 16px;">
         <div class="ringkas-judul">Total rincian</div>
         <div class="ringkas-nilai">{formatRp(hasil.total_rincian_b)}</div>
-        <div style="font-size:12px; color:{warnaSelisih(hasil.total_rincian_b - hasil.total_rincian_a)};">{formatSelisih(hasil.total_rincian_b - hasil.total_rincian_a)} dari {formatRp(hasil.total_rincian_a)}</div>
+        <div style="font-size:12px; color:{warnaSelisih(hasil.total_rincian_b - hasil.total_rincian_a)};">{teksSelisih(hasil.total_rincian_a, hasil.total_rincian_b)}</div>
       </div>
       <div class="card" style="padding:14px 16px;">
         <div class="ringkas-judul">Perubahan</div>
@@ -328,7 +332,7 @@
           <div class="ringkas-nilai" style="font-size:15px;">
             {teksRingkasan(hasil.ringkasan_item) || "Tidak ada item yang berubah"}
           </div>
-          <div style="font-size:12px; color:var(--text-3);">di {jumlahSubBerubah} sub kegiatan</div>
+          <div style="font-size:12px; color:var(--text-3);">{jumlahSubBerubah ? `di ${jumlahSubBerubah} sub kegiatan` : "kedua sisi sama"}</div>
         {:else}
           <div class="ringkas-nilai" style="font-size:15px;">{jumlahSubBerubah} sub kegiatan</div>
           <div style="font-size:12px; color:var(--text-3);">berubah</div>
@@ -337,7 +341,7 @@
     </div>
 
     {#if !hasil.sampai_item}
-      <div class="card" style="padding:10px 14px; margin-bottom:12px; border-color:#b45309; font-size:12px; color:var(--text-2);">
+      <div class="card" style="padding:10px 14px; margin-bottom:12px; border-color:var(--warning); font-size:12px; color:var(--text-2);">
         Salah satu sisi adalah penetapan format lama yang hanya menyimpan total per sub kegiatan, jadi perbandingan berhenti di tingkat sub kegiatan.
       </div>
     {/if}
@@ -365,8 +369,8 @@
     <div class="card tabel">
       <div class="baris kepala">
         <div class="sel-label" style="padding-left:8px;">Uraian</div>
-        <div class="sel-angka" title={hasil.label_a}>A</div>
-        <div class="sel-angka" title={hasil.label_b}>B</div>
+        <div class="sel-angka sisi" title={hasil.label_a}>Dari (A)<span>{hasil.label_a}</span></div>
+        <div class="sel-angka sisi" title={hasil.label_b}>Ke (B)<span>{hasil.label_b}</span></div>
         <div class="sel-angka">Selisih</div>
         <div class="sel-status"></div>
       </div>
@@ -421,6 +425,7 @@
   .kepala .sel-label, .kepala .sel-angka { padding-top: 8px; padding-bottom: 8px; }
   .sel-label { display: flex; gap: 6px; padding: 7px 8px; min-width: 0; }
   .sel-angka { text-align: right; padding: 7px 10px; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .sisi span { display: block; overflow: hidden; text-overflow: ellipsis; font-weight: 400; }
   .sel-status { padding: 7px 8px; text-align: right; }
   .uraian { color: var(--text); overflow-wrap: anywhere; }
   .coret .uraian { text-decoration: line-through; color: var(--text-3); }
@@ -430,8 +435,8 @@
     background: none; border: none; cursor: pointer; padding: 6px 12px;
     font: inherit; font-size: 11px; font-weight: 600; color: var(--text-3);
   }
-  .pilih-tampilan button.aktif { background: var(--accent); color: #fff; }
-  .perubahan { font-size: 11px; color: #b45309; margin-top: 2px; }
+  .pilih-tampilan button.aktif { background: var(--accent); color: var(--on-accent); }
+  .perubahan { font-size: 11px; color: var(--warning); margin-top: 2px; }
   .panah {
     background: none; border: none; cursor: pointer; padding: 0; width: 14px;
     color: var(--text-3); font-size: 11px; font-family: inherit; line-height: 18px;

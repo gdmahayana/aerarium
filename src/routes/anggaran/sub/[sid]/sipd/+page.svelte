@@ -2,6 +2,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import { toast } from "$lib/stores/toast";
   import { onMount } from "svelte";
+  import { salin } from "$lib/salin";
   import { page } from "$app/stores";
   import { barisInduk, type Jenjang } from "$lib/rekening";
   import type { KodeShs as Kode } from "$lib/shs";
@@ -31,6 +32,7 @@
   let rekeningList = $state<RincianRekening[]>([]);
   let kodeShs = $state<Record<number, Kode>>({});
   let loading = $state(true);
+  let sub = $state<{ kode: string; uraian: string } | null>(null);
 
   function formatRp(n: number) {
     return new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", minimumFractionDigits: 0 }).format(n);
@@ -49,8 +51,20 @@
     return parts.join(" × ");
   }
 
+  const totalRekening = (rek: RincianRekening) =>
+    rek.pengelompokanList.reduce((s, p) => s + p.keteranganList.reduce((n, k) => n + k.items.reduce((m, i) => m + totalItemCalc(i), 0), 0), 0);
+
+  async function muatNama() {
+    const tahun = (await invoke<{ id: number; aktif: boolean }[]>("get_tahun_anggaran")).find(t => t.aktif);
+    if (!tahun) return;
+    const { id } = await invoke<{ id: number }>("get_anggaran", { tahunAnggaranId: tahun.id });
+    const daftar = await invoke<{ anggaran_sub_kegiatan_id: number; kode: string; uraian: string }[]>("get_ringkasan_sub_kegiatan", { anggaranId: id });
+    sub = daftar.find(r => r.anggaran_sub_kegiatan_id === sid) ?? null;
+  }
+
   onMount(async () => {
     try {
+      await muatNama();
       const rekList = await invoke<any[]>("get_rincian_rekening", { anggaranSubKegiatanId: sid });
       const result: RincianRekening[] = [];
       for (const rek of rekList) {
@@ -75,11 +89,11 @@
   });
 </script>
 
-<div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:24px;">
-  <div style="display:flex; align-items:center; gap:12px;">
-    <a href="/anggaran/sub/{sid}" class="btn btn-ghost" style="font-size:12px;">← Rincian Belanja</a>
-    <h2 style="font-size:16px; font-weight:700; color:var(--text);">View SIPD</h2>
-  </div>
+<div class="page-header">
+  <div><a href="/anggaran/sub/{sid}" style="font-size:12px; color:var(--text-2);">← Ubah rincian</a></div>
+  {#if sub}<button class="salin" style="font-size:12px; margin-top:4px;" title="Klik untuk menyalin" onclick={() => salin(sub!.kode, `Kode ${sub!.kode}`)}>{sub.kode}</button>{/if}
+  <h2>{sub?.uraian ?? "Rincian untuk SIPD"}</h2>
+  <p>Susunannya sama dengan SIPD. Klik kode, uraian, atau harga satuan untuk menyalinnya.</p>
 </div>
 
 {#if loading}
@@ -89,34 +103,38 @@
     <p style="font-size:13px; color:var(--text-3);">Belum ada rincian belanja.</p>
   </div>
 {:else}
+  <div class="total"><span>Total rincian</span><strong>{formatRp(rekeningList.reduce((s, r) => s + totalRekening(r), 0))}</strong></div>
   <div style="display:flex; flex-direction:column; gap:0; border:1px solid var(--border); border-radius:8px; overflow:hidden;">
     {#each rekeningList as rek}
-      <div style="padding:8px 16px; background:#0ea5e908; border-bottom:1px solid var(--border);">
-        <span style="font-size:11px; font-family:monospace; color:var(--text-3); margin-right:10px;">{rek.rekening_kode}</span>
-        <span style="font-size:12px; font-weight:600; color:var(--text);">{rek.rekening_uraian}</span>
+      <div style="padding:8px 16px; background:var(--surface-2); border-bottom:1px solid var(--border);">
+        <div style="display:flex; align-items:baseline; gap:10px;">
+          <button class="salin" title="Klik untuk menyalin kode rekening" onclick={() => salin(rek.rekening_kode ?? "", `Kode ${rek.rekening_kode}`)}>{rek.rekening_kode}</button>
+          <span style="flex:1; font-size:13px; font-weight:600; color:var(--text);">{rek.rekening_uraian}</span>
+          <strong style="font-size:13px; font-variant-numeric:tabular-nums;">{formatRp(totalRekening(rek))}</strong>
+        </div>
         <div style="font-size:11px; color:var(--text-2); margin-top:2px;">{barisInduk(rek.jenjang.slice(0, -1))}</div>
       </div>
 
       {#each rek.pengelompokanList as pg}
         <div style="padding:6px 16px 6px 32px; border-bottom:1px solid var(--border); background:rgba(255,255,255,0.01);">
-          <span style="font-size:11px; color:var(--text-3); font-weight:600;"># {pg.label}</span>
+          <span style="font-size:12px; color:var(--text-2); font-weight:600;">[#] {pg.label}</span>
         </div>
 
         {#each pg.keteranganList as ket}
           <div style="padding:5px 16px 5px 48px; border-bottom:1px solid var(--border); background:rgba(255,255,255,0.01);">
-            <span style="font-size:11px; color:var(--text-3);">- {ket.label}</span>
+            <span style="font-size:12px; color:var(--text-2);">[-] {ket.label}</span>
           </div>
 
           {#each ket.items as item, idx}
             <div style="display:flex; align-items:flex-start; gap:12px; padding:10px 16px 10px 64px; border-bottom:1px solid var(--border); {idx % 2 === 0 ? '' : 'background:rgba(255,255,255,0.01);'}">
               <div style="min-width:20px; font-size:11px; color:var(--text-3); padding-top:2px;">{idx + 1}</div>
               <div style="flex:1;">
-                <div style="font-size:13px; font-weight:500; color:var(--text);">{item.uraian}</div>
-                {#if item.spesifikasi}
+                {#if item.uraian}<button class="salin teks" title="Klik untuk menyalin uraian" onclick={() => salin(item.uraian, "Uraian")}>{item.uraian}</button>{/if}
+                {#if item.spesifikasi && item.spesifikasi !== "-"}
                   <div style="font-size:11px; color:var(--text-3); margin-top:1px;">{item.spesifikasi}</div>
                 {/if}
-                <div style="font-size:11px; color:var(--text-3); margin-top:3px; font-family:monospace;">
-                  {koefString(item)} × {formatRp(item.harga)}{item.ppn > 0 ? " +PPN" : ""}
+                <div style="font-size:12px; color:var(--text-2); margin-top:3px;">
+                  {koefString(item)} × <button class="salin" title="Klik untuk menyalin harga satuan" onclick={() => salin(String(item.harga).replace(".", ","), "Harga satuan")}>{formatRp(item.harga)}</button>{item.ppn > 0 ? " +PPN" : ""}
                 </div>
                 {#if item.shs_id !== null && kodeShs[item.shs_id]}
                   <KodeShs shs={kodeShs[item.shs_id]} />
@@ -134,3 +152,14 @@
     {/each}
   </div>
 {/if}
+
+<style>
+  .total { display: flex; justify-content: space-between; align-items: baseline; margin-bottom: 10px; font-size: 13px; color: var(--text-2); }
+  .total strong { font-size: 16px; color: var(--text); font-variant-numeric: tabular-nums; }
+  .salin {
+    padding: 0 4px; margin-left: -4px; border: none; border-radius: 3px; background: none; color: inherit;
+    font: inherit; text-align: left; cursor: copy; user-select: text;
+  }
+  .salin:hover { background: var(--surface-2); color: var(--accent); }
+  .salin.teks { display: block; font-size: 13px; font-weight: 500; color: var(--text); }
+</style>

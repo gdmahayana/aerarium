@@ -13,8 +13,13 @@
 
   function onKeydown(e: KeyboardEvent) {
     if (!$confirmDialog) return;
-    if (e.key === "Escape") { e.preventDefault(); batal(); }
-    if (e.key === "Enter") { e.preventDefault(); handleConfirm(); }
+    // Enter dibiarkan ke tombol yang sedang terpilih, supaya Enter di "Batal" tidak menghapus
+    if (e.key === "Escape") { e.preventDefault(); e.stopImmediatePropagation(); batal(); }
+  }
+
+  /** Tindakan yang menghapus dimulai dari "Batal", yang lain dari tombol lanjutnya. */
+  function fokus(el: HTMLElement, ya: boolean) {
+    if (ya) el.focus();
   }
 
   async function handleConfirm() {
@@ -31,7 +36,7 @@
   }
 </script>
 
-<svelte:window onkeydown={onKeydown} />
+<svelte:window onkeydowncapture={onKeydown} />
 
 {#if $confirmDialog}
   {@const opts = $confirmDialog}
@@ -44,7 +49,7 @@
       role="alertdialog"
       aria-modal="true"
       aria-labelledby="confirm-judul"
-      style="background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:24px; max-width:380px; width:90%; box-shadow:0 8px 32px #0006;"
+      style="background:var(--surface); border:1px solid var(--border); border-radius:12px; padding:24px; max-width:420px; width:90%; box-shadow:0 8px 32px #0006;"
     >
       <div id="confirm-judul" style="font-size:14px; font-weight:700; color:var(--text); margin-bottom:8px;">
         {opts.title || 'Konfirmasi'}
@@ -54,16 +59,18 @@
       </div>
       <div style="display:flex; gap:8px; justify-content:flex-end;">
         <button
+          use:fokus={!!opts.danger}
           onclick={batal}
           disabled={loading}
           class="btn btn-ghost"
           style="font-size:12px;"
         >{opts.cancelLabel || 'Batal'}</button>
         <button
+          use:fokus={!opts.danger}
           onclick={handleConfirm}
           disabled={loading}
           class="btn btn-primary"
-          style="font-size:12px; {opts.danger ? 'background:#dc2626; border-color:#dc2626;' : ''}"
+          style="font-size:12px; {opts.danger ? 'background:#b91c1c; border-color:#b91c1c; color:#fff;' : ''}"
         >{loading ? '...' : (opts.confirmLabel || 'Ya, lanjutkan')}</button>
       </div>
     </div>
