@@ -3,7 +3,7 @@
   import Modal from "$lib/components/Modal.svelte";
   import { toast } from "$lib/stores/toast";
   import { formatRp } from "$lib/format";
-  import { jumlah, kemiripan, melebihi, penunjang, tulisPersen, type AncerAncer, type Belanja } from "$lib/ancer";
+  import { jumlah, kemiripan, melebihi, tulisPersen, type AncerAncer, type Belanja } from "$lib/ancer";
 
   interface Props {
     anggaranId: number;
@@ -18,13 +18,10 @@
   // Dialog dibuat ulang tiap dibuka, jadi cukup membaca keadaan awalnya
   // svelte-ignore state_referenced_locally
   const awal = new Set(belanja.flatMap(b => b.item).filter(i => i.ancer_id === ancer.id).map(i => i.id));
-  // svelte-ignore state_referenced_locally
-  const adaPenunjang = belanja.some(b => penunjang(b.sub_kode));
 
   let dipilih = $state(new Set(awal));
   let dibuka = $state(new Set<number>());
   let cari = $state("");
-  let semuaProgram = $state(!adaPenunjang);
   let sibuk = $state(false);
 
   const nama = $derived(new Map(semuaAncer.map(a => [a.id, a.uraian])));
@@ -39,7 +36,6 @@
   let tampil = $derived.by(() => {
     const kata = cari.toLowerCase().split(/\s+/).filter(Boolean);
     return urut.filter(b => {
-      if (!semuaProgram && !penunjang(b.sub_kode) && !b.item.some(i => awal.has(i.id))) return false;
       const teks = `${b.rekening_kode} ${b.rekening_uraian} ${b.sub_kode} ${b.sub_uraian} ${b.item.map(i => i.uraian).join(" ")}`.toLowerCase();
       return kata.every(k => teks.includes(k));
     });
@@ -80,9 +76,6 @@
 <Modal open judul="Belanja yang memakai {ancer.uraian}" lebar={860} {onclose}>
   <div class="alat">
     <input class="input" type="search" aria-label="Cari belanja" bind:value={cari} placeholder="Cari rekening, sub kegiatan, atau item..." />
-    {#if adaPenunjang}
-      <label><input type="checkbox" bind:checked={semuaProgram} /> Semua program</label>
-    {/if}
     <label>
       <input type="checkbox" checked={semuaDicentang} disabled={!itemTampil.length}
         onchange={(e) => centang(itemTampil.map(i => i.id), e.currentTarget.checked)} />

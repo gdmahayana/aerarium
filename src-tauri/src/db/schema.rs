@@ -316,8 +316,6 @@ pub fn create_tables(conn: &Connection) -> Result<()> {
             pagu REAL NOT NULL DEFAULT 0,
             urutan INTEGER NOT NULL DEFAULT 0,
             created_at TEXT DEFAULT CURRENT_TIMESTAMP,
-            -- Nominal saat dimasukkan, sebelum digeser antar baris
-            pagu_awal REAL NOT NULL DEFAULT 0,
             FOREIGN KEY (anggaran_id) REFERENCES anggaran(id)
         );
 
@@ -327,6 +325,17 @@ pub fn create_tables(conn: &Connection) -> Result<()> {
             item_id INTEGER PRIMARY KEY,
             ancer_ancer_id INTEGER NOT NULL,
             FOREIGN KEY (ancer_ancer_id) REFERENCES ancer_ancer(id) ON DELETE CASCADE
+        );
+
+        -- Pilihan perencana, sub kegiatan mana yang terkena ancer-ancer. Tanpa baris berarti
+        -- mengikuti bawaan: program penunjang. Memakai id master karena bertahan antar uji coba.
+        CREATE TABLE IF NOT EXISTS ancer_ancer_sub (
+            anggaran_id INTEGER NOT NULL,
+            master_sub_kegiatan_id INTEGER NOT NULL,
+            ikut INTEGER NOT NULL,
+            PRIMARY KEY (anggaran_id, master_sub_kegiatan_id),
+            FOREIGN KEY (anggaran_id) REFERENCES anggaran(id) ON DELETE CASCADE,
+            FOREIGN KEY (master_sub_kegiatan_id) REFERENCES master_sub_kegiatan(id) ON DELETE CASCADE
         );
 
         CREATE INDEX IF NOT EXISTS idx_ancer_ancer_item ON ancer_ancer_item(ancer_ancer_id);

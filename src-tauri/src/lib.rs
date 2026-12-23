@@ -538,9 +538,9 @@ fn set_total_ancer_ancer(anggaran_id: i64, total: Option<f64>) -> Result<(), Str
 }
 
 #[tauri::command]
-fn geser_ancer_ancer(dari: i64, ke: i64, nominal: f64) -> Result<(), String> {
+fn set_sub_ancer_ancer(anggaran_id: i64, master_ids: Vec<i64>) -> Result<(), String> {
     let conn = db::init_db().map_err(|e| e.to_string())?;
-    ancer_ancer::geser(&conn, dari, ke, nominal)
+    ancer_ancer::set_sub(&conn, anggaran_id, &master_ids)
 }
 
 #[tauri::command]
@@ -894,7 +894,7 @@ pub fn run() {
             tambah_ancer_ancer,
             tempel_ancer_ancer,
             set_total_ancer_ancer,
-            geser_ancer_ancer,
+            set_sub_ancer_ancer,
             ubah_ancer_ancer,
             hapus_ancer_ancer,
             tandai_ancer_ancer,
