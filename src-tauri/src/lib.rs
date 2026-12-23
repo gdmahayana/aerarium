@@ -180,6 +180,13 @@ fn get_selisih_harga_shs(anggaran_id: i64) -> Result<Vec<commands::tautan_shs::S
     commands::tautan_shs::get_selisih_harga(&conn, anggaran_id)
 }
 
+/// Kode SHS menurut id, untuk pencarian saat input di SIPD
+#[tauri::command]
+fn get_kode_shs(ids: Vec<i64>) -> Result<std::collections::HashMap<i64, commands::tautan_shs::KodeShs>, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::tautan_shs::kode_shs(&conn, &ids.into_iter().collect()).map_err(|e| e.to_string())
+}
+
 #[tauri::command]
 fn terapkan_harga_shs(anggaran_id: i64, item_ids: Vec<i64>) -> Result<usize, String> {
     let conn = db::init_db().map_err(|e| e.to_string())?;
@@ -755,6 +762,7 @@ pub fn run() {
             tambah_shs,
             hapus_shs,
             get_selisih_harga_shs,
+            get_kode_shs,
             terapkan_harga_shs,
             // Export
             export_shs_rencana,

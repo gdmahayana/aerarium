@@ -5,6 +5,8 @@
   import { formatWaktu } from "$lib/format";
   import type { Rekam } from "$lib/stores/ruang-kerja";
   import { barisInduk, type Jenjang } from "$lib/rekening";
+  import type { KodeShs as Kode } from "$lib/shs";
+  import KodeShs from "$lib/components/KodeShs.svelte";
 
   interface TahunAnggaran { id: number; tahun: number; aktif: boolean; }
   interface Anggaran { id: number; tahun_anggaran_id: number; tahap: string; }
@@ -35,6 +37,9 @@
     ringkasan?: Ringkasan;
     /** Hanya di tingkat rekening: akun sampai rincian objek */
     induk?: Jenjang[];
+    /** Hanya di tingkat item */
+    shs?: Kode | null;
+    tanpa_shs?: boolean;
     pagu_a?: number | null;
     pagu_b?: number | null;
   }
@@ -236,6 +241,11 @@
         {#each n.perubahan as p}
           <div class="perubahan">{p}</div>
         {/each}
+        {#if n.shs}
+          <KodeShs shs={n.shs} />
+        {:else if n.tanpa_shs}
+          <div class="keterangan">Belum terhubung ke SHS, jadi kodenya belum ada</div>
+        {/if}
       </div>
     </div>
     <div class="sel-angka">{formatRp(n.a ?? 0)}</div>

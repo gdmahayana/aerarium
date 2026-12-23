@@ -5,13 +5,14 @@
 //! keterangan > item. Penetapan format lama (sebelum ada rekam)
 //! hanya punya tingkat sub kegiatan, jadi perbandingannya berhenti di situ.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
 use crate::commands::rekening::{belum_bernama, Kamus};
+use crate::commands::tautan_shs::{kode_shs, rekening_gaji, KodeShs};
 use crate::commands::{anggaran, ruang_kerja};
 use crate::models::ruang_kerja::Isi;
 
@@ -272,6 +273,45 @@ fn lengkapi_nama(data: &mut Value, kamus: &Kamus) {
     }
 }
 
+/// Id SHS semua item di kedua sisi.
+fn id_shs(simpul: &[Value], ids: &mut HashSet<i64>) {
+    for n in simpul {
+        ids.extend(["shs_id", "shs_id_lama"].iter().filter_map(|k| n[*k].as_i64()));
+        id_shs(n["anak"].as_array().map_or(&[][..], |a| a), ids);
+    }
+}
+
+/// Lengkapi item dengan kode SHS-nya (`shs`), atau tandai `tanpa_shs` bila item itu
+/// seharusnya memakai SHS tetapi belum terhubung.
+fn lengkapi_shs(n: &mut Value, kode: &HashMap<i64, KodeShs>, wajib: bool) {
+    let wajib = match n["tingkat"].as_str() {
+        Some("sub_kegiatan") => n["bebas_shs"] != true,
+        Some("rekening") => wajib && !rekening_gaji(n["kode"].as_str().unwrap_or("")),
+        _ => wajib,
+    };
+    if n["tingkat"] == "item" {
+        let cari = |k: &str| n[k].as_i64().and_then(|id| kode.get(&id));
+        let (baru, lama) = (cari("shs_id"), cari("shs_id_lama"));
+        // Tautan yang berganti sendiri saat SHS diimpor bukan perubahan anggaran, jadi
+        // hanya disebut pada item yang isinya memang berubah
+        if let (Some(x), Some(y), "ubah") = (lama, baru, n["status"].as_str().unwrap_or("")) {
+            if x.kode != y.kode {
+                let teks = format!("kode SHS {} → {}", x.kode, y.kode);
+                n["shs"] = json!(y);
+                n["perubahan"].as_array_mut().into_iter().for_each(|p| p.push(json!(teks)));
+                return;
+            }
+        }
+        let (shs, tanpa) = (json!(baru), wajib && baru.is_none());
+        n["shs"] = shs;
+        n["tanpa_shs"] = json!(tanpa);
+        return;
+    }
+    for a in n["anak"].as_array_mut().into_iter().flatten() {
+        lengkapi_shs(a, kode, wajib);
+    }
+}
+
 /// Satu baris rekap: jumlah semua sub kegiatan untuk satu tingkat kode rekening.
 #[derive(Serialize, Debug, Clone, PartialEq)]
 pub struct RekapRekening {
@@ -415,7 +455,12 @@ fn simpul(
     if tingkat <= 1 {
         n["kode"] = json!(teks(wakil, "kode"));
     }
+    if tingkat == 4 {
+        n["shs_id"] = wakil["shs_id"].clone();
+        n["shs_id_lama"] = va.map_or(Value::Null, |v| v["shs_id"].clone());
+    }
     if tingkat == 0 {
+        n["bebas_shs"] = wakil["bebas_shs"].clone();
         n["pagu_a"] = json!(va.map(|v| v["pagu"].as_f64().unwrap_or(0.0)));
         n["pagu_b"] = json!(vb.map(|v| v["pagu"].as_f64().unwrap_or(0.0)));
     }
@@ -461,8 +506,12 @@ pub fn bandingkan(conn: &Connection, a: Sumber, b: Sumber) -> Result<HasilBandin
         anggaran_sama,
         dalam,
     );
+    let mut ids = HashSet::new();
+    id_shs(&sub, &mut ids);
+    let kode = kode_shs(conn, &ids).map_err(|e| e.to_string())?;
     let mut ringkasan = Ringkasan::default();
     for s in &mut sub {
+        lengkapi_shs(s, &kode, true);
         let n = hitung_item(s);
         ringkasan.tambah += n.tambah;
         ringkasan.hapus += n.hapus;
@@ -565,6 +614,39 @@ mod tests {
         assert_eq!(cari(s1, "Map").unwrap()["status"], "sama");
         // Sub kegiatan tanpa perubahan
         assert_eq!(h.sub_kegiatan[1]["status"], "sama");
+    }
+
+    #[test]
+    fn item_membawa_kode_shs() {
+        let conn = db_berisi();
+        conn.execute_batch(
+            "INSERT INTO shs (id, tahun_anggaran_id, sumber, kode, kode_kelompok, uraian, satuan, harga) VALUES
+                (1, 1, 'resmi', '1.1.12.01.03.0001.00012', '1.1.12.01.03.0001', 'Kertas A4', 'rim', 50000),
+                (2, 1, 'resmi', '1.1.12.01.03.0001.00013', '1.1.12.01.03.0001', 'Kertas A4 80gr', 'rim', 55000),
+                (3, 1, 'resmi', '1.1.12.01.03.0002.00001', '1.1.12.01.03.0002', 'Map', 'buah', 2000);
+             UPDATE rincian_item SET shs_id = 1 WHERE uraian = 'Kertas A4';",
+        ).unwrap();
+        let id = ruang_kerja::rekam(&conn, 1, None).unwrap();
+        // Map baru terhubung, isinya tetap
+        conn.execute_batch(
+            "UPDATE rincian_item SET shs_id = 2, harga = 55000 WHERE uraian = 'Kertas A4';
+             UPDATE rincian_item SET shs_id = 3 WHERE uraian = 'Map';",
+        ).unwrap();
+        let banding = || bandingkan(&conn, Sumber::Rekam { id }, Sumber::Sekarang { anggaran_id: 1 }).unwrap();
+        let h = banding();
+        let item = |nama: &str| cari(&h.sub_kegiatan[0], nama).unwrap();
+        assert_eq!(item("Kertas A4")["shs"]["kode"], "1.1.12.01.03.0001.00013");
+        assert_eq!(item("Kertas A4")["perubahan"], json!([
+            "harga 50.000 → 55.000", "kode SHS 1.1.12.01.03.0001.00012 → 1.1.12.01.03.0001.00013"
+        ]));
+        assert_eq!(item("Map")["shs"]["kode_kelompok"], "1.1.12.01.03.0002");
+        assert_eq!(item("Map")["status"], "sama");
+        assert_eq!(item("Pena")["tanpa_shs"], true);
+
+        // Gaji tidak memakai SHS
+        conn.execute("UPDATE rekening SET kode = '5.1.01.01' WHERE id = 1", []).unwrap();
+        let h = banding();
+        assert_eq!(cari(&h.sub_kegiatan[0], "Pena").unwrap()["tanpa_shs"], false);
     }
 
     #[test]

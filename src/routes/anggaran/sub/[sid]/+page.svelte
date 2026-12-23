@@ -2,8 +2,9 @@
   import { barisInduk, type Jenjang } from "$lib/rekening";
   import Modal from "$lib/components/Modal.svelte";
   import DaftarSatuan from "$lib/components/DaftarSatuan.svelte";
+  import KodeShs from "$lib/components/KodeShs.svelte";
   import PilihShs from "$lib/components/PilihShs.svelte";
-  import { isiDariShs, type Shs, type ShsDipakai } from "$lib/shs";
+  import { isiDariShs, type KodeShs as Kode, type Shs, type ShsDipakai } from "$lib/shs";
   import { tanya } from "$lib/stores/confirm";
   import { invoke } from "@tauri-apps/api/core";
   import { toast } from "$lib/stores/toast";
@@ -61,6 +62,7 @@
   const subId = $derived(Number($page.params.sid));
 
   let rekeningList = $state<RincianRekening[]>([]);
+  let kodeShs = $state<Record<number, Kode>>({});
   let loading = $state(true);
   let submitting = $state(false);
 
@@ -198,6 +200,8 @@
         }
         result.push({ ...rek, pengelompokanList });
       }
+      const ids = result.flatMap(r => r.pengelompokanList.flatMap(p => p.keteranganList.flatMap(k => k.items.flatMap(i => i.shs_id ?? []))));
+      kodeShs = await invoke<Record<number, Kode>>("get_kode_shs", { ids });
       rekeningList = result;
     } catch(e) { toast.error(String(e)); }
   }
@@ -784,13 +788,13 @@
                 <div style="font-size:12px; color:var(--text-3); margin-top:4px; font-family:monospace;">
                   {koefString(item)} × {formatRp(item.harga)}
                   {#if item.ppn > 0}<span style="color:var(--accent); margin-left:4px;">+PPN</span>{/if}
-                  {#if item.shs_kode}
-                    <span style="margin-left:8px; font-size:10px; background:var(--surface-2); border:1px solid var(--border); border-radius:3px; padding:1px 6px; color:var(--text-3); letter-spacing:0.03em;" title="Kode SHS — gunakan untuk referensi input SIPD">SIPD: {item.shs_kode}</span>
-                  {/if}
                 </div>
+                {#if item.shs_id !== null && kodeShs[item.shs_id]}
+                  <KodeShs shs={kodeShs[item.shs_id]} />
+                {/if}
                 {#if !rek.gaji && !bebasShs}
-                  {#if item.shs_id === null || item.shs_sumber !== "resmi"}
-                    <div style="font-size:11px; color:#b45309; margin-top:3px;">{item.shs_id === null ? "Belum terhubung ke SHS" : "Masih memakai SHS rencana"}</div>
+                  {#if item.shs_id === null}
+                    <div style="font-size:11px; color:#b45309; margin-top:3px;">Belum terhubung ke SHS</div>
                   {/if}
                   {#if item.shs_harga && Math.abs(item.shs_harga - item.harga) >= 0.005}
                     <div style="font-size:11px; color:var(--text-2); margin-top:3px;">Harga SHS {formatRp(item.shs_harga)} / {item.shs_satuan}</div>

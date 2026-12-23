@@ -121,6 +121,7 @@ Status: 🚧
 
 Sudah ada: bandingkan kondisi sekarang, rekam, atau penetapan sampai level item
 (Anggaran → Bandingkan).
+Setiap item menampilkan kode SHS dan kode kelompok barangnya untuk pencarian di SIPD.
 
 Bandingkan dua versi dokumen secara terstruktur:
 - RKA-SKPD v1 vs v2 — perubahan antar SE

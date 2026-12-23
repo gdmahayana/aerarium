@@ -511,7 +511,7 @@ fn buku_bandingkan(h: &HasilBandingkan, hanya_berubah: bool) -> Result<Workbook,
     let lembar = buku.add_worksheet().set_name("Rincian perubahan")?;
     tulis_kepala(lembar, "Perbandingan per sub kegiatan", &[
         ("Uraian", 70.0), ("A (Rp)", 18.0), ("B (Rp)", 18.0), ("Selisih (Rp)", 18.0),
-        ("Status", 11.0), ("Perubahan", 50.0),
+        ("Status", 11.0), ("Perubahan", 50.0), ("Kode SHS", 28.0), ("Kode kelompok barang", 24.0),
     ])?;
     let mut baris = 5;
     let mut antre: Vec<(usize, &Value)> = h.sub_kegiatan.iter().rev().map(|n| (0, n)).collect();
@@ -533,6 +533,12 @@ fn buku_bandingkan(h: &HasilBandingkan, hanya_berubah: bool) -> Result<Workbook,
         let perubahan: Vec<&str> =
             n["perubahan"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
         lembar.write_with_format(baris, 5, perubahan.join("; "), &teks(0, false))?;
+        // Kode SHS rencana tidak ada di SIPD
+        let shs = Some(&n["shs"]).filter(|s| s["resmi"] == true);
+        for (kolom, k) in [(6, "kode"), (7, "kode_kelompok")] {
+            let kode = shs.and_then(|s| s[k].as_str()).unwrap_or("");
+            lembar.write_with_format(baris, kolom, kode, &teks(0, false))?;
+        }
         baris += 1;
         antre.extend(n["anak"].as_array().into_iter().flatten().rev().map(|a| (tingkat + 1, a)));
     }
