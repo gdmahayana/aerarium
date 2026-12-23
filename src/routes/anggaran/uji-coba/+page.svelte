@@ -5,7 +5,7 @@
   import { confirm } from "$lib/stores/confirm";
   import { formatRp, formatWaktu } from "$lib/format";
   import {
-    segarkanUjiCobaAktif,
+    kabariHasilMuat, segarkanUjiCobaAktif,
     type HasilMuat, type Rekam, type Ringkasan, type RuangKerja, type UjiCoba,
   } from "$lib/stores/ruang-kerja";
   import type { Penetapan, SuratEdaran } from "$lib/tag";
@@ -65,14 +65,6 @@
     finally { sibuk = false; }
   }
 
-  function kabari(sukses: string, hasil: HasilMuat) {
-    toast.success(sukses);
-    if (hasil.realisasi_hilang > 0)
-      toast.warning(`${hasil.realisasi_hilang} item yang sudah ada realisasinya tidak ada di isi ini. Isi sebelumnya masih tersimpan di daftar rekam.`, 10000);
-    if (hasil.shs_dilepas > 0)
-      toast.warning(`${hasil.shs_dilepas} item tidak lagi terhubung ke SHS karena SHS-nya sudah dihapus. Uraian dan harganya tetap.`, 10000);
-  }
-
   const rekam = () => jalankan(async () => {
     await invoke("rekam", { anggaranId, pesan: pesan || null });
     pesan = "";
@@ -87,21 +79,13 @@
 
   const pindah = (u: UjiCoba | null) => jalankan(async () => {
     const hasil = await invoke<HasilMuat>("pindah_uji_coba", { anggaranId, ujiCobaId: u?.id ?? null });
-    kabari(u ? `Melanjutkan uji coba "${u.nama}"` : "Kembali ke anggaran utama", hasil);
+    kabariHasilMuat(u ? `Melanjutkan uji coba "${u.nama}"` : "Kembali ke anggaran utama", hasil);
   });
 
   const simpanNama = (id: number) => jalankan(async () => {
     await invoke("ubah_nama_uji_coba", { id, nama: namaUbah });
     ubahNamaId = null;
   });
-
-  const terapkan = (u: UjiCoba) => confirm(
-    `Isi anggaran utama diganti dengan isi "${u.nama}". Isi anggaran utama yang sekarang direkam dulu, jadi bisa dikembalikan.`,
-    () => jalankan(async () => {
-      kabari(`"${u.nama}" sekarang menjadi isi anggaran utama`, await invoke<HasilMuat>("terapkan_uji_coba", { id: u.id }));
-    }),
-    { title: "Terapkan ke anggaran utama?", confirmLabel: "Terapkan", danger: false },
-  );
 
   const buang = (u: UjiCoba) => {
     const n = data!.rekam.filter(r => r.uji_coba_id === u.id).length;
@@ -118,7 +102,7 @@
   const pulihkan = (r: Rekam) => confirm(
     `Isi ${namaCabang} diganti dengan isi rekam ini. Isi yang sekarang direkam dulu, jadi bisa dikembalikan.`,
     () => jalankan(async () => {
-      kabari("Isi rekam dipulihkan", await invoke<HasilMuat>("pulihkan_rekam", { id: r.id }));
+      kabariHasilMuat("Isi rekam dipulihkan", await invoke<HasilMuat>("pulihkan_rekam", { id: r.id }));
     }),
     { title: "Pulihkan rekam?", confirmLabel: "Pulihkan", danger: false },
   );
@@ -215,7 +199,7 @@
           {:else}
             <button class="btn btn-ghost kecil" disabled={sibuk} onclick={() => pindah(u)}>Lanjutkan</button>
           {/if}
-          <button class="btn btn-ghost kecil" disabled={sibuk} onclick={() => terapkan(u)}>Terapkan</button>
+          <a class="btn btn-ghost kecil" href="/anggaran/uji-coba/terapkan?id={u.id}">Terapkan</a>
           <button class="btn btn-ghost kecil" disabled={sibuk} onclick={() => { ubahNamaId = u.id; namaUbah = u.nama; }}>Ubah nama</button>
           <button class="btn btn-danger kecil" disabled={sibuk} onclick={() => buang(u)}>Buang</button>
         </div>

@@ -79,6 +79,9 @@ pub fn create_tables(conn: &Connection) -> Result<()> {
             jumlah_item INTEGER NOT NULL DEFAULT 0,
             created_at TEXT DEFAULT CURRENT_TIMESTAMP,
             updated_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            -- Isi anggaran utama saat uji coba dibuat, diperbarui tiap kali diterapkan;
+            -- NULL = tidak diketahui
+            dasar_json TEXT,
             FOREIGN KEY (anggaran_id) REFERENCES anggaran(id),
             FOREIGN KEY (rekam_dasar_id) REFERENCES rekam(id) ON DELETE SET NULL
         );

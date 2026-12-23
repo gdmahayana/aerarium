@@ -23,9 +23,10 @@ pub const DAFTAR: &[Migrasi] = &[
     Migrasi { versi: 15, deskripsi: "Cocokkan item rincian dengan SHS yang sudah ada", jalankan: v15 },
     Migrasi { versi: 16, deskripsi: "Hapus harga yang tercatat sebagai rekening", jalankan: v16 },
     Migrasi { versi: 17, deskripsi: "Tag resmi: jenis RKA dan APBD, serta dasar hukum di penetapan", jalankan: v17 },
+    Migrasi { versi: 18, deskripsi: "Simpan isi awal uji coba untuk Terapkan per item", jalankan: v18 },
 ];
 
-pub const VERSI_TERBARU: i64 = 17;
+pub const VERSI_TERBARU: i64 = 18;
 
 pub fn kolom_ada(conn: &Connection, tabel: &str, kolom: &str) -> Result<bool> {
     conn.query_row(
@@ -469,6 +470,28 @@ fn v17(conn: &Connection) -> Result<()> {
         DROP TABLE penetapan;
         ALTER TABLE penetapan_new RENAME TO penetapan;
     "#))
+}
+
+/// Isi awal uji coba yang sudah ada diambil dari rekam dasarnya. Isi uji coba dan
+/// rekamnya sendiri tidak disentuh.
+fn v18(conn: &Connection) -> Result<()> {
+    if !kolom_ada(conn, "uji_coba", "id")? || kolom_ada(conn, "uji_coba", "dasar_json")? {
+        return Ok(());
+    }
+    conn.execute_batch(
+        "ALTER TABLE uji_coba ADD COLUMN dasar_json TEXT;
+         UPDATE uji_coba SET dasar_json =
+            (SELECT r.data_json FROM rekam r WHERE r.id = rekam_dasar_id AND r.uji_coba_id IS NULL);",
+    )?;
+    // Uji coba yang dibuat dari dalam uji coba lain bermula dari tempat yang sama dengan induknya
+    while conn.execute(
+        "UPDATE uji_coba SET dasar_json = (SELECT i.dasar_json FROM rekam r JOIN uji_coba i ON i.id = r.uji_coba_id
+                                           WHERE r.id = uji_coba.rekam_dasar_id)
+         WHERE dasar_json IS NULL AND EXISTS (SELECT 1 FROM rekam r JOIN uji_coba i ON i.id = r.uji_coba_id
+                                              WHERE r.id = uji_coba.rekam_dasar_id AND i.dasar_json IS NOT NULL)",
+        [],
+    )? > 0 {}
+    Ok(())
 }
 
 fn arsipkan_dokumen(conn: &Connection) -> Result<()> {

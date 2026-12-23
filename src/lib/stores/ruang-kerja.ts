@@ -1,5 +1,6 @@
 import { writable } from "svelte/store";
 import { invoke } from "@tauri-apps/api/core";
+import { toast } from "./toast";
 
 export interface Ringkasan {
   total_pagu: number;
@@ -42,6 +43,15 @@ export interface RuangKerja {
 export interface HasilMuat {
   shs_dilepas: number;
   realisasi_hilang: number;
+}
+
+/** Beri tahu hasil penggantian isi anggaran, termasuk hal yang perlu diperiksa. */
+export function kabariHasilMuat(sukses: string, hasil: HasilMuat) {
+  toast.success(sukses);
+  if (hasil.realisasi_hilang > 0)
+    toast.warning(`${hasil.realisasi_hilang} item yang sudah ada realisasinya tidak ada di isi ini. Isi sebelumnya masih tersimpan di daftar rekam.`, 10000);
+  if (hasil.shs_dilepas > 0)
+    toast.warning(`${hasil.shs_dilepas} item tidak lagi terhubung ke SHS karena SHS-nya sudah dihapus. Uraian dan harganya tetap.`, 10000);
 }
 
 /** Uji coba yang sedang dikerjakan di tahun aktif; null berarti anggaran utama. */

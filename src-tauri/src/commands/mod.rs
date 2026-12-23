@@ -13,3 +13,4 @@ pub mod ruang_kerja;
 pub mod bandingkan;
 pub mod salin;
 pub mod tautan_shs;
+pub mod terapkan;
