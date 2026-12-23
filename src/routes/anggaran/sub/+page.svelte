@@ -1,12 +1,14 @@
 <script lang="ts">
   import { tanya } from "$lib/stores/confirm";
   import { invoke } from "@tauri-apps/api/core";
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import { toast } from "$lib/stores/toast";
   import { formatRp, formatWaktu } from "$lib/format";
   import type { Rekam } from "$lib/stores/ruang-kerja";
   import type { Penetapan } from "$lib/tag";
   import Modal from "$lib/components/Modal.svelte";
+  import InputRupiah from "$lib/components/InputRupiah.svelte";
+  import { daftarSub, type SaringanSub } from "$lib/stores/daftar-sub.svelte";
   import SelisihShs from "$lib/components/SelisihShs.svelte";
 
   interface TahunAnggaran { id: number; tahun: number; aktif: boolean; }
@@ -74,6 +76,9 @@
       }
     } catch(e) { toast.error(String(e)); }
     finally { loading = false; }
+    // Kembali dari halaman rincian: tampilkan lagi sub kegiatan yang tadi dibuka
+    await tick();
+    document.getElementById(`sub-${daftarSub.terakhir}`)?.scrollIntoView({ block: "center" });
   });
 
   async function muat() {
@@ -95,6 +100,24 @@
   );
   let totalPagu = $derived(askList.reduce((s, a) => s + a.pagu, 0));
   let totalRincian = $derived(askList.reduce((s, a) => s + (ringkasan[a.id]?.total_rincian ?? 0), 0));
+
+  const lebihPagu = (a: AnggaranSubKegiatan) => (ringkasan[a.id]?.total_rincian ?? 0) > a.pagu + 0.5;
+  const adaSisa = (a: AnggaranSubKegiatan) => a.pagu > (ringkasan[a.id]?.total_rincian ?? 0) + 0.5;
+  const belumShs = (a: AnggaranSubKegiatan) => !a.bebas_shs && (ringkasan[a.id]?.item_belum_resmi ?? 0) > 0;
+  const SARINGAN: { kunci: SaringanSub; label: string; cocok: (a: AnggaranSubKegiatan) => boolean }[] = [
+    { kunci: "semua", label: "Semua", cocok: () => true },
+    { kunci: "lebih", label: "Melebihi pagu", cocok: lebihPagu },
+    { kunci: "sisa", label: "Ada sisa pagu", cocok: adaSisa },
+    { kunci: "shs", label: "Ada item belum SHS resmi", cocok: belumShs },
+  ];
+  let subTampil = $derived.by(() => {
+    const kata = daftarSub.cari.toLowerCase().split(/\s+/).filter(Boolean);
+    const cocok = SARINGAN.find(s => s.kunci === daftarSub.saring)!.cocok;
+    return askList.filter(a => {
+      const teks = `${ringkasan[a.id]?.kode ?? ""} ${ringkasan[a.id]?.uraian ?? ""}`.toLowerCase();
+      return cocok(a) && kata.every(k => teks.includes(k));
+    });
+  });
 
   let mskTersaring = $derived.by(() => {
     const kata = cariMsk.toLowerCase().split(/\s+/).filter(Boolean);
@@ -368,13 +391,13 @@
       <div><div class="kecil">Total pagu</div><div class="angka-besar">{formatRp(totalPagu)}</div></div>
       <div><div class="kecil">Total rincian</div><div class="angka-besar">{formatRp(totalRincian)}</div></div>
       <div>
-        <div class="kecil">{totalRincian > totalPagu ? "Melebihi pagu" : "Sisa pagu"}</div>
-        <div class="angka-besar" style="color:{totalRincian > totalPagu ? '#dc2626' : 'var(--text)'};">{formatRp(Math.abs(totalPagu - totalRincian))}</div>
+        <div class="kecil">{totalRincian > totalPagu + 0.5 ? "Melebihi pagu" : "Sisa pagu"}</div>
+        <div class="angka-besar" style="color:{totalRincian > totalPagu + 0.5 ? 'var(--danger)' : 'var(--text)'};">{formatRp(Math.abs(totalPagu - totalRincian))}</div>
       </div>
     </div>
     <div style="display:flex; gap:8px;">
       {#if semuaTahun.length > 1}
-        <button onclick={bukaSalin} class="btn btn-ghost" style="font-size:12px;">⎘ Salin dari tahun lain</button>
+        <button onclick={bukaSalin} class="btn btn-ghost" style="font-size:12px;">Salin dari tahun lain</button>
       {/if}
       <button onclick={pilihFilePagu} class="btn btn-ghost" style="font-size:12px;">Impor Pagu (CSV)</button>
       <button onclick={pilihFileRincian} class="btn btn-ghost" style="font-size:12px;">Impor Rincian (CSV)</button>
@@ -475,7 +498,7 @@
           </div>
           <div style="flex:0 0 180px;">
             <label for="f-pagu" class="label" style="display:block; margin-bottom:4px;">Pagu (Rp)</label>
-            <input id="f-pagu" class="input" type="number" bind:value={formPagu} placeholder="0"
+            <InputRupiah id="f-pagu" bind:value={formPagu} placeholder="0"
               onkeydown={(e) => { if (e.key === 'Enter') tambah(); }} />
           </div>
           <div style="flex:0 0 180px;">
@@ -505,19 +528,33 @@
       <p style="font-size:13px; color:var(--text-3); margin-bottom:16px;">Belum ada sub kegiatan di tahun {tahunAktif.tahun}.</p>
       <div style="display:flex; gap:8px; justify-content:center;">
         {#if semuaTahun.length > 1}
-          <button onclick={bukaSalin} class="btn btn-primary">⎘ Salin dari tahun lain</button>
+          <button onclick={bukaSalin} class="btn btn-primary">Salin dari tahun lain</button>
         {/if}
         <button onclick={() => showForm = true} class="btn btn-ghost">+ Tambah manual</button>
       </div>
     </div>
   {:else}
+    <div class="saringan">
+      <input class="input" type="search" style="width:300px;" aria-label="Cari sub kegiatan di anggaran" bind:value={daftarSub.cari} placeholder="Cari kode atau nama sub kegiatan..." />
+      {#each SARINGAN as s (s.kunci)}
+        {@const jumlah = askList.filter(s.cocok).length}
+        <button class="cip" class:aktif={daftarSub.saring === s.kunci} aria-pressed={daftarSub.saring === s.kunci}
+          disabled={jumlah === 0 && daftarSub.saring !== s.kunci} onclick={() => daftarSub.saring = s.kunci}>{s.label} <span>{jumlah}</span></button>
+      {/each}
+    </div>
     <div style="display:flex; flex-direction:column; gap:8px;">
-      {#each askList as ask (ask.id)}
+      {#if subTampil.length === 0}
+        <div class="card" style="padding:32px; text-align:center; font-size:13px; color:var(--text-2);">
+          <p style="margin-bottom:12px;">Tidak ada sub kegiatan yang cocok.</p>
+          <button class="btn btn-ghost" onclick={() => { daftarSub.cari = ""; daftarSub.saring = "semua"; }}>Tampilkan semua</button>
+        </div>
+      {/if}
+      {#each subTampil as ask (ask.id)}
         {@const r = ringkasan[ask.id]}
         {@const msk = mskAktif.find(m => m.id === ask.master_sub_kegiatan_id)}
         {@const rincian = r?.total_rincian ?? 0}
         {@const lebih = rincian > ask.pagu + 0.5}
-        <div class="card" style="padding:14px 16px;">
+        <div class="card" class:terakhir={daftarSub.terakhir === ask.id} id="sub-{ask.id}" style="padding:14px 16px;">
           <div style="display:flex; align-items:center; gap:16px;">
             <a href="/anggaran/sub/{ask.id}" style="flex:1; min-width:0; text-decoration:none; color:inherit;">
               <div style="font-size:12px; font-family:monospace; color:var(--text-3);">{r?.kode ?? ask.master_sub_kegiatan_id}</div>
@@ -527,7 +564,7 @@
                 {#if ask.bebas_shs}
                   <span>· tanpa SHS (input bebas)</span>
                 {:else if r && r.item_belum_resmi > 0}
-                  <span style="color:#b45309;">· ⚠ {r.item_belum_resmi} item belum SHS resmi</span>
+                  <span style="color:var(--warning);">· {r.item_belum_resmi} item belum SHS resmi</span>
                 {/if}
                 {#if r && r.total_realisasi > 0}<span>· realisasi {formatRp(r.total_realisasi)}</span>{/if}
                 {#if ask.keluaran || msk?.indikator}<span>· {ask.keluaran || msk?.indikator}{#if ask.target_keluaran}: <strong>{ask.target_keluaran}</strong>{:else if msk?.satuan}{" "}({msk.satuan}){/if}</span>{/if}
@@ -537,9 +574,8 @@
             <div style="width:300px; flex-shrink:0;">
               {#if editPaguId === ask.id}
                 <div style="display:flex; gap:6px; align-items:center; justify-content:flex-end;">
-                  <!-- svelte-ignore a11y_autofocus -->
-                  <input
-                    class="input" type="number" style="width:160px; text-align:right;" autofocus
+                  <InputRupiah
+                    aria-label="Pagu" autofocus
                     bind:value={editPaguNilai}
                     onkeydown={(e) => { if (e.key === 'Enter') simpanPagu(ask); if (e.key === 'Escape') editPaguId = null; }}
                   />
@@ -548,21 +584,21 @@
                 </div>
               {:else}
                 <div style="display:flex; justify-content:space-between; align-items:baseline; font-size:12px; margin-bottom:4px;">
-                  <span style="font-weight:700; color:{lebih ? '#dc2626' : 'var(--text)'};">{formatRp(rincian)}</span>
+                  <span style="font-weight:700; color:{lebih ? 'var(--danger)' : 'var(--text)'};">{formatRp(rincian)}</span>
                   <button onclick={() => mulaiEditPagu(ask)} title="Klik untuk ubah pagu" class="tombol-pagu">
-                    dari {formatRp(ask.pagu)} ✎
+                    dari pagu {formatRp(ask.pagu)} <span>ubah</span>
                   </button>
                 </div>
-                <div class="bar"><div class="isi" style="width:{persen(rincian, ask.pagu)}%; background:{lebih ? '#dc2626' : 'var(--accent)'};"></div></div>
-                <div style="font-size:11px; color:{lebih ? '#dc2626' : 'var(--text-3)'}; margin-top:3px; text-align:right;">
+                <div class="bar"><div class="isi" style="width:{persen(rincian, ask.pagu)}%; background:{lebih ? 'var(--danger)' : 'var(--accent)'};"></div></div>
+                <div style="font-size:11px; color:{lebih ? 'var(--danger)' : 'var(--text-3)'}; margin-top:3px; text-align:right;">
                   {lebih ? `melebihi pagu ${formatRp(rincian - ask.pagu)}` : `sisa ${formatRp(ask.pagu - rincian)}`}
                 </div>
               {/if}
             </div>
 
             <div style="display:flex; gap:6px;">
-              <a href="/anggaran/sub/{ask.id}" class="btn btn-primary" style="font-size:11px;">Rincian →</a>
-              <button onclick={() => hapus(ask)} class="btn btn-ghost" style="font-size:11px; color:var(--text-3);" title="Hapus sub kegiatan">✕</button>
+              <a href="/anggaran/sub/{ask.id}" class="btn btn-ghost" style="font-size:12px;">Buka rincian</a>
+              <button onclick={() => hapus(ask)} class="btn btn-ghost" style="font-size:12px;" aria-label="Hapus {r?.uraian ?? 'sub kegiatan'}">Hapus</button>
             </div>
           </div>
         </div>
@@ -574,13 +610,13 @@
 <Modal open={showSalin} judul="Salin dari tahun lain" lebar={680} onclose={() => showSalin = false}>
   {#if hasilSalin}
     <div style="font-size:13px; line-height:1.7;">
-      <div style="font-size:15px; font-weight:700; margin-bottom:8px;">✓ Selesai disalin</div>
+      <div style="font-size:15px; font-weight:700; margin-bottom:8px;">Selesai disalin</div>
       <div>{hasilSalin.sub_disalin} sub kegiatan · {hasilSalin.item_disalin} item disalin ke tahun {tahunAktif?.tahun}.</div>
       {#if hasilSalin.item_harga_berubah > 0}
         <div>{hasilSalin.item_harga_berubah} item harganya disesuaikan dengan SHS tahun ini.</div>
       {/if}
       {#if hasilSalin.item_tanpa_shs > 0}
-        <div style="color:#b45309;">⚠ {hasilSalin.item_tanpa_shs} item tidak menemukan padanan di SHS tahun ini — harganya tetap, periksa ulang.</div>
+        <div style="color:var(--warning);">{hasilSalin.item_tanpa_shs} item tidak menemukan padanan di SHS tahun ini — harganya tetap, periksa ulang.</div>
       {/if}
       {#if hasilSalin.sub_dilewati.length > 0}
         <div style="color:var(--text-3);">Dilewati karena sudah berisi: {hasilSalin.sub_dilewati.join(", ")}</div>
@@ -661,7 +697,18 @@
     background: none; border: none; padding: 0; cursor: pointer; font-family: inherit;
     font-size: 11px; color: var(--text-3);
   }
-  .tombol-pagu:hover { color: var(--accent); text-decoration: underline; }
+  .tombol-pagu span { color: var(--accent); text-decoration: underline; }
+  .tombol-pagu:hover { color: var(--accent); }
+  .terakhir { border-color: var(--accent); }
+  .saringan { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
+  .cip {
+    padding: 5px 12px; border: 1px solid var(--border); border-radius: 999px; background: none;
+    font: inherit; font-size: 12px; font-weight: 600; color: var(--text-2); cursor: pointer;
+  }
+  .cip span { font-weight: 400; }
+  .cip:hover:not(:disabled) { background: var(--surface-2); color: var(--text); }
+  .cip:disabled { opacity: .5; cursor: default; }
+  .cip.aktif { border-color: var(--accent); background: var(--accent); color: var(--on-accent); }
   .daftar-salin {
     max-height: 300px; overflow-y: auto;
     border: 1px solid var(--border); border-radius: 8px;

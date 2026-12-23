@@ -112,6 +112,6 @@
   .baris { width: 100%; display: flex; gap: 12px; align-items: baseline; padding: 8px 12px; text-align: left; background: none; border: none; border-bottom: 1px solid var(--border); color: var(--text); font-family: inherit; cursor: pointer; }
   .baris:last-child { border-bottom: none; }
   .baris:hover, .baris:focus-visible, .baris.aktif { background: var(--surface-2); }
-  .lencana { font-size: 10px; padding: 1px 6px; border-radius: 3px; margin-right: 4px; background: #fff3cd; color: #856404; }
-  .lencana.resmi { background: #d1e7dd; color: #0a3622; }
+  .lencana { font-size: 10px; padding: 1px 6px; border-radius: 3px; margin-right: 4px; border: 1px solid var(--warning); color: var(--warning); }
+  .lencana.resmi { border-color: var(--success); color: var(--success); }
 </style>

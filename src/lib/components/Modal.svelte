@@ -16,17 +16,21 @@
       onclose();
     }
   }
+
+  /** Mulai dari isian pertama, dan kembali ke tombol pembukanya setelah ditutup. */
+  function fokus(el: HTMLElement) {
+    const asal = document.activeElement as HTMLElement | null;
+    if (!el.contains(asal)) (el.querySelector<HTMLElement>("input, select, textarea") ?? el).focus();
+    return { destroy: () => asal?.focus({ preventScroll: true }) };
+  }
 </script>
 
 <svelte:window onkeydown={onKeydown} />
 
 {#if open}
-  <div
-    class="latar"
-    role="presentation"
-    onclick={(e) => { if (e.target === e.currentTarget) onclose(); }}
-  >
-    <div class="kotak" role="dialog" aria-modal="true" aria-label={judul} style="width:{lebar}px;">
+  <!-- Klik di luar kotak sengaja tidak menutup, supaya isian yang belum disimpan tidak hilang -->
+  <div class="latar">
+    <div class="kotak" role="dialog" tabindex="-1" use:fokus aria-modal="true" aria-label={judul} style="width:{lebar}px;">
       <div class="kepala">
         <h3>{judul}</h3>
         <button class="tutup" onclick={onclose} aria-label="Tutup">✕</button>
@@ -52,6 +56,7 @@
     box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
   }
   .kepala { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+  .kotak:focus { outline: none; }
   h3 { font-size: 15px; font-weight: 700; color: var(--text); margin: 0; }
   .tutup {
     background: none; border: none; cursor: pointer; font-size: 14px;

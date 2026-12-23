@@ -157,7 +157,7 @@
   form { display: flex; flex-direction: column; gap: 12px; }
   p { margin: 0; font-size: 12px; line-height: 1.5; color: var(--text-2); }
   a { color: var(--accent); }
-  .perhatian { color: #d97706; }
+  .perhatian { color: var(--warning); }
   .jenis { display: flex; gap: 6px; }
   label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-2); }
   .pasangan { display: grid; grid-template-columns: 1fr 160px; gap: 10px; }

@@ -181,15 +181,15 @@
     border: 2px solid var(--border); background: var(--surface); font-size: 12px; font-weight: 700;
   }
   .kini .bulat { border-color: var(--warna); background: var(--warna); color: #fff; }
-  .bulat.sah { border-color: #15803d; background: #15803d; color: #fff; }
-  .bulat.kurang { border-color: #d97706; color: #d97706; background: var(--surface); }
+  .bulat.sah { border-color: var(--success); background: var(--success); color: var(--on-success); }
+  .bulat.kurang { border-color: var(--warning); color: var(--warning); background: var(--surface); }
   .kini .nama-langkah { color: var(--text); font-weight: 700; }
   .dilihat .nama-langkah { color: var(--text); text-decoration: underline; text-underline-offset: 4px; }
   .rinci { margin-top: 8px; padding: 12px 14px; border-radius: 8px; background: var(--surface-2); }
   .kecil { font-size: 11px; color: var(--text-2); }
   .kecil a { color: var(--accent); }
   .blok { display: block; }
-  .perhatian { color: #d97706; }
+  .perhatian { color: var(--warning); }
   .baris { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   .bagian { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--border); }
   .kepala { font-size: 12px; font-weight: 600; }

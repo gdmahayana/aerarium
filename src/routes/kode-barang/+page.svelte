@@ -34,6 +34,11 @@
         )
   );
 
+  // Ribuan baris sekaligus sulit dibaca, jadi isi kelompok baru tampil setelah dibuka atau saat mencari
+  let terbuka = $state<Record<string, boolean>>({});
+  const terlihat = (k: string) => terbuka[k] ?? (cari.trim().length >= 2 && filtered.length <= 200);
+  $effect(() => { cari; terbuka = {}; });
+
   let namaKode = $derived(new Map(list.map(k => [k.kode, k.uraian])));
 
   // Kelompokkan berdasarkan 4 segmen pertama: 1.1.xx.xx
@@ -88,8 +93,8 @@
 </script>
 
 <div class="page-header">
-  <h2>Kode Kelompok Barang</h2>
-  <p>Referensi kode kelompok dari SIPD — kode <strong>1.x</strong> (Aset/BMD) dan kode <strong>8.x</strong> (Beban akrual). Terisi otomatis saat import SHS Resmi.</p>
+  <h2>Kode Barang</h2>
+  <p>Referensi kode kelompok dari SIPD — kode <strong>1.x</strong> (Aset/BMD) dan kode <strong>8.x</strong> (Beban akrual). Terisi otomatis saat impor SHS Resmi.</p>
 </div>
 
 {#if loading}
@@ -126,22 +131,24 @@
   {#if filtered.length === 0}
     <div class="card" style="padding:48px; text-align:center;">
       <p style="font-size:13px; color:var(--text-3);">
-        {list.length === 0 ? "Belum ada kode barang. Import SHS Resmi untuk mengisi otomatis." : "Tidak ada hasil untuk pencarian ini."}
+        {list.length === 0 ? "Belum ada kode barang. Impor SHS Resmi untuk mengisi otomatis." : "Tidak ada hasil untuk pencarian ini."}
       </p>
     </div>
   {:else}
-    <div style="display:flex; flex-direction:column; gap:12px;">
+    <div style="display:flex; flex-direction:column; gap:8px;">
       {#each grouped() as [groupKey, group]}
         <div class="card" style="overflow:hidden;">
-          <div style="padding:10px 16px; background:var(--surface-2); border-bottom:1px solid var(--border); display:flex; align-items:center; gap:10px;">
+          <button class="kelompok" aria-expanded={terlihat(groupKey)} onclick={() => terbuka[groupKey] = !terlihat(groupKey)}>
+            <span aria-hidden="true" style="color:var(--text-2);">{terlihat(groupKey) ? "▾" : "▸"}</span>
             <span style="font-family:monospace; font-size:11px; font-weight:700; color:var(--accent);">{groupKey}</span>
             {#if namaKode.has(groupKey)}<span style="font-size:12px; font-weight:600; color:var(--text);">{namaKode.get(groupKey)}</span>{/if}
             {#if group.items[0]}
               {@const klas = klasifikasi(group.items[0].kode)}
               <span style="font-size:10px; font-weight:600; padding:2px 8px; border-radius:4px; background:{klas.warna}; color:#fff;">{klas.label}</span>
             {/if}
-            <span style="font-size:11px; color:var(--text-3); margin-left:auto;">{group.items.length} item</span>
-          </div>
+            <span style="font-size:11px; color:var(--text-3); margin-left:auto;">{group.items.length} kode</span>
+          </button>
+          {#if terlihat(groupKey)}
           <table style="width:100%; border-collapse:collapse;">
             <tbody>
               {#each group.items as item, i}
@@ -155,8 +162,16 @@
               {/each}
             </tbody>
           </table>
+          {/if}
         </div>
       {/each}
     </div>
   {/if}
 {/if}
+
+<style>
+  .kelompok {
+    display: flex; align-items: center; gap: 10px; width: 100%; padding: 10px 16px; border: none;
+    background: var(--surface-2); color: var(--text); font: inherit; text-align: left; cursor: pointer;
+  }
+</style>

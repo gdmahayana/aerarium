@@ -5,11 +5,8 @@
     success: '✓', error: '✕', warning: '⚠', info: 'ℹ',
   };
 
-  const styles: Record<ToastType, { bg: string; border: string; color: string }> = {
-    success: { bg: '#052e16', border: '#14532d', color: '#4ade80' },
-    error:   { bg: '#2d1515', border: '#7f1d1d', color: '#f87171' },
-    warning: { bg: '#2d1f00', border: '#4a3200', color: '#fbbf24' },
-    info:    { bg: '#0c1a2e', border: '#1e3a5f', color: '#7dd3fc' },
+  const warna: Record<ToastType, string> = {
+    success: 'var(--success)', error: 'var(--danger)', warning: 'var(--warning)', info: 'var(--accent)',
   };
 </script>
 
@@ -20,18 +17,19 @@
     z-index:9999; pointer-events:none;
   ">
     {#each $toast as t (t.id)}
-      {@const s = styles[t.type]}
-      <div style="
+      <div role={t.type === "error" ? "alert" : "status"} style="
         display:flex; align-items:center; gap:10px;
         padding:10px 14px; border-radius:8px;
-        background:{s.bg}; border:1px solid {s.border};
-        pointer-events:all; min-width:240px; max-width:380px;
+        background:var(--surface); border:1px solid {warna[t.type]}; border-left-width:4px;
+        box-shadow:0 8px 24px #0004;
+        pointer-events:all; min-width:240px; max-width:420px;
         animation:slideIn 0.15s ease;
       ">
-        <span style="color:{s.color}; font-size:13px; font-weight:700; flex-shrink:0;">{icons[t.type]}</span>
-        <span style="font-size:12px; color:var(--text); flex:1; line-height:1.4;">{t.message}</span>
+        <span style="color:{warna[t.type]}; font-size:13px; font-weight:700; flex-shrink:0;">{icons[t.type]}</span>
+        <span style="font-size:13px; color:var(--text); flex:1; overflow-wrap:anywhere; line-height:1.4;">{t.message}</span>
         <button
           onclick={() => toast.dismiss(t.id)}
+          aria-label="Tutup pesan"
           style="background:none; border:none; color:var(--text-3); cursor:pointer; font-size:14px; flex-shrink:0; padding:0 2px; font-family:inherit;"
         >✕</button>
       </div>

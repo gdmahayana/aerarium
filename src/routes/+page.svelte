@@ -41,8 +41,8 @@
 </script>
 
 <div class="page-header">
-  <h2>Dashboard</h2>
-  <p>Aerarium — Budget Workspace OPD</p>
+  <h2>Beranda</h2>
+  <p>Ringkasan anggaran {tahunAktif?.tahun ?? ""}</p>
 </div>
 
 {#if loading}
@@ -51,18 +51,18 @@
   <div class="card" style="padding:48px; text-align:center; max-width:400px; margin:60px auto;">
     <p style="font-size:14px; font-weight:600; margin-bottom:8px;">Selamat datang di Aerarium</p>
     <p style="font-size:13px; color:var(--text-2); margin-bottom:20px;">Mulai dengan mengatur tahun anggaran aktif.</p>
-    <a href="/tahun-anggaran" class="btn btn-primary">Atur Tahun Anggaran →</a>
+    <a href="/tahun-anggaran" class="btn btn-primary">Atur Tahun Anggaran</a>
   </div>
 {:else if anggaran}
   {@const posisi = posisiSekarang(anggaran.tahap, penetapan)}
   <!-- Summary -->
   <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:12px; margin-bottom:24px;">
     <div class="card" style="padding:16px;">
-      <div style="font-size:11px; color:var(--text-3); margin-bottom:6px; text-transform:uppercase; letter-spacing:.05em;">Total Pagu</div>
+      <div style="font-size:11px; color:var(--text-3); margin-bottom:6px; ">Total Pagu</div>
       <div style="font-size:22px; font-weight:700;">{summary ? formatRp(summary[0]) : "—"}</div>
     </div>
     <div class="card" style="padding:16px;">
-      <div style="font-size:11px; color:var(--text-3); margin-bottom:6px; text-transform:uppercase; letter-spacing:.05em;">Total Rincian</div>
+      <div style="font-size:11px; color:var(--text-3); margin-bottom:6px; ">Total Rincian</div>
       <div style="font-size:22px; font-weight:700;">{summary ? formatRp(summary[1]) : "—"}</div>
       {#if summary && summary[0] > 0}
         {@const pct = (summary[1]/summary[0]*100).toFixed(1)}
@@ -70,7 +70,7 @@
       {/if}
     </div>
     <div class="card" style="padding:16px;">
-      <div style="font-size:11px; color:var(--text-3); margin-bottom:6px; text-transform:uppercase; letter-spacing:.05em;">Sub Kegiatan</div>
+      <div style="font-size:11px; color:var(--text-3); margin-bottom:6px; ">Sub Kegiatan</div>
       <div style="font-size:22px; font-weight:700;">{summary ? summary[2] : "—"}</div>
     </div>
   </div>
@@ -90,7 +90,7 @@
       {:else}
         <div style="font-size:11px; color:var(--text-3);">Belum ada Surat Edaran</div>
       {/if}
-      <a href="/anggaran" class="btn btn-ghost" style="font-size:11px; margin-top:12px; display:inline-block;">Kelola Anggaran →</a>
+      <a href="/anggaran" class="btn btn-ghost" style="font-size:11px; margin-top:12px; display:inline-block;">Buka Anggaran</a>
     </div>
 
     <div class="card" style="padding:16px;">
@@ -106,14 +106,14 @@
           </div>
         {/each}
       {/if}
-      <a href="/anggaran" class="btn btn-ghost" style="font-size:11px; margin-top:12px; display:inline-block;">Lihat Detail →</a>
+      <a href="/anggaran" class="btn btn-ghost" style="font-size:11px; margin-top:12px; display:inline-block;">Lihat tag di Anggaran</a>
     </div>
   </div>
 
   <!-- Quick actions -->
   <div style="display:flex; gap:10px; flex-wrap:wrap;">
-    <a href="/anggaran/sub" class="btn btn-primary">📋 Susun Rincian →</a>
-    <a href="/ssh" class="btn btn-ghost">🗄 Database SHS</a>
-    <a href="/master-data" class="btn btn-ghost">⚙ Master Data</a>
+    <a href="/anggaran/sub" class="btn btn-primary">Susun rincian belanja</a>
+    <a href="/ssh" class="btn btn-ghost">Database SHS</a>
+    <a href="/master-data" class="btn btn-ghost">Master Data</a>
   </div>
 {/if}

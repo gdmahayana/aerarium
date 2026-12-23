@@ -157,7 +157,7 @@
     <div style="display:flex; gap:8px;">
       <input class="input" aria-label="Pesan rekam" bind:value={pesan} placeholder="Pesan, misalnya: honorarium dikurangi (boleh kosong)" />
       <button class="btn btn-primary" disabled={sibuk || !data.belum_direkam}>Rekam</button>
-      <a href="/anggaran/sub" class="btn btn-ghost">Ubah isi →</a>
+      <a href="/anggaran/sub" class="btn btn-ghost">Ubah isi</a>
     </div>
   </form>
 

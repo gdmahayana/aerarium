@@ -72,7 +72,7 @@
       <strong>{daftar.length} item</strong> harganya berbeda dengan SHS
       <span style="color:var(--text-2);">({diAtas} di atas, {daftar.length - diAtas} di bawah harga SHS)</span>
     </span>
-    <button class="btn btn-primary" style="font-size:12px;" onclick={() => terbuka = true}>Lihat selisih</button>
+    <button class="btn btn-ghost" style="font-size:12px;" onclick={() => terbuka = true}>Lihat selisih</button>
   </div>
 {/if}
 
@@ -125,5 +125,5 @@
   .n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .sub td { background: var(--surface-2); font-weight: 600; }
   .ket { font-size: 11px; color: var(--text-2); }
-  .awas { font-size: 11px; color: #b45309; }
+  .awas { font-size: 11px; color: var(--warning); }
 </style>

@@ -5,6 +5,8 @@
   import { cariNama, kamusRekening, muatKamus } from "$lib/rekening";
   import SelisihShs from "$lib/components/SelisihShs.svelte";
   import { tanya } from "$lib/stores/confirm";
+  import InputRupiah from "$lib/components/InputRupiah.svelte";
+  import { formatRp } from "$lib/format";
   import { invoke } from "@tauri-apps/api/core";
   import { toast } from "$lib/stores/toast";
   import { onMount } from "svelte";
@@ -66,6 +68,7 @@
       if (tahunAktif) {
         anggaranId = (await invoke<{ id: number }>("get_anggaran", { tahunAnggaranId: tahunAktif.id })).id;
         shsList = await invoke<Shs[]>("get_shs", { tahunAnggaranId: tahunAktif.id });
+        if (shsList.some(s => s.sumber === "resmi")) tabAktif = "resmi";
       }
     } catch(e) { toast.error(String(e)); }
     finally { loading = false; }
@@ -98,6 +101,11 @@
     [...new Set(shsList.filter(s => s.sumber === "resmi" && s.harga === 0 && /^\d+(\.\d+)+$/.test(s.uraian)).map(s => s.jenis))]
   );
 
+  function ke(n: number) {
+    halaman = n;
+    document.querySelector("main")?.scrollTo(0, 0);
+  }
+
   let totalHalaman = $derived(Math.ceil(shsFiltered.length / perHalaman));
 
 
@@ -111,10 +119,6 @@
     ASB:  "background:#6b21a8; color:#fff;",
   };
   let totalResmi = $derived(shsList.filter(s => s.sumber === "resmi").length);
-
-  function formatRp(n: number) {
-    return new Intl.NumberFormat("id-ID", { style: "currency", currency: "IDR", minimumFractionDigits: 0 }).format(n);
-  }
 
   async function tambah() {
     if (!form.kode || !form.uraian || !form.satuan || !form.harga || !tahunAktif) return;
@@ -161,7 +165,7 @@
         tahunAnggaranId: tahunAktif.id,
         outputPath: filePath,
       });
-      alert("Berhasil export " + count + " item SHS Rencana ke Excel");
+      toast.success(`${count} SHS rencana tersimpan ke Excel`);
     } catch(e) { toast.error(String(e)); }
   }
 
@@ -178,7 +182,7 @@
         tahunAnggaranId: tahunAktif.id,
         outputPath: filePath,
       });
-      toast.success("Berhasil export " + count + " item SHS Resmi ke Excel");
+      toast.success(`${count} SHS resmi tersimpan ke Excel`);
     } catch(e) { toast.error(String(e)); }
   }
 
@@ -229,15 +233,15 @@
 <DaftarSatuan />
 
 <!-- Modal pilih jenis sebelum import -->
-<Modal open={showModalImport} judul="Import SHS Resmi" lebar={420} onclose={() => showModalImport = false}>
-      <p style="font-size:12px; color:var(--text-3); margin:0 0 20px;">Pilih jenis SHS sesuai file Excel yang akan diimport. Kolom dibaca dari judulnya, jadi format SIPD lama dan 2027 sama-sama bisa.</p>
+<Modal open={showModalImport} judul="Impor SHS Resmi" lebar={420} onclose={() => showModalImport = false}>
+      <p style="font-size:12px; color:var(--text-3); margin:0 0 20px;">Pilih jenis SHS sesuai file Excel yang akan diimpor. Kolom dibaca dari judulnya, jadi format SIPD lama dan 2027 sama-sama bisa.</p>
 
       <div class="label" style="margin-bottom:10px;">Jenis SHS</div>
       <div style="display:flex; flex-direction:column; gap:8px; margin-bottom:20px;">
         {#each jenisList as j}
           <button
             onclick={() => importJenis = j}
-            style="display:flex; align-items:center; gap:12px; padding:12px 16px; border-radius:8px; border:2px solid {importJenis === j ? 'var(--accent)' : 'var(--border)'}; background:{importJenis === j ? 'rgba(99,102,241,0.08)' : 'transparent'}; cursor:pointer; text-align:left;"
+            style="display:flex; align-items:center; gap:12px; padding:12px 16px; border-radius:8px; border:2px solid {importJenis === j ? 'var(--accent)' : 'var(--border)'}; background:{importJenis === j ? 'var(--surface-2)' : 'transparent'}; cursor:pointer; text-align:left;"
           >
             <span style="font-size:12px; font-weight:700; padding:2px 8px; border-radius:4px; {warnaBadgeJenis[j] || ''}">{j}</span>
             <span style="font-size:12px; color:var(--text-2);">
@@ -252,7 +256,7 @@
 
       <div style="display:flex; gap:10px;">
         <button onclick={importExcel} disabled={importing} class="btn btn-primary">
-          {importing ? "Mengimpor..." : "Pilih File & Import"}
+          {importing ? "Mengimpor..." : "Pilih file dan impor"}
         </button>
         <button onclick={() => showModalImport = false} class="btn btn-ghost">Batal</button>
       </div>
@@ -275,7 +279,7 @@
   {#if anggaranId}<SelisihShs bind:this={selisihShs} {anggaranId} />{/if}
 
   {#if jenisBergeser.length > 0}
-    <div class="card" style="padding:12px 16px; margin-bottom:16px; font-size:13px; border-color:#b45309;">
+    <div class="card" style="padding:12px 16px; margin-bottom:16px; font-size:13px; border-color:var(--warning);">
       <strong>{jenisBergeser.join(", ")} perlu diimpor ulang.</strong>
       Impor sebelumnya membaca kolomnya bergeser. Impor lagi file Excel yang sama, dan baris yang salah akan diganti.
     </div>
@@ -297,16 +301,16 @@
   <div style="font-size:12px; color:var(--text-3); margin-bottom:16px; padding:10px 14px; background:var(--surface-2); border-radius:6px;">
     {#if tabAktif === 'rencana'}
       <strong style="color:var(--text-2);">SHS Rencana</strong> — estimasi harga OPD sebelum SHS resmi terbit.
-      Input manual kebutuhan belanja, lalu export untuk dikirim ke BPKAD sebagai usulan survei harga.
+      Input manual kebutuhan belanja, lalu ekspor untuk dikirim ke BPKAD sebagai usulan survei harga.
     {:else}
       <strong style="color:var(--text-2);">SHS Resmi</strong> — harga yang telah ditetapkan BPKAD setelah survei.
-      Input manual mengikuti dokumen resmi, atau import dari file Excel SIPD.
+      Input manual mengikuti dokumen resmi, atau impor dari file Excel SIPD.
     {/if}
   </div>
 
   <!-- Toolbar -->
   <div style="display:flex; align-items:center; gap:10px; margin-bottom:16px; flex-wrap:wrap;">
-    <input type="text" placeholder="Cari kode atau uraian..." bind:value={cari} class="input" style="flex:1; min-width:200px; max-width:320px;" />
+    <input type="text" aria-label="Cari SHS" placeholder="Cari kode, uraian, atau rekening..." bind:value={cari} class="input" style="flex:1; min-width:200px; max-width:320px;" />
     <select class="input" style="width:120px;" bind:value={filterJenis}>
       <option value="">Semua Jenis</option>
       {#each jenisTersedia as j}
@@ -314,22 +318,22 @@
       {/each}
     </select>
     <div style="flex:1;"></div>
-    <button onclick={() => { showForm = !showForm; }} class="btn btn-primary" style="font-size:12px;">
-      + Input Manual
+    <button onclick={() => { showForm = !showForm; }} class="btn {tabAktif === 'resmi' ? 'btn-ghost' : 'btn-primary'}" style="font-size:12px;">
+      + Tambah manual
     </button>
     {#if tabAktif === 'rencana' && totalRencana > 0}
       <button onclick={exportSHSRencana} class="btn btn-ghost" style="font-size:12px;">
-        Export Excel →
+        Ekspor Excel
       </button>
     {/if}
     {#if tabAktif === 'resmi'}
       {#if totalResmi > 0}
         <button onclick={exportSHSResmi} class="btn btn-ghost" style="font-size:12px;">
-          Export Excel →
+          Ekspor Excel
         </button>
       {/if}
-      <button onclick={() => showModalImport = true} disabled={importing} class="btn btn-ghost" style="font-size:12px;">
-        Import Excel
+      <button onclick={() => showModalImport = true} disabled={importing} class="btn btn-primary" style="font-size:12px;">
+        Impor Excel
       </button>
     {/if}
   </div>
@@ -338,7 +342,7 @@
   {#if showForm}
     <div class="card" style="padding:16px; margin-bottom:16px; border:1px solid var(--accent);">
       <div style="font-size:12px; font-weight:600; color:var(--text-2); margin-bottom:12px;">
-        Tambah SHS {tabAktif === 'rencana' ? 'Rencana' : 'Resmi'} — Input Manual
+        Tambah SHS {tabAktif === 'rencana' ? 'Rencana' : 'Resmi'} 
       </div>
       <div style="display:flex; gap:10px; flex-wrap:wrap; align-items:flex-end;">
         <div style="flex:0 0 100px;">
@@ -367,7 +371,7 @@
         </div>
         <div style="flex:0 0 160px;">
           <div class="label" style="margin-bottom:4px;">Harga</div>
-          <input class="input" type="number" bind:value={form.harga} placeholder="0" />
+          <InputRupiah aria-label="Harga" bind:value={form.harga} placeholder="0" />
         </div>
         <div style="flex:1; min-width:200px;">
           <div class="label" style="margin-bottom:4px;">Kode Rekening <span style="color:var(--text-3); font-weight:400;">(pisah koma jika lebih dari satu)</span></div>
@@ -396,37 +400,37 @@
         {#if tabAktif === 'rencana'}
           <p style="font-size:12px; color:var(--text-3);">Input manual barang/jasa yang dibutuhkan OPD.</p>
         {:else}
-          <p style="font-size:12px; color:var(--text-3);">Input manual atau import dari Excel setelah SHS resmi terbit.</p>
+          <p style="font-size:12px; color:var(--text-3);">Input manual atau impor dari Excel setelah SHS resmi terbit.</p>
         {/if}
       {:else}
         <p style="font-size:13px; color:var(--text-3);">Tidak ada hasil untuk pencarian ini.</p>
       {/if}
     </div>
   {:else}
-    <div style="font-size:12px; color:var(--text-3); margin-bottom:8px;">Menampilkan {(halaman-1)*perHalaman+1}–{Math.min(halaman*perHalaman, shsFiltered.length)} dari {shsFiltered.length} item</div>
-    <div class="card" style="overflow:hidden;">
+    <div style="font-size:12px; color:var(--text-3); margin-bottom:8px;">Menampilkan {(halaman-1)*perHalaman+1}–{Math.min(halaman*perHalaman, shsFiltered.length)} dari {shsFiltered.length.toLocaleString("id-ID")} item</div>
+    <div class="card" style="overflow-x:auto;">
       <table style="width:100%; border-collapse:collapse;">
         <thead>
           <tr style="border-bottom:1px solid var(--border);">
-            <th style="padding:10px 16px; text-align:left; font-size:11px; font-weight:600; color:var(--text-3); text-transform:uppercase;">Jenis</th>
-            <th style="padding:10px 16px; text-align:left; font-size:11px; font-weight:600; color:var(--text-3); text-transform:uppercase;">Kode</th>
-            <th style="padding:10px 16px; text-align:left; font-size:11px; font-weight:600; color:var(--text-3); text-transform:uppercase;">Uraian</th>
-            <th style="padding:10px 16px; text-align:left; font-size:11px; font-weight:600; color:var(--text-3); text-transform:uppercase;">Spesifikasi</th>
-            <th style="padding:10px 16px; text-align:left; font-size:11px; font-weight:600; color:var(--text-3); text-transform:uppercase;">Satuan</th>
-            <th style="padding:10px 16px; text-align:left; font-size:11px; font-weight:600; color:var(--text-3); text-transform:uppercase;">Rekening</th>
-            <th style="padding:10px 16px; text-align:right; font-size:11px; font-weight:600; color:var(--text-3); text-transform:uppercase;">Harga</th>
-            <th style="padding:10px 16px;"></th>
+            <th style="padding:10px; text-align:left; font-size:11px; font-weight:600; color:var(--text-3); text-transform:uppercase;">Jenis</th>
+            <th style="padding:10px; text-align:left; font-size:11px; font-weight:600; color:var(--text-3); text-transform:uppercase;">Kode</th>
+            <th style="padding:10px; text-align:left; font-size:11px; font-weight:600; color:var(--text-3); text-transform:uppercase;">Uraian</th>
+            <th style="padding:10px; text-align:left; font-size:11px; font-weight:600; color:var(--text-3); text-transform:uppercase;">Spesifikasi</th>
+            <th style="padding:10px; text-align:left; font-size:11px; font-weight:600; color:var(--text-3); text-transform:uppercase;">Satuan</th>
+            <th style="padding:10px; text-align:left; font-size:11px; font-weight:600; color:var(--text-3); text-transform:uppercase;">Rekening</th>
+            <th style="padding:10px; text-align:right; font-size:11px; font-weight:600; color:var(--text-3); text-transform:uppercase;">Harga</th>
+            <th style="padding:10px;"></th>
           </tr>
         </thead>
         <tbody>
           {#each shsTampil as item, i}
             <tr style="border-bottom:1px solid var(--border); {i % 2 === 1 ? 'background:rgba(255,255,255,0.02);' : ''}">
-              <td style="padding:10px 16px;"><span style="font-size:11px; font-weight:600; padding:2px 8px; border-radius:4px; {warnaBadgeJenis[item.jenis] || 'background:var(--surface-2); color:var(--text-2);'} ">{item.jenis}</span></td>
-              <td style="padding:10px 16px; font-size:12px; color:var(--text-3); font-family:monospace;">{item.kode}</td>
-              <td style="padding:10px 16px; font-size:13px; color:var(--text);">{item.uraian}</td>
-              <td style="padding:10px 16px; font-size:12px; color:var(--text-3);">{item.spesifikasi || '—'}</td>
-              <td style="padding:10px 16px; font-size:12px; color:var(--text-2);">{item.satuan}</td>
-              <td style="padding:8px 16px; font-size:11px; color:var(--text-3);">
+              <td style="padding:10px;"><span style="font-size:11px; font-weight:600; padding:2px 8px; border-radius:4px; {warnaBadgeJenis[item.jenis] || 'background:var(--surface-2); color:var(--text-2);'} ">{item.jenis}</span></td>
+              <td style="padding:10px; font-size:12px; color:var(--text-3); font-family:monospace;">{item.kode}</td>
+              <td style="padding:10px; font-size:13px; color:var(--text);">{item.uraian}</td>
+              <td style="padding:10px; font-size:12px; color:var(--text-3);">{item.spesifikasi || '—'}</td>
+              <td style="padding:10px; font-size:12px; color:var(--text-2);">{item.satuan}</td>
+              <td style="padding:8px 10px; font-size:11px; color:var(--text-3);">
                 {#if item.kode_rekening}
                   <div style="display:flex; flex-direction:column; gap:3px;">
                     {#each pisahKode(item.kode_rekening) as rek}
@@ -435,8 +439,8 @@
                   </div>
                 {:else}<span style="color:var(--text-3)">—</span>{/if}
               </td>
-              <td style="padding:10px 16px; font-size:13px; color:var(--text); text-align:right; font-variant-numeric:tabular-nums;">{formatRp(item.harga)}</td>
-              <td style="padding:10px 16px;">
+              <td style="padding:10px; font-size:13px; color:var(--text); text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums;">{formatRp(item.harga)}</td>
+              <td style="padding:10px;">
                 <button onclick={() => hapus(item.id, item.uraian)} class="btn btn-ghost" style="font-size:11px; color:var(--text-3);">Hapus</button>
               </td>
             </tr>
@@ -450,8 +454,8 @@
         <button
           class="btn btn-ghost" style="font-size:12px;"
           disabled={halaman === 1}
-          onclick={() => halaman--}
-        >← Prev</button>
+          onclick={() => ke(halaman - 1)}
+        >Sebelumnya</button>
 
         {#each Array.from({length: totalHalaman}, (_, i) => i + 1).filter(p => p === 1 || p === totalHalaman || Math.abs(p - halaman) <= 2) as p, i}
           {#if i > 0 && p - (Array.from({length: totalHalaman}, (_, i) => i + 1).filter(p => p === 1 || p === totalHalaman || Math.abs(p - halaman) <= 2)[i-1]) > 1}
@@ -459,15 +463,15 @@
           {/if}
           <button
             class="btn {halaman === p ? 'btn-primary' : 'btn-ghost'}" style="font-size:12px; min-width:36px;"
-            onclick={() => halaman = p}
+            onclick={() => ke(p)}
           >{p}</button>
         {/each}
 
         <button
           class="btn btn-ghost" style="font-size:12px;"
           disabled={halaman === totalHalaman}
-          onclick={() => halaman++}
-        >Next →</button>
+          onclick={() => ke(halaman + 1)}
+        >Berikutnya</button>
       </div>
     {/if}
   {/if}
