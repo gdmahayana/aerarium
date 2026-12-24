@@ -367,6 +367,16 @@ pub fn create_tables(conn: &Connection) -> Result<()> {
             FOREIGN KEY (anggaran_id) REFERENCES anggaran(id) ON DELETE CASCADE
         );
 
+        -- Isian hitungan gaji: jumlah per rekening dan pengaturannya, tanpa data pegawai.
+        -- Memakai kode sub kegiatan karena id-nya bisa berganti saat pindah uji coba.
+        CREATE TABLE IF NOT EXISTS hitungan_gaji (
+            anggaran_id INTEGER NOT NULL,
+            kode_sub_kegiatan TEXT NOT NULL,
+            isi_json TEXT NOT NULL,
+            PRIMARY KEY (anggaran_id, kode_sub_kegiatan),
+            FOREIGN KEY (anggaran_id) REFERENCES anggaran(id) ON DELETE CASCADE
+        );
+
         -- Audit trail: setiap perubahan rincian tercatat
         CREATE TABLE IF NOT EXISTS jejak_rekam (
             id INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -625,6 +625,18 @@ fn baca_tempelan_gaji(teks: String) -> Result<commands::tempel_gaji::Tempelan, S
 }
 
 #[tauri::command]
+fn get_hitungan_gaji(anggaran_sub_kegiatan_id: i64) -> Result<commands::tempel_gaji::HitunganGaji, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::tempel_gaji::get_hitungan(&conn, anggaran_sub_kegiatan_id)
+}
+
+#[tauri::command]
+fn simpan_hitungan_gaji(anggaran_sub_kegiatan_id: i64, isi: serde_json::Value) -> Result<(), String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::tempel_gaji::simpan_hitungan(&conn, anggaran_sub_kegiatan_id, &isi)
+}
+
+#[tauri::command]
 fn periksa_nominal_gaji(anggaran_sub_kegiatan_id: i64, nominal: Vec<commands::tempel_gaji::NominalGaji>) -> Result<commands::tempel_gaji::HasilGaji, String> {
     let conn = db::init_db().map_err(|e| e.to_string())?;
     commands::tempel_gaji::periksa(&conn, anggaran_sub_kegiatan_id, &nominal)
@@ -964,6 +976,8 @@ pub fn run() {
             bandingkan,
             export_bandingkan,
             baca_tempelan_gaji,
+            get_hitungan_gaji,
+            simpan_hitungan_gaji,
             periksa_nominal_gaji,
             terapkan_nominal_gaji,
             periksa_ekspor_sipd,
