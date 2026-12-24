@@ -620,6 +620,23 @@ fn bandingkan(a: commands::bandingkan::Sumber, b: commands::bandingkan::Sumber) 
 }
 
 #[tauri::command]
+fn baca_tempelan_gaji(teks: String) -> Result<commands::tempel_gaji::Tempelan, String> {
+    commands::tempel_gaji::baca_tempelan(&teks)
+}
+
+#[tauri::command]
+fn periksa_nominal_gaji(anggaran_sub_kegiatan_id: i64, nominal: Vec<commands::tempel_gaji::NominalGaji>) -> Result<commands::tempel_gaji::HasilGaji, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::tempel_gaji::periksa(&conn, anggaran_sub_kegiatan_id, &nominal)
+}
+
+#[tauri::command]
+fn terapkan_nominal_gaji(anggaran_sub_kegiatan_id: i64, nominal: Vec<commands::tempel_gaji::NominalGaji>) -> Result<commands::tempel_gaji::HasilGaji, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::tempel_gaji::terapkan(&conn, anggaran_sub_kegiatan_id, &nominal)
+}
+
+#[tauri::command]
 fn periksa_ekspor_sipd(anggaran_id: i64, paths: Vec<String>) -> Result<Vec<commands::cocokkan_sipd::PeriksaBerkas>, String> {
     let conn = db::init_db().map_err(|e| e.to_string())?;
     commands::cocokkan_sipd::periksa(&conn, anggaran_id, &paths)
@@ -946,6 +963,9 @@ pub fn run() {
             get_rekam,
             bandingkan,
             export_bandingkan,
+            baca_tempelan_gaji,
+            periksa_nominal_gaji,
+            terapkan_nominal_gaji,
             periksa_ekspor_sipd,
             simpan_ekspor_sipd,
             hapus_ekspor_sipd,

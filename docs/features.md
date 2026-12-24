@@ -218,6 +218,11 @@ Sudah ada (Anggaran → Bandingkan → Cocokkan dengan SIPD):
 - Sub kegiatan tanpa ekspor bisa dianggap sama dengan rekam, tag, atau uji coba tertentu
 - Lembar input: isian tiap item menurut urutan formulir SIPD, pengurangan lebih dulu, dengan tanda sudah diketik
 
+Nominal gaji dan TPP (rincian sub kegiatan gaji → Tempel nominal gaji):
+- Tempel tabel Excel yang memuat kode rekening, pilih kolom nominalnya, lalu periksa sebelum mengisi rincian
+- Cadangan dihitung dari kolom kebutuhan bila ada
+- Rincian direkam sebelum dan sesudah diisi. Rekening yang tidak ditempel tidak diubah
+
 Belum ada:
 - Memasangkan item sendiri bila dugaan aplikasi keliru
 
