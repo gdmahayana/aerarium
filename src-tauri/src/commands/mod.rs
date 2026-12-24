@@ -1,5 +1,6 @@
 pub mod tahun_anggaran;
 pub mod anggaran;
+pub mod anggaran_kas;
 pub mod ancer_ancer;
 pub mod kegiatan;
 pub mod rincian;

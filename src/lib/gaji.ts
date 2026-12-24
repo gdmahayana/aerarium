@@ -212,3 +212,11 @@ export function teruskan(kode: string, periode: string, isi: IsianGaji) {
     isi.bulan[kode][p.id] = String(persen(nominal, bagianPeriode(kode, p.id, isi)));
   }
 }
+
+/** Rencana 12 bulan untuk anggaran kas; THR dan gaji ketiga belas masuk ke bulan dibayarnya. */
+export function rencanaKas(kode: string, isi: IsianGaji): number[] {
+  const bulan = PILIHAN_BULAN.map(b => rencanaPeriode(kode, b.id, isi) ?? 0);
+  bulan[Number(bulanThr(isi)) - 1] += rencanaPeriode(kode, "thr", isi) ?? 0;
+  bulan[Number(isi.g13_bulan) - 1] += rencanaPeriode(kode, "g13", isi) ?? 0;
+  return bulan;
+}

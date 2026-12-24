@@ -77,7 +77,8 @@
 
   // Halaman lain yang memakai isi ruang kerja cukup penanda saat isinya uji coba.
   // Halaman Anggaran menyebut uji cobanya sendiri di kartu Langkah berikutnya
-  let halamanAnggaran = $derived(!halamanIsi && ($page.url.pathname.startsWith("/anggaran/") || $page.url.pathname === "/alat/gaji"));
+  // Anggaran kas mengikuti DPA atau anggaran utama, jadi uji coba tidak memengaruhinya
+  let halamanAnggaran = $derived(!halamanIsi && $page.url.pathname !== "/anggaran/kas" && ($page.url.pathname.startsWith("/anggaran/") || $page.url.pathname === "/alat/gaji"));
 
   function toggleTheme() {
     theme = theme === "dark" ? "light" : "dark";
@@ -94,6 +95,12 @@
         { href: "/anggaran/uji-coba", label: "Rekam & Uji Coba", ikon: "M6 4v16M6 9c0 4 12 1 12-4M18 5h.01" },
         { href: "/anggaran/bandingkan", label: "Bandingkan", ikon: "M4 8h15l-4-4M20 16H5l4 4" },
         { href: "/anggaran/bandingkan/sipd", label: "Cocokkan SIPD", ikon: "M4 12l5 5L20 6" },
+      ],
+    },
+    {
+      label: "Pelaksanaan",
+      items: [
+        { href: "/anggaran/kas", label: "Anggaran Kas", ikon: "M4 5h16v15H4zM4 10h16M8 3v4M16 3v4M8 15h8" },
       ],
     },
     {

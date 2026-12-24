@@ -411,6 +411,40 @@ pub fn create_tables(conn: &Connection) -> Result<()> {
 
         CREATE INDEX IF NOT EXISTS idx_usulan_shs_item ON usulan_shs_item(usulan_id);
 
+        -- Rencana penarikan dana per bulan (anggaran kas). Memakai kode, bukan id, supaya tidak
+        -- ikut berubah saat berpindah uji coba. Bulan tanpa baris berarti nol.
+        CREATE TABLE IF NOT EXISTS anggaran_kas (
+            anggaran_id INTEGER NOT NULL,
+            kode_sub_kegiatan TEXT NOT NULL,
+            kode_rekening TEXT NOT NULL,
+            bulan INTEGER NOT NULL CHECK(bulan BETWEEN 1 AND 12),
+            nominal REAL NOT NULL,
+            PRIMARY KEY (anggaran_id, kode_sub_kegiatan, kode_rekening, bulan),
+            FOREIGN KEY (anggaran_id) REFERENCES anggaran(id) ON DELETE CASCADE
+        );
+
+        -- Anggaran kas yang sudah disampaikan ke Kuasa BUD, untuk DPA, DPPA, atau pergeserannya
+        CREATE TABLE IF NOT EXISTS anggaran_kas_catatan (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            anggaran_id INTEGER NOT NULL,
+            penetapan_id INTEGER NOT NULL,
+            tanggal TEXT NOT NULL,
+            data_json TEXT NOT NULL,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (anggaran_id) REFERENCES anggaran(id),
+            FOREIGN KEY (penetapan_id) REFERENCES penetapan(id)
+        );
+        CREATE TRIGGER IF NOT EXISTS anggaran_kas_catatan_tidak_bisa_diubah
+        BEFORE UPDATE ON anggaran_kas_catatan
+        BEGIN
+            SELECT RAISE(ABORT, 'Catatan anggaran kas tidak bisa diubah');
+        END;
+        CREATE TRIGGER IF NOT EXISTS anggaran_kas_catatan_tidak_bisa_dihapus
+        BEFORE DELETE ON anggaran_kas_catatan
+        BEGIN
+            SELECT RAISE(ABORT, 'Catatan anggaran kas tidak bisa dihapus');
+        END;
+
         -- Audit trail: setiap perubahan rincian tercatat
         CREATE TABLE IF NOT EXISTS jejak_rekam (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
