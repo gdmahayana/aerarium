@@ -83,6 +83,12 @@
       ],
     },
     {
+      label: "Alat Bantu",
+      items: [
+        { href: "/alat/gaji", label: "Gaji & TPP", ikon: "M3 6h18v12H3zM12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM6 9h.01M18 15h.01" },
+      ],
+    },
+    {
       label: "Data Referensi",
       items: [
         { href: "/kode", label: "Rujukan Kode", ikon: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-5-5" },
