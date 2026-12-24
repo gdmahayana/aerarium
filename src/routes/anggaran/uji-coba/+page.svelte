@@ -136,7 +136,6 @@
 {/snippet}
 
 <div class="page-header">
-  <div><a href="/anggaran" style="font-size:12px; color:var(--text-2);">← Anggaran</a></div>
   <h2>Rekam & Uji Coba {tahun || ""}</h2>
   <p>Simpan isi anggaran kapan saja, dan coba berbagai skenario tanpa mengubah anggaran utama</p>
 </div>

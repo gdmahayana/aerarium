@@ -9,6 +9,7 @@
   import Modal from "$lib/components/Modal.svelte";
   import InputRupiah from "$lib/components/InputRupiah.svelte";
   import { daftarSub, type SaringanSub } from "$lib/stores/daftar-sub.svelte";
+  import MenuTombol from "$lib/components/MenuTombol.svelte";
   import SelisihShs from "$lib/components/SelisihShs.svelte";
 
   interface TahunAnggaran { id: number; tahun: number; aktif: boolean; }
@@ -120,6 +121,14 @@
       const teks = `${ringkasan[a.id]?.kode ?? ""} ${ringkasan[a.id]?.uraian ?? ""}`.toLowerCase();
       return cocok(a) && kata.every(k => teks.includes(k));
     });
+  });
+
+  // Tombol sebelumnya dan berikutnya di halaman rincian mengikuti daftar yang sedang disaring
+  $effect(() => {
+    if (loading) return;
+    const semua = subTampil.length === askList.length;
+    const label = daftarSub.saring === "semua" ? "hasil pencarian" : SARINGAN.find(s => s.kunci === daftarSub.saring)!.label.toLowerCase();
+    daftarSub.saringan = semua ? null : { label, kode: subTampil.map(a => ringkasan[a.id]?.kode ?? "") };
   });
 
   let mskTersaring = $derived.by(() => {
@@ -376,7 +385,6 @@
 </script>
 
 <div class="page-header">
-  <div><a href="/anggaran" style="font-size:12px; color:var(--text-3); text-decoration:none;">← Anggaran</a></div>
   <h2>Rincian Belanja</h2>
   <p>Sub kegiatan tahun {tahunAktif?.tahun ?? ""} dan rinciannya</p>
 </div>
@@ -399,13 +407,13 @@
       </div>
     </div>
     <div style="display:flex; gap:8px;">
-      {#if semuaTahun.length > 1}
-        <button onclick={bukaSalin} class="btn btn-ghost" style="font-size:12px;">Salin dari tahun lain</button>
-      {/if}
       {#if tahapAwal}<a href="/anggaran/sub/ancer-ancer" class="btn btn-ghost" style="font-size:12px;">Ancer-ancer pagu</a>{/if}
-      <a href="/anggaran/bandingkan/sipd" class="btn btn-ghost" style="font-size:12px;">Cocokkan dengan SIPD</a>
-      <button onclick={pilihFilePagu} class="btn btn-ghost" style="font-size:12px;">Impor Pagu (CSV)</button>
-      <button onclick={pilihFileRincian} class="btn btn-ghost" style="font-size:12px;">Impor Rincian (CSV)</button>
+      <MenuTombol label="Impor dan salin">
+        {#if semuaTahun.length > 1}<button class="pilihan-menu" onclick={bukaSalin}>Salin dari tahun lain</button>{/if}
+        <button class="pilihan-menu" onclick={pilihFilePagu}>Impor pagu (CSV)</button>
+        <button class="pilihan-menu" onclick={pilihFileRincian}>Impor rincian (CSV)</button>
+        <a class="pilihan-menu" href="/anggaran/petakan?dari=sub">Ganti SHS rencana ke SHS resmi</a>
+      </MenuTombol>
       <button onclick={() => showForm = !showForm} class="btn btn-primary" style="font-size:12px;">+ Tambah Sub Kegiatan</button>
     </div>
   </div>

@@ -125,8 +125,11 @@
   let ancerTerpakai = $derived(terpakai(ancer?.belanja ?? []));
   let paguSub = $state(0);
   let urutanSub = $state<{ id: number; kode: string; uraian: string }[]>([]);
-  let posisiSub = $derived(urutanSub.findIndex(s => s.id === subId));
-  let namaSub = $derived(urutanSub[posisiSub] ?? null);
+  let namaSub = $derived(urutanSub.find(s => s.id === subId) ?? null);
+  /** Saringan di daftar sub kegiatan, selama sub kegiatan ini termasuk di dalamnya */
+  let saringan = $derived(daftarSub.saringan?.kode.includes(namaSub?.kode ?? "") ? daftarSub.saringan : null);
+  let urutanTampil = $derived(saringan ? urutanSub.filter(s => saringan!.kode.includes(s.kode)) : urutanSub);
+  let posisiSub = $derived(urutanTampil.findIndex(s => s.id === subId));
   /** Rekening yang isinya sedang diringkas */
   let tutup = $state<Record<number, boolean>>({});
   let total = $derived(totalSemua());
@@ -691,11 +694,11 @@
   <div style="display:flex; justify-content:space-between; align-items:center; gap:12px;">
     <a href="/anggaran/sub" style="font-size:12px; color:var(--text-2); text-decoration:none;">← Daftar sub kegiatan</a>
     {#if posisiSub >= 0}
-      {@const sebelum = urutanSub[posisiSub - 1]}
-      {@const sesudah = urutanSub[posisiSub + 1]}
+      {@const sebelum = urutanTampil[posisiSub - 1]}
+      {@const sesudah = urutanTampil[posisiSub + 1]}
       <div style="display:flex; align-items:center; gap:8px; font-size:12px; color:var(--text-2);">
         {#if sebelum}<a href="/anggaran/sub/{sebelum.id}" class="btn btn-ghost" style="font-size:12px;" title="{sebelum.kode} {sebelum.uraian}">Sebelumnya</a>{/if}
-        <span>{posisiSub + 1} dari {urutanSub.length}</span>
+        <span>{posisiSub + 1} dari {urutanTampil.length}{saringan ? `, ${saringan.label}` : ""}</span>
         {#if sesudah}<a href="/anggaran/sub/{sesudah.id}" class="btn btn-ghost" style="font-size:12px;" title="{sesudah.kode} {sesudah.uraian}">Berikutnya</a>{/if}
       </div>
     {/if}
@@ -734,7 +737,7 @@
     </div>
   </div>
   {#if rekeningList.some(r => r.gaji) || /\bgaji\b/i.test(namaSub?.uraian ?? "")}
-    <a href="/alat/gaji" class="btn btn-ghost" style="font-size:12px;">Hitung gaji</a>
+    <a href="/alat/gaji?sub={subId}" class="btn btn-ghost" style="font-size:12px;">Hitung gaji</a>
   {/if}
   <a href="/anggaran/sub/{subId}/sipd" class="btn btn-ghost" style="font-size:12px;">Lihat untuk SIPD</a>
   <button onclick={() => { showFormRekening = !showFormRekening; }} class="btn btn-primary" style="font-size:12px;">+ Rekening</button>
@@ -985,8 +988,8 @@
 
 <style>
   .ringkasan {
-    /* <main> berjarak dalam 32px, jadi -32px berarti menempel di tepi atas */
-    position: sticky; top: -32px; z-index: 10; display: flex; flex-wrap: wrap; align-items: center; gap: 24px;
+    /* Menempel di bawah BilahKerja, yang tingginya 54px dari -32px */
+    position: sticky; top: 22px; z-index: 10; display: flex; flex-wrap: wrap; align-items: center; gap: 24px;
     margin-bottom: 16px; padding: 14px 16px; box-shadow: 0 6px 16px #0002;
   }
   .lipat {
