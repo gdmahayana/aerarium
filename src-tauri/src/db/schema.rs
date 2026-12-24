@@ -357,6 +357,16 @@ pub fn create_tables(conn: &Connection) -> Result<()> {
 
         CREATE INDEX IF NOT EXISTS idx_unggahan_sipd ON unggahan_sipd(anggaran_id);
 
+        -- Item yang sudah diketik di SIPD. Kuncinya berisi letak dan nilai item, bukan id-nya,
+        -- supaya tandanya gugur sendiri begitu rencananya berubah.
+        CREATE TABLE IF NOT EXISTS centang_sipd (
+            anggaran_id INTEGER NOT NULL,
+            kunci TEXT NOT NULL,
+            waktu TEXT NOT NULL,
+            PRIMARY KEY (anggaran_id, kunci),
+            FOREIGN KEY (anggaran_id) REFERENCES anggaran(id) ON DELETE CASCADE
+        );
+
         -- Audit trail: setiap perubahan rincian tercatat
         CREATE TABLE IF NOT EXISTS jejak_rekam (
             id INTEGER PRIMARY KEY AUTOINCREMENT,

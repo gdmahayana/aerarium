@@ -4,7 +4,7 @@
 //! membawa id item, jadi item dipasangkan dari letak dan uraiannya. Realisasi dan jenis
 //! kelompok tidak ada di ekspor, sehingga tidak ikut dibandingkan.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
@@ -13,6 +13,8 @@ use super::bandingkan::{angka, muat_sisi, Sumber};
 use super::ekspor_sipd;
 use super::impor_rincian::{cari_sumber_dana, Sub};
 use super::nomenklatur::kunci_kode;
+use super::rekening::Kamus;
+use super::tautan_shs::{kode_shs, rekening_gaji, KodeShs};
 use crate::models::ruang_kerja::{Isi, IsiSubKegiatan};
 
 type Hasil<T> = Result<T, String>;
@@ -179,6 +181,7 @@ pub struct Beda {
 #[derive(Debug, Serialize)]
 pub struct SisiItem {
     pub koefisien: String,
+    pub koef: Vec<(f64, String)>,
     pub harga: f64,
     pub ppn: f64,
     pub total: f64,
@@ -189,6 +192,16 @@ pub struct ItemCocok {
     pub status: Status,
     /// Dipasangkan hanya dari kemiripan, jadi perlu dilihat orang
     pub dugaan: bool,
+    /// Dikenali lagi selama isi rencananya tidak berubah
+    pub kunci: String,
+    /// Sudah ditandai diketik di SIPD, dan belum ada ekspor yang lebih baru
+    pub diketik: bool,
+    /// Pilihan Objek Belanja di formulir SIPD, bila diketahui
+    pub objek: Option<String>,
+    /// Formulir gaji di SIPD tidak punya uraian dan spesifikasi
+    pub gaji: bool,
+    pub jenis_kelompok: String,
+    pub shs: Option<KodeShs>,
     pub kode_rekening: String,
     pub uraian_rekening: String,
     pub sumber_dana: String,
@@ -216,7 +229,8 @@ pub struct SubCocok {
     pub di_rencana: bool,
     pub total_rencana: f64,
     pub total_sipd: Option<f64>,
-    /// Kosong berarti belum ada data SIPD untuk sub kegiatan ini, bukan berarti kosong di SIPD
+    /// Ekspor yang dipakai. Tanpa ekspor, isi SIPD diambil dari kondisi yang dianggap sama
+    /// dengan SIPD; bila itu pun tidak ada, `total_sipd` kosong: belum diketahui.
     pub unggahan: Option<InfoUnggahan>,
     pub item: Vec<ItemCocok>,
 }
@@ -235,10 +249,12 @@ struct Baris {
     /// Id sumber dana di Aerarium, atau namanya bila tidak dikenali
     kunci_dana: String,
     sumber_dana: String,
+    jenis_kelompok: String,
     kelompok: String,
     keterangan: String,
     uraian: String,
     spesifikasi: String,
+    shs_id: Option<i64>,
     koef: Vec<(f64, String)>,
     harga: f64,
     ppn: f64,
@@ -256,12 +272,19 @@ impl Baris {
         [kunci_kode(&self.kode_rekening), self.kunci_dana.clone(), kunci(&self.kelompok), kunci(&self.keterangan)].join("\u{1}")
     }
 
+    fn gaji(&self) -> bool {
+        rekening_gaji(&self.kode_rekening)
+    }
+
+    /// Uraian item gaji dibuat SIPD sendiri dari nama rekening, jadi tidak ikut dibandingkan.
     fn kunci_uraian(&self) -> String {
-        format!("{}\u{1}{}", kunci_kode(&self.kode_rekening), kunci(&self.uraian))
+        let uraian = if self.gaji() { String::new() } else { kunci(&self.uraian) };
+        format!("{}\u{1}{uraian}", kunci_kode(&self.kode_rekening))
     }
 
     fn kunci_item(&self) -> String {
-        format!("{}\u{1}{}", self.kunci_uraian(), kunci(&self.spesifikasi))
+        let spesifikasi = if self.gaji() { String::new() } else { kunci(&self.spesifikasi) };
+        format!("{}\u{1}{spesifikasi}", self.kunci_uraian())
     }
 
     fn kunci_penuh(&self) -> String {
@@ -281,7 +304,7 @@ impl Baris {
     }
 
     fn sisi(&self) -> SisiItem {
-        SisiItem { koefisien: self.koefisien(), harga: self.harga, ppn: self.ppn, total: self.total }
+        SisiItem { koefisien: self.koefisien(), koef: self.koef.clone(), harga: self.harga, ppn: self.ppn, total: self.total }
     }
 }
 
@@ -337,13 +360,13 @@ fn beda(r: &Baris, s: &Baris) -> Vec<Beda> {
         }
     };
     catat(r.kunci_dana != s.kunci_dana, "Sumber dana", teks(&s.sumber_dana), teks(&r.sumber_dana));
-    for (isian, x, y) in [
-        ("Kelompok", &s.kelompok, &r.kelompok),
-        ("Keterangan", &s.keterangan, &r.keterangan),
-        ("Uraian", &s.uraian, &r.uraian),
-        ("Spesifikasi", &s.spesifikasi, &r.spesifikasi),
+    for (isian, x, y, dipakai) in [
+        ("Kelompok", &s.kelompok, &r.kelompok, true),
+        ("Keterangan", &s.keterangan, &r.keterangan, true),
+        ("Uraian", &s.uraian, &r.uraian, !r.gaji()),
+        ("Spesifikasi", &s.spesifikasi, &r.spesifikasi, !r.gaji()),
     ] {
-        catat(kunci(x) != kunci(y), isian, teks(x), teks(y));
+        catat(dipakai && kunci(x) != kunci(y), isian, teks(x), teks(y));
     }
     catat(r.kunci_koef() != s.kunci_koef(), "Koefisien", s.koefisien(), r.koefisien());
     catat((r.harga - s.harga).abs() > 1e-4, "Harga", angka(s.harga), angka(r.harga));
@@ -351,7 +374,29 @@ fn beda(r: &Baris, s: &Baris) -> Vec<Beda> {
     hasil
 }
 
-fn cocokkan_sub(rencana: &[Baris], sipd: &[Baris]) -> Vec<ItemCocok> {
+/// Yang dipakai bersama oleh semua sub kegiatan dalam satu pencocokan.
+struct Rujukan {
+    kamus: Kamus,
+    shs: HashMap<i64, KodeShs>,
+    /// Kunci item yang ditandai sudah diketik, dan waktu menandainya
+    centang: HashMap<String, String>,
+}
+
+/// SIPD menyatukan barang, jasa, dan modal dalam satu pilihan. Untuk jenis belanja lain
+/// pilihannya belum diketahui, jadi dibiarkan kosong daripada menyebut nama yang keliru.
+fn objek_sipd(kode: &str, kamus: &Kamus) -> Option<String> {
+    let di = |awal: &str| kode.starts_with(&format!("{awal}."));
+    if di("5.1.01") {
+        let objek = kode.split('.').take(4).collect::<Vec<_>>().join(".");
+        return kamus.nama(&objek).map(String::from);
+    }
+    (di("5.1.02") || di("5.2")).then(|| "Belanja Barang Jasa dan Modal".into())
+}
+
+/// `sejak`: waktu ekspor SIPD. Tanda yang lebih lama gugur, karena ekspor itu menunjukkan
+/// keadaan SIPD sesudahnya.
+fn cocokkan_sub(kode_sub: &str, rencana: &[Baris], sipd: &[Baris], sejak: &str, rujukan: &Rujukan) -> Vec<ItemCocok> {
+    let mut urutan = HashMap::<String, usize>::new();
     let mut pasangan = pasangkan(rencana, sipd);
     // Urut rekening, lalu mengikuti urutan rencana; yang hanya ada di SIPD paling akhir
     pasangan.sort_by_key(|p| {
@@ -370,8 +415,19 @@ fn cocokkan_sub(rencana: &[Baris], sipd: &[Baris]) -> Vec<ItemCocok> {
                 _ if beda.is_empty() => Status::Selesai,
                 _ => Status::Berbeda,
             };
+            let jenis = if r.is_some() { "ketik" } else { "hapus" };
+            let dasar = [kunci_kode(kode_sub).as_str(), jenis, &b.kunci_penuh(), &b.kunci_nilai()].join("\u{1}");
+            let ke = urutan.entry(dasar.clone()).or_insert(0);
+            *ke += 1;
+            let kunci = format!("{dasar}\u{1}{ke}");
             Some(ItemCocok {
                 status, dugaan: p.dugaan, beda,
+                diketik: status != Status::Selesai && rujukan.centang.get(&kunci).is_some_and(|w| w.as_str() >= sejak),
+                kunci,
+                objek: objek_sipd(&b.kode_rekening, &rujukan.kamus),
+                gaji: b.gaji(),
+                jenis_kelompok: b.jenis_kelompok.clone(),
+                shs: b.shs_id.and_then(|id| rujukan.shs.get(&id).cloned()),
                 kode_rekening: b.kode_rekening.clone(), uraian_rekening: b.uraian_rekening.clone(),
                 sumber_dana: b.sumber_dana.clone(), kelompok: b.kelompok.clone(), keterangan: b.keterangan.clone(),
                 uraian: b.uraian.clone(), spesifikasi: b.spesifikasi.clone(),
@@ -394,8 +450,9 @@ fn baris_rencana(sub: &IsiSubKegiatan, dana: &HashMap<i64, String>) -> Vec<Baris
                         kode_rekening: rek.kode.clone(), uraian_rekening: rek.uraian.clone(),
                         kunci_dana: kel.sumber_dana_id.map(|id| id.to_string()).unwrap_or_default(),
                         sumber_dana: kel.sumber_dana_id.and_then(|id| dana.get(&id).cloned()).unwrap_or_default(),
-                        kelompok: kel.label.clone(), keterangan: ket.label.clone(),
+                        jenis_kelompok: kel.jenis.clone(), kelompok: kel.label.clone(), keterangan: ket.label.clone(),
                         uraian: i.uraian.clone(), spesifikasi: i.spesifikasi.clone().unwrap_or_default(),
+                        shs_id: i.shs_id,
                         koef, harga: i.harga, ppn: i.ppn, total: i.total(),
                     }
                 }));
@@ -415,8 +472,8 @@ fn baris_sipd(conn: &Connection, tahun_id: i64, sub: &Sub) -> Hasil<Vec<Baris>> 
                 hasil.extend(ket.item.iter().map(|i| Baris {
                     kode_rekening: rek.kode.clone(), uraian_rekening: rek.uraian.clone(),
                     kunci_dana: kunci_dana.clone(), sumber_dana: kel.sumber_dana.clone(),
-                    kelompok: kel.label.clone(), keterangan: ket.label.clone(),
-                    uraian: i.uraian.clone(), spesifikasi: i.spesifikasi.clone(),
+                    jenis_kelompok: String::new(), kelompok: kel.label.clone(), keterangan: ket.label.clone(),
+                    uraian: i.uraian.clone(), spesifikasi: i.spesifikasi.clone(), shs_id: None,
                     koef: i.koef.clone(), harga: i.harga, ppn: i.ppn, total: i.total(),
                 }));
             }
@@ -425,53 +482,99 @@ fn baris_sipd(conn: &Connection, tahun_id: i64, sub: &Sub) -> Hasil<Vec<Baris>> 
     Ok(hasil)
 }
 
-pub fn cocokkan(conn: &Connection, sumber: &Sumber) -> Hasil<HasilCocok> {
+fn isi_sisi(conn: &Connection, sumber: &Sumber) -> Hasil<(String, i64, Isi)> {
     let sisi = muat_sisi(conn, sumber)?;
     if !sisi.penuh {
         return Err("Tag format lama hanya menyimpan jumlah per sub kegiatan, jadi tidak bisa dicocokkan".into());
     }
-    let isi: Isi = serde_json::from_value(sisi.data).map_err(e)?;
-    let (tahun_id, _) = tahun_anggaran(conn, sisi.anggaran_id)?;
+    Ok((sisi.label, sisi.anggaran_id, serde_json::from_value(sisi.data).map_err(e)?))
+}
+
+/// `dasar`: kondisi yang dianggap sama dengan isi SIPD, untuk sub kegiatan tanpa ekspor.
+pub fn cocokkan(conn: &Connection, sumber: &Sumber, dasar: Option<&Sumber>) -> Hasil<HasilCocok> {
+    let (label_rencana, anggaran_id, isi) = isi_sisi(conn, sumber)?;
+    let isi_dasar = match dasar {
+        Some(d) => {
+            let (_, id, isi) = isi_sisi(conn, d)?;
+            if id != anggaran_id {
+                return Err("Kondisi yang dianggap sama dengan SIPD harus dari tahun yang sama".into());
+            }
+            Some(isi)
+        }
+        None => None,
+    };
+    let (tahun_id, _) = tahun_anggaran(conn, anggaran_id)?;
     let dana = conn
         .prepare("SELECT id, nama FROM sumber_dana")
         .and_then(|mut s| s.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<HashMap<i64, String>>>())
         .map_err(e)?;
-    let mut unggahan = unggahan_terbaru(conn, sisi.anggaran_id)?;
+    let centang = conn
+        .prepare("SELECT kunci, waktu FROM centang_sipd WHERE anggaran_id = ?1")
+        .and_then(|mut s| s.query_map([anggaran_id], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>())
+        .map_err(e)?;
+    let ids: HashSet<i64> = isi.semua_item().filter_map(|i| i.shs_id).collect();
+    let rujukan = Rujukan { kamus: Kamus::muat(conn).map_err(e)?, shs: kode_shs(conn, &ids).map_err(e)?, centang };
+
+    // Semua sub kegiatan yang disebut di rencana, ekspor, atau kondisi dasar
+    #[derive(Default)]
+    struct Kumpulan<'a> {
+        rencana: Option<&'a IsiSubKegiatan>,
+        dasar: Option<&'a IsiSubKegiatan>,
+        unggahan: Option<Unggahan>,
+    }
+    let mut semua = HashMap::<String, Kumpulan>::new();
+    isi.sub_kegiatan.iter().for_each(|s| semua.entry(kunci_kode(&s.kode)).or_default().rencana = Some(s));
+    for s in isi_dasar.iter().flat_map(|i| &i.sub_kegiatan) {
+        semua.entry(kunci_kode(&s.kode)).or_default().dasar = Some(s);
+    }
+    for (kunci, u) in unggahan_terbaru(conn, anggaran_id)? {
+        semua.entry(kunci).or_default().unggahan = Some(u);
+    }
 
     let mut hasil = Vec::new();
-    for sub in &isi.sub_kegiatan {
-        let rencana = baris_rencana(sub, &dana);
-        let u = unggahan.remove(&kunci_kode(&sub.kode));
-        hasil.push(sub_cocok(conn, tahun_id, sub.kode.clone(), sub.uraian.clone(), Some(&rencana), u)?);
-    }
-    // Yang ada di SIPD tetapi tidak ada di rencana
-    for u in unggahan.into_values() {
-        hasil.push(sub_cocok(conn, tahun_id, u.kode.clone(), u.uraian.clone(), None, Some(u))?);
+    for k in semua.into_values() {
+        let rencana = k.rencana.map(|s| baris_rencana(s, &dana)).unwrap_or_default();
+        let sipd = match (&k.unggahan, &isi_dasar) {
+            (Some(u), _) => Some(baris_sipd(conn, tahun_id, &serde_json::from_str(&u.isi_json).map_err(e)?)?),
+            (None, Some(_)) => Some(k.dasar.map(|s| baris_rencana(s, &dana)).unwrap_or_default()),
+            (None, None) => None,
+        };
+        let (kode, uraian) = match (k.rencana.or(k.dasar), &k.unggahan) {
+            (Some(s), _) => (s.kode.clone(), s.uraian.clone()),
+            (None, Some(u)) => (u.kode.clone(), u.uraian.clone()),
+            (None, None) => continue,
+        };
+        let sejak = k.unggahan.as_ref().map_or("", |u| u.waktu_ekspor.as_str());
+        hasil.push(SubCocok {
+            item: sipd.as_ref().map(|s| cocokkan_sub(&kode, &rencana, s, sejak, &rujukan)).unwrap_or_default(),
+            kode, uraian,
+            di_rencana: k.rencana.is_some(),
+            total_rencana: rencana.iter().map(|b| b.total).sum(),
+            total_sipd: match &k.unggahan {
+                Some(u) => Some(u.total),
+                None => sipd.map(|s| s.iter().map(|b| b.total).sum()),
+            },
+            unggahan: k.unggahan.map(|u| InfoUnggahan {
+                id: u.id, nama_berkas: u.nama_berkas, waktu_ekspor: u.waktu_ekspor, lebih_lama: u.lebih_lama,
+            }),
+        });
     }
     hasil.sort_by(|a, b| a.kode.cmp(&b.kode));
-    Ok(HasilCocok {
-        label_rencana: sisi.label,
-        total_rencana: hasil.iter().map(|s| s.total_rencana).sum(),
-        sub_kegiatan: hasil,
-    })
+    Ok(HasilCocok { label_rencana, total_rencana: hasil.iter().map(|s| s.total_rencana).sum(), sub_kegiatan: hasil })
 }
 
-fn sub_cocok(
-    conn: &Connection, tahun_id: i64, kode: String, uraian: String, rencana: Option<&[Baris]>, u: Option<Unggahan>,
-) -> Hasil<SubCocok> {
-    let isi = rencana.unwrap_or_default();
-    let item = match &u {
-        Some(u) => cocokkan_sub(isi, &baris_sipd(conn, tahun_id, &serde_json::from_str(&u.isi_json).map_err(e)?)?),
-        None => Vec::new(),
-    };
-    Ok(SubCocok {
-        kode, uraian, di_rencana: rencana.is_some(), item,
-        total_rencana: isi.iter().map(|b| b.total).sum(),
-        total_sipd: u.as_ref().map(|u| u.total),
-        unggahan: u.map(|u| InfoUnggahan {
-            id: u.id, nama_berkas: u.nama_berkas, waktu_ekspor: u.waktu_ekspor, lebih_lama: u.lebih_lama,
-        }),
-    })
+/// Tandai item sudah diketik di SIPD pada `waktu` (setempat), atau lepas tandanya bila kosong.
+pub fn centang(conn: &Connection, anggaran_id: i64, kunci: &str, waktu: Option<&str>) -> Hasil<()> {
+    match waktu {
+        Some(w) => conn.execute(
+            "INSERT INTO centang_sipd (anggaran_id, kunci, waktu) VALUES (?1, ?2, ?3)
+             ON CONFLICT(anggaran_id, kunci) DO UPDATE SET waktu = excluded.waktu",
+            params![anggaran_id, kunci, w],
+        ),
+        None => conn.execute("DELETE FROM centang_sipd WHERE anggaran_id = ?1 AND kunci = ?2", params![anggaran_id, kunci]),
+    }
+    .map(|_| ())
+    .map_err(e)
 }
 
 #[cfg(test)]
@@ -521,7 +624,7 @@ mod tests {
     }
 
     fn cocok(conn: &Connection) -> HasilCocok {
-        cocokkan(conn, &Sumber::Sekarang { anggaran_id: 1 }).unwrap()
+        cocokkan(conn, &Sumber::Sekarang { anggaran_id: 1 }, None).unwrap()
     }
 
     fn status(sub: &SubCocok) -> Vec<(&str, Status, bool)> {
@@ -611,5 +714,62 @@ mod tests {
         assert!(simpan(&conn, 1, &[input(&baik, "2030-01-01T10:00")]).unwrap_err().contains("tahun 2030"));
         assert_eq!(conn.query_row("SELECT COUNT(*) FROM unggahan_sipd", [], |r| r.get::<_, i64>(0)).unwrap(), 0);
         [baik, salah].iter().for_each(|p| std::fs::remove_file(p).unwrap());
+    }
+
+    #[test]
+    fn uraian_gaji_tidak_dibandingkan() {
+        let conn = db();
+        conn.execute_batch("
+            UPDATE rekening SET kode = '5.1.01.01.001.00001' WHERE id = 1;
+            UPDATE rincian_item SET uraian = 'Nama lain' WHERE id = 1;
+        ").unwrap();
+        let mut baris = contoh();
+        baris[2].0 = "5.1.01.01.001.00001";
+        unggah(&conn, "gaji", "2030-01-02T10:00", &baris).unwrap();
+        let sub = &cocok(&conn).sub_kegiatan[0];
+        assert_eq!(status(sub), []);
+        assert!(sub.item[0].gaji && !sub.item[1].gaji);
+    }
+
+    #[test]
+    fn tanda_diketik_gugur_bila_rencana_berubah_atau_ada_ekspor_baru() {
+        let conn = db();
+        unggah(&conn, "centang", "2030-01-02T10:00", &contoh()).unwrap();
+        conn.execute("UPDATE rincian_item SET harga = 5000 WHERE id = 1", []).unwrap();
+        let gaji = |conn: &Connection| {
+            let mut h = cocok(conn);
+            h.sub_kegiatan[0].item.remove(0)
+        };
+        let kunci = gaji(&conn).kunci;
+        centang(&conn, 1, &kunci, Some("2030-01-02T10:30")).unwrap();
+        assert!(gaji(&conn).diketik);
+
+        conn.execute("UPDATE rincian_item SET harga = 6000 WHERE id = 1", []).unwrap();
+        assert!(!gaji(&conn).diketik);
+        conn.execute("UPDATE rincian_item SET harga = 5000 WHERE id = 1", []).unwrap();
+        assert!(gaji(&conn).diketik);
+
+        // Ekspor sesudahnya masih berisi angka lama, berarti belum benar-benar masuk SIPD
+        unggah(&conn, "centang2", "2030-01-02T11:00", &contoh()).unwrap();
+        assert!(!gaji(&conn).diketik);
+        centang(&conn, 1, &kunci, Some("2030-01-02T11:30")).unwrap();
+        assert!(gaji(&conn).diketik);
+        centang(&conn, 1, &kunci, None).unwrap();
+        assert!(!gaji(&conn).diketik);
+    }
+
+    #[test]
+    fn sub_tanpa_ekspor_memakai_kondisi_yang_dianggap_sama() {
+        let conn = db();
+        let rekam = ruang_kerja::rekam(&conn, 1, Some("RKA".into())).unwrap();
+        conn.execute_batch("
+            UPDATE rincian_item SET harga = 60 WHERE id = 6;
+            UPDATE rincian_item SET harga = 5000 WHERE id = 1;
+        ").unwrap();
+        unggah(&conn, "dasar", "2030-01-02T10:00", &contoh()).unwrap();
+        let h = cocokkan(&conn, &Sumber::Sekarang { anggaran_id: 1 }, Some(&Sumber::Rekam { id: rekam })).unwrap();
+        assert_eq!(status(&h.sub_kegiatan[0]), [("Gaji Pokok", Status::Berbeda, false)]);
+        let b = &h.sub_kegiatan[1];
+        assert_eq!((status(b), b.total_sipd, b.unggahan.is_none()), (vec![("Lain", Status::Berbeda, false)], Some(50.0), true));
     }
 }

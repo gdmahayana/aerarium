@@ -215,9 +215,10 @@ Sudah ada (Anggaran → Bandingkan → Cocokkan dengan SIPD):
 - Tiap item berstatus Belum diinput, Berbeda, Hanya di SIPD, atau Selesai, beserta isian yang berbeda
 - Cek cepat dari batasan pagu dan total rincian di SIPD tanpa mengunggah berkas
 - Ekspor disimpan terpisah dan tidak mengubah rencana
+- Sub kegiatan tanpa ekspor bisa dianggap sama dengan rekam, tag, atau uji coba tertentu
+- Lembar input: isian tiap item menurut urutan formulir SIPD, pengurangan lebih dulu, dengan tanda sudah diketik
 
 Belum ada:
-- Lembar input dengan tanda item yang sudah diketik
 - Memasangkan item sendiri bila dugaan aplikasi keliru
 
 ### Backup dan Restore
