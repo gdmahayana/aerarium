@@ -750,6 +750,9 @@
       <div style="height:100%; width:{paguSub > 0 ? Math.min(100, total / paguSub * 100) : 0}%; background:{lebih ? 'var(--danger)' : 'var(--accent)'}; border-radius:3px;"></div>
     </div>
   </div>
+  {#if rekeningList.some(r => r.gaji) || /\bgaji\b/i.test(namaSub?.uraian ?? "")}
+    <a href="/anggaran/sub/{subId}/gaji" class="btn btn-ghost" style="font-size:12px;">Tempel nominal gaji</a>
+  {/if}
   <a href="/anggaran/sub/{subId}/sipd" class="btn btn-ghost" style="font-size:12px;">Lihat untuk SIPD</a>
   <button onclick={() => { showFormRekening = !showFormRekening; }} class="btn btn-primary" style="font-size:12px;">+ Rekening</button>
 </div>

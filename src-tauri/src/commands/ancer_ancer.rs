@@ -357,7 +357,7 @@ pub fn ikutkan_item_baru(conn: &Connection, item_id: i64) -> Hasil<()> {
 // ── Tempelan dari spreadsheet ────────────────────────────────────────────────
 
 /// "1,234,567,890", "1.234.567.890,50", "Rp 5.000", dan "(50,000)" sebagai minus.
-fn baca_nominal(teks: &str) -> Option<f64> {
+pub(super) fn baca_nominal(teks: &str) -> Option<f64> {
     let t = teks.trim().trim_start_matches("Rp").trim_start_matches('.').trim();
     let minus = t.starts_with('(') && t.ends_with(')') || t.starts_with('-');
     let t = t.trim_matches(|c| c == '(' || c == ')' || c == '-').trim();
