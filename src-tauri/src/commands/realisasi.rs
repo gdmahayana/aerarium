@@ -21,7 +21,7 @@ fn e(e: impl std::fmt::Display) -> String {
     e.to_string()
 }
 
-const BULAN: [&str; 12] = [
+pub(super) const BULAN: [&str; 12] = [
     "Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November",
     "Desember",
 ];

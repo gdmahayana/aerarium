@@ -409,6 +409,35 @@ pub fn create_tables(conn: &Connection) -> Result<()> {
             FOREIGN KEY (anggaran_id) REFERENCES anggaran(id) ON DELETE CASCADE
         );
 
+        -- Volume per item yang terpakai di satu bulan, dari lembar isian bidang. nilai NULL berarti
+        -- volume x harga. item_id tanpa foreign key dan letaknya ikut disimpan, supaya realisasi
+        -- tidak hilang bila itemnya dihapus dari anggaran.
+        CREATE TABLE IF NOT EXISTS realisasi_volume (
+            anggaran_id INTEGER NOT NULL,
+            item_id INTEGER NOT NULL,
+            bulan INTEGER NOT NULL CHECK(bulan BETWEEN 1 AND 12),
+            kode_sub_kegiatan TEXT NOT NULL,
+            kode_rekening TEXT NOT NULL,
+            uraian TEXT NOT NULL,
+            satuan TEXT NOT NULL,
+            volume REAL NOT NULL,
+            nilai REAL,
+            harga REAL NOT NULL,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (anggaran_id, item_id, bulan),
+            FOREIGN KEY (anggaran_id) REFERENCES anggaran(id) ON DELETE CASCADE
+        );
+
+        -- Bidang pelaksana sub kegiatan. Tanpa baris berarti mengikuti bawaan: program penunjang
+        -- dipegang sekretariat, dan yang lain belum ditentukan.
+        CREATE TABLE IF NOT EXISTS bidang_sub_kegiatan (
+            anggaran_id INTEGER NOT NULL,
+            kode_sub_kegiatan TEXT NOT NULL,
+            bidang TEXT NOT NULL,
+            PRIMARY KEY (anggaran_id, kode_sub_kegiatan),
+            FOREIGN KEY (anggaran_id) REFERENCES anggaran(id) ON DELETE CASCADE
+        );
+
         -- Usulan item SHS baru untuk diajukan, satu baris per berkas Excel
         CREATE TABLE IF NOT EXISTS usulan_shs (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
