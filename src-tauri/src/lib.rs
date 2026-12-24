@@ -701,6 +701,12 @@ fn tambah_rincian_pengelompokan(input: TambahRincianPengelompokanInput) -> Resul
 }
 
 #[tauri::command]
+fn ubah_rincian_pengelompokan(id: i64, label: String, jenis: String, sumber_dana_id: Option<i64>) -> Result<(), String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    rin::ubah_rincian_pengelompokan(&conn, id, &label, &jenis, sumber_dana_id)
+}
+
+#[tauri::command]
 fn get_rincian_keterangan(rincian_pengelompokan_id: i64) -> Result<Vec<models::rincian::RincianKeterangan>, String> {
     let conn = db::init_db().map_err(|e| e.to_string())?;
     rin::get_rincian_keterangan(&conn, rincian_pengelompokan_id)
@@ -922,6 +928,7 @@ pub fn run() {
             tambah_rincian_rekening,
             get_rincian_pengelompokan,
             tambah_rincian_pengelompokan,
+            ubah_rincian_pengelompokan,
             get_rincian_keterangan,
             tambah_rincian_keterangan,
             get_rincian_item,

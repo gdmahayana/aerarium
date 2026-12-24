@@ -89,7 +89,7 @@ Status: ✅
 - Beberapa skenario berdampingan, terpisah dari anggaran utama
 - Tidak ada isian wajib atau peringatan saat mengubah isi
 - Lanjutkan, ubah nama, atau buang
-- Terapkan (merge) per perubahan: pilih item, pagu, atau sub kegiatan yang masuk ke anggaran utama.
+- Terapkan (merge) per perubahan: pilih item, pengelompokan, pagu, atau sub kegiatan yang masuk ke anggaran utama.
   Yang hanya berubah di anggaran utama sejak uji coba dibuat tetap, dan yang berubah di keduanya diputuskan sendiri
 - Tag resmi dan realisasi hanya dicatat di anggaran utama
 
@@ -139,6 +139,7 @@ Lampiran, hlm. 332–334:
 - Sebelum Perubahan APBD namanya Pergeseran DPA 1, 2, dan seterusnya; setelah tag DPPA penomorannya mulai lagi sebagai Pergeseran DPPA 1
 - Item yang anggaran barunya di bawah realisasi ditandai, tidak dihalangi
 - Tanpa tag DPA pun rencana bisa diperiksa terhadap tag atau rekam lain, hanya belum bisa dicatat
+- Sumber dana atau jenis pengelompokan yang berganti hanya ditampilkan, karena penyetujunya tidak disebut di aturan itu
 - Selisih di bawah Rp1 dianggap pembulatan
 
 ### Salin dari Tahun Lain
@@ -182,6 +183,7 @@ Status: 🚧
 Sudah ada: bandingkan kondisi sekarang, uji coba, rekam, atau tag resmi sampai level item
 (Anggaran → Bandingkan).
 Setiap item menampilkan kode SHS dan kode kelompok barangnya untuk pencarian di SIPD.
+Sumber dana dan jenis pengelompokan ikut dibandingkan.
 
 Bandingkan dua versi dokumen secara terstruktur:
 - RKA-SKPD v1 vs v2 — perubahan antar SE

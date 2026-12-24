@@ -243,3 +243,15 @@ fn migrasi_19_mempertahankan_tag_yang_ada() {
     tag(&conn, "PERGESERAN_DPA", None, setuju("2027-02-01", &[("ppkd", None, "2027-02-01")])).unwrap();
     assert_eq!(jumlah_relasi_rusak(&conn).unwrap(), 0);
 }
+
+#[test]
+fn sumber_dana_tampil_tanpa_menebak_penyetujunya() {
+    let ganti = "INSERT INTO sumber_dana (id, tahun_anggaran_id, kode, nama) VALUES (1, 1, 'DAU', 'DAU');
+                 UPDATE rincian_pengelompokan SET sumber_dana_id = 1 WHERE id = 11;";
+    let h = setelah(|c| c.execute_batch(ganti).unwrap());
+    assert!(geser(&h).is_empty() && h.penyetuju.is_empty());
+    assert_eq!(h.sub_kegiatan[0].rekening[0].item[0].perubahan, ["sumber dana (belum diisi) → DAU"]);
+    // Nama kelompok yang berganti tetap perubahan uraian
+    let h = setelah(|c| { c.execute("UPDATE rincian_pengelompokan SET label = 'z' WHERE id = 11", []).unwrap(); });
+    assert_eq!(geser(&h), [(Jenis::Uraian, 0.0)]);
+}
