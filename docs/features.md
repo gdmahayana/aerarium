@@ -93,6 +93,18 @@ Status: ✅
   Yang hanya berubah di anggaran utama sejak uji coba dibuat tetap, dan yang berubah di keduanya diputuskan sendiri
 - Tag resmi dan realisasi hanya dicatat di anggaran utama
 
+### Prakiraan Maju
+Status: ✅
+
+Perkiraan kebutuhan tahun berikutnya per sub kegiatan (menu Alat Bantu → Prakiraan Maju), untuk isian
+Alokasi Tahun +1 di RKA. Dasarnya Permendagri 77/2020 tentang penyusunan RKA-SKPD.
+
+- Hitungannya pagu ditambah persen kenaikan belanja pegawai, barang dan jasa, modal, dan lainnya, menurut susunan rincian tiap sub kegiatan. Persennya diisi perencana, tidak ada bawaan
+- Tiap sub kegiatan bisa diganti dengan angka sendiri, atau 0 kalau tidak dianggarkan lagi
+- Angka dari RKA Rekap Belanja bisa ditempel. Baris bernilai nol dilewati karena biasanya berarti belum diisi
+- Ekspor Excel. Tidak masuk ke rekam atau tag resmi, dan rincian belanja tidak berubah
+- Belum ada: memakai prakiraan ini sebagai pagu awal tahun berikutnya, dan tahun N+2 untuk PPAS
+
 ### Halaman Anggaran
 Status: ✅
 

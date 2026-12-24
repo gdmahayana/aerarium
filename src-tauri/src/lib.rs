@@ -4,6 +4,7 @@ mod models;
 
 use commands::ancer_ancer;
 use commands::anggaran as ang;
+use commands::prakiraan_maju;
 use commands::import_ssh::{
     import_shs_from_excel, search_shs as search_shs_cmd,
     tambah_shs_manual as tambah_shs_cmd,
@@ -362,6 +363,35 @@ fn periksa_cadangan(file_path: String) -> Result<commands::cadangan::IsiData, St
 fn pulihkan_data(file_path: String) -> Result<(), String> {
     let mut conn = db::init_db().map_err(|e| e.to_string())?;
     commands::cadangan::pulihkan(&mut conn, file_path.as_ref(), &db::get_db_path()).map(|_| ())
+}
+
+// ── Prakiraan Maju ────────────────────────────────────────────────────────────
+
+#[tauri::command(async)]
+fn get_prakiraan_maju(anggaran_id: i64) -> Result<prakiraan_maju::Prakiraan, String> {
+    baca(|conn| prakiraan_maju::get(conn, anggaran_id))
+}
+
+#[tauri::command]
+fn simpan_persen_prakiraan(anggaran_id: i64, persen: prakiraan_maju::PerJenis) -> Result<(), String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    prakiraan_maju::simpan_persen(&conn, anggaran_id, &persen)
+}
+
+#[tauri::command]
+fn simpan_nilai_prakiraan(anggaran_id: i64, nilai: Vec<(i64, Option<f64>)>) -> Result<(), String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    prakiraan_maju::simpan_nilai(&conn, anggaran_id, &nilai)
+}
+
+#[tauri::command(async)]
+fn baca_tempelan_prakiraan(anggaran_id: i64, teks: String) -> Result<prakiraan_maju::Tempelan, String> {
+    baca(|conn| prakiraan_maju::baca_tempelan(conn, anggaran_id, &teks))
+}
+
+#[tauri::command(async)]
+fn export_prakiraan_maju(anggaran_id: i64, output_path: String) -> Result<usize, String> {
+    baca(|conn| prakiraan_maju::ekspor(conn, anggaran_id, &output_path))
 }
 
 // ── Tahun Anggaran ───────────────────────────────────────────────────────────
@@ -1096,6 +1126,12 @@ pub fn run() {
             ubah_ancer_ancer,
             hapus_ancer_ancer,
             tandai_ancer_ancer,
+            // Prakiraan Maju
+            get_prakiraan_maju,
+            simpan_persen_prakiraan,
+            simpan_nilai_prakiraan,
+            baca_tempelan_prakiraan,
+            export_prakiraan_maju,
             // Anggaran Sub Kegiatan
             get_anggaran_sub_kegiatan,
             tambah_anggaran_sub_kegiatan,
