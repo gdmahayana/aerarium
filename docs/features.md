@@ -244,14 +244,16 @@ Usulan SHS (menu Alat Bantu → Usulan SHS), satu usulan menjadi satu berkas Exc
 Belum ada:
 - Memasangkan item sendiri bila dugaan aplikasi keliru
 
-### Backup dan Restore
-Status: 🔮 v0.3.x
+### Cadangan dan Pemulihan Data
+Status: ✅
 
-- Backup otomatis dengan jadwal
-- Backup sebelum migrasi database
-- Restore dari backup
-- Pemeriksaan integritas database
-- Export arsip lengkap
+- Cadangan data (kiri bawah) menyimpan seluruh database ke satu file di folder pilihan
+  operator, dan menampilkan umur cadangan terakhir. Setelah 7 hari penandanya berwarna kuning
+- File lama baru diganti setelah file yang baru terbukti bisa dibaca
+- Sebelum memulihkan, isi cadangan dan isi sekarang ditampilkan bersebelahan. Cadangan dari
+  versi lama disesuaikan dulu; cadangan dari versi yang lebih baru ditolak
+- Isi sekarang disalin ke `aerarium.db.sebelum-pulih-...` sebelum diganti, jadi pemulihan
+  bisa dibatalkan dari daftar salinan otomatis
 
 ### Validasi Kesesuaian Barang dan Rekening
 Status: 🔮 v0.3.x

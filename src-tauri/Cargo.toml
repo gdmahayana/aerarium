@@ -25,7 +25,7 @@ serde = { version = "1", features = ["derive"] }
 # float_roundtrip: angka di snapshot harus kembali persis sama saat dimuat
 serde_json = { version = "1", features = ["float_roundtrip"] }
 rust_xlsxwriter = "0.75"
-rusqlite = { version = "0.32", features = ["bundled"] }
+rusqlite = { version = "0.32", features = ["bundled", "backup"] }
 dirs = "5"
 calamine = "0.24"
 csv = "1"
