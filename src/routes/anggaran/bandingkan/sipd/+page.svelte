@@ -3,50 +3,34 @@
   import { onMount } from "svelte";
   import { toast } from "$lib/stores/toast";
   import { tanya } from "$lib/stores/confirm";
-  import { formatRp, formatWaktu } from "$lib/format";
+  import { page } from "$app/stores";
+  import { formatRp } from "$lib/format";
   import { tulisAngka } from "$lib/angka";
-  import type { RuangKerja } from "$lib/stores/ruang-kerja";
-  import type { Penetapan } from "$lib/tag";
+  import { muatPilihanSumber, type PilihanSumber } from "$lib/sumber";
+  import {
+    cocokkanSipd, isianWaktu, tulisSelisih as selisih,
+    type HasilSipd as Hasil, type ItemSipd as Item, type SisiSipd as Sisi, type StatusSipd as Status, type SubSipd as Sub,
+  } from "$lib/sipd";
   import Modal from "$lib/components/Modal.svelte";
   import InputRupiah from "$lib/components/InputRupiah.svelte";
 
-  type Status = "belum_diinput" | "berbeda" | "hanya_sipd" | "selesai";
-  interface Sisi { koefisien: string; harga: number; ppn: number; total: number; }
-  interface Item {
-    status: Status;
-    dugaan: boolean;
-    kode_rekening: string; uraian_rekening: string;
-    sumber_dana: string; kelompok: string; keterangan: string;
-    uraian: string; spesifikasi: string;
-    rencana: Sisi | null;
-    sipd: Sisi | null;
-    beda: { isian: string; sipd: string; rencana: string }[];
-  }
-  interface Sub {
-    kode: string; uraian: string;
-    di_rencana: boolean;
-    total_rencana: number;
-    total_sipd: number | null;
-    unggahan: { id: number; nama_berkas: string; waktu_ekspor: string; lebih_lama: number } | null;
-    item: Item[];
-  }
-  interface Hasil { label_rencana: string; total_rencana: number; sub_kegiatan: Sub[]; }
   interface Berkas {
     path: string; nama: string; diubah: number | null;
     kode: string; uraian: string; total: number; jumlah_item: number;
     tersimpan: string | null; galat: string | null;
   }
-  interface Pilihan { kunci: string; label: string; sumber: Record<string, unknown>; }
 
   let loading = $state(true);
   let memuat = $state(false);
   let tahun = $state(0);
   let anggaranId = $state<number | null>(null);
-  let pilihan = $state<Pilihan[]>([]);
+  let pilihan = $state<PilihanSumber[]>([]);
   let kunciRencana = $state("sekarang");
+  /** Kondisi yang dianggap sama dengan SIPD untuk sub kegiatan tanpa ekspor. Kosong = tidak ada. */
+  let kunciDasar = $state("");
   let hasil = $state<Hasil | null>(null);
   let terbuka = $state<Set<string>>(new Set());
-  let saring = $state<"perlu" | Status | "tanpa_data">("perlu");
+  let saring = $state<"perlu" | Status | "diketik" | "tanpa_data">("perlu");
 
   let berkas = $state<(Berkas & { waktu: string })[] | null>(null);
   let menyimpan = $state(false);
@@ -56,29 +40,12 @@
 
   onMount(async () => {
     try {
-      const aktif = (await invoke<{ id: number; tahun: number; aktif: boolean }[]>("get_tahun_anggaran")).find(t => t.aktif);
-      if (!aktif) return;
-      tahun = aktif.tahun;
-      const id = (await invoke<{ id: number }>("get_anggaran", { tahunAnggaranId: aktif.id })).id;
-      const [penetapan, ruang] = await Promise.all([
-        invoke<Penetapan[]>("get_penetapan", { anggaranId: id }),
-        invoke<RuangKerja>("get_ruang_kerja", { anggaranId: id }),
-      ]);
-      const uji = ruang.uji_coba.find(u => u.id === ruang.uji_coba_aktif_id);
-      const daftar: Pilihan[] = [{
-        kunci: "sekarang",
-        label: uji ? `Sekarang: uji coba ${uji.nama}` : "Sekarang: anggaran utama",
-        sumber: { jenis: "sekarang", anggaran_id: id },
-      }];
-      if (uji) daftar.push({ kunci: "utama", label: "Anggaran utama", sumber: { jenis: "utama", anggaran_id: id } });
-      for (const u of ruang.uji_coba.filter(u => u.id !== uji?.id))
-        daftar.push({ kunci: `u${u.id}`, label: `Uji coba: ${u.nama}`, sumber: { jenis: "uji_coba", id: u.id } });
-      for (const p of [...penetapan].reverse().filter(p => p.sampai_item))
-        daftar.push({ kunci: `p${p.id}`, label: `Tag ${p.nama}${p.nomor ? " " + p.nomor : ""}`, sumber: { jenis: "penetapan", id: p.id } });
-      for (const r of ruang.rekam.filter(r => !penetapan.some(p => p.rekam_id === r.id)))
-        daftar.push({ kunci: `r${r.id}`, label: `Rekam: ${r.pesan ?? "(tanpa pesan)"} — ${formatWaktu(r.created_at)}`, sumber: { jenis: "rekam", id: r.id } });
-      pilihan = daftar;
-      anggaranId = id;
+      const data = await muatPilihanSumber();
+      if (!data) return;
+      ({ tahun, pilihan, anggaranId } = data);
+      const minta = (nama: string) => pilihan.find(p => p.kunci === $page.url.searchParams.get(nama))?.kunci;
+      kunciRencana = minta("rencana") ?? "sekarang";
+      kunciDasar = minta("dasar") ?? "";
       await cocokkan();
     } catch (e) {
       toast.error(String(e));
@@ -88,11 +55,9 @@
   });
 
   async function cocokkan() {
-    const p = pilihan.find(p => p.kunci === kunciRencana);
-    if (!p) return;
     memuat = true;
     try {
-      hasil = await invoke<Hasil>("cocokkan_sipd", { rencana: p.sumber });
+      hasil = await cocokkanSipd(pilihan, kunciRencana, kunciDasar);
     } catch (e) {
       hasil = null;
       toast.error(String(e));
@@ -102,20 +67,13 @@
   }
 
   // ─── Unggah
-  /** Waktu setempat dalam bentuk isian datetime-local. */
-  function isianWaktu(ms: number | null) {
-    if (ms === null) return "";
-    const d = new Date(ms);
-    return new Date(ms - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
-  }
-
   async function pilihBerkas() {
     try {
       const { open } = await import("@tauri-apps/plugin-dialog");
       const paths = await open({ multiple: true, filters: [{ name: "Excel SIPD", extensions: ["xlsx"] }] });
       if (!paths?.length) return;
       const periksa = await invoke<Berkas[]>("periksa_ekspor_sipd", { anggaranId, paths });
-      berkas = periksa.map(b => ({ ...b, waktu: isianWaktu(b.diubah) }));
+      berkas = periksa.map(b => ({ ...b, waktu: b.diubah === null ? "" : isianWaktu(b.diubah) }));
     } catch (e) {
       toast.error(String(e), 10000);
     }
@@ -173,21 +131,24 @@
   };
 
   let semua = $derived(hasil?.sub_kegiatan ?? []);
-  let berdata = $derived(semua.filter(s => s.unggahan));
-  let tanpaData = $derived(semua.filter(s => !s.unggahan));
+  let berdata = $derived(semua.filter(s => s.total_sipd !== null));
+  let tanpaData = $derived(semua.filter(s => s.total_sipd === null));
   let semuaItem = $derived(berdata.flatMap(s => s.item));
-  const hitung = (item: Item[], st: Status) => item.filter(i => i.status === st).length;
+  const perlu = (i: Item) => i.status !== "selesai" && !i.diketik;
+  const hitung = (item: Item[], st: Status) => item.filter(i => i.status === st && !i.diketik).length;
+  const alamat = $derived(`rencana=${kunciRencana}&dasar=${kunciDasar}`);
 
   let cip = $derived([
-    { kunci: "perlu" as const, label: "Perlu dikerjakan", jumlah: semuaItem.filter(i => i.status !== "selesai").length },
+    { kunci: "perlu" as const, label: "Perlu dikerjakan", jumlah: semuaItem.filter(perlu).length },
     ...(Object.keys(STATUS) as Status[]).map(k => ({ kunci: k, label: STATUS[k].label, jumlah: hitung(semuaItem, k) })),
+    { kunci: "diketik" as const, label: "Sudah diketik", jumlah: semuaItem.filter(i => i.diketik).length },
     { kunci: "tanpa_data" as const, label: "Sub kegiatan belum ada data", jumlah: tanpaData.length },
   ]);
 
   const itemTampil = (s: Sub) =>
-    s.item.filter(i => saring === "perlu" ? i.status !== "selesai" : i.status === saring);
+    s.item.filter(i => saring === "perlu" ? perlu(i) : saring === "diketik" ? i.diketik : i.status === saring && !i.diketik);
   let subTampil = $derived(
-    saring === "tanpa_data" ? tanpaData : saring === "perlu" ? berdata : berdata.filter(s => itemTampil(s).length > 0),
+    saring === "tanpa_data" ? tanpaData : saring === "perlu" ? berdata.filter(s => s.unggahan || s.item.some(perlu)) : berdata.filter(s => itemTampil(s).length > 0),
   );
 
   /** Item berurutan yang rekeningnya sama ditulis di bawah satu judul. */
@@ -204,11 +165,9 @@
     const bagian = (["belum_diinput", "berbeda", "hanya_sipd"] as Status[])
       .map(k => [hitung(s.item, k), STATUS[k].label.replace(/^./, h => h.toLowerCase())] as const)
       .filter(([n]) => n);
+    const diketik = s.item.filter(i => i.diketik).length;
+    if (diketik) bagian.push([diketik, "sudah diketik"]);
     return bagian.length ? bagian.map(([n, l]) => `${n} ${l}`).join(", ") : `semua ${s.item.length} item selesai`;
-  }
-
-  function selisih(n: number) {
-    return Math.abs(n) < 0.5 ? "sama" : `${n > 0 ? "+" : "−"}${formatRp(Math.abs(n))}`;
   }
 
   function toggle(kode: string) {
@@ -228,8 +187,8 @@
     if (rincianSipd) {
       const beda = rencana - Number(rincianSipd);
       tambah("Rencana dibanding total rincian di SIPD", beda);
-      if (berdata.length && Math.abs(beda) >= 0.5) {
-        const terunggah = berdata.reduce((n, s) => n + s.total_rencana - (s.total_sipd ?? 0), 0);
+      if (berdata.some(s => s.unggahan) && Math.abs(beda) >= 0.5) {
+        const terunggah = berdata.filter(s => s.unggahan).reduce((n, s) => n + s.total_rencana - (s.total_sipd ?? 0), 0);
         tambah("  dari sub kegiatan yang sudah diunggah", terunggah);
         tambah("  dari sub kegiatan yang belum diunggah", beda - terunggah);
       }
@@ -267,6 +226,13 @@
         {#each pilihan as p (p.kunci)}<option value={p.kunci}>{p.label}</option>{/each}
       </select>
     </div>
+    <div style="flex:1; min-width:260px;">
+      <label for="pilih-dasar" class="label" style="display:block; margin-bottom:4px;">Isi SIPD bila ekspornya belum diunggah</label>
+      <select id="pilih-dasar" class="input" bind:value={kunciDasar} onchange={cocokkan} disabled={memuat}>
+        <option value="">Belum diketahui</option>
+        {#each pilihan.filter(p => p.kunci !== kunciRencana) as p (p.kunci)}<option value={p.kunci}>Sama dengan {p.label}</option>{/each}
+      </select>
+    </div>
     <button class="btn btn-primary" onclick={pilihBerkas}>Unggah ekspor SIPD</button>
   </div>
 
@@ -298,6 +264,7 @@
       <div class="card" style="padding:40px; text-align:center; font-size:13px; color:var(--text-2);">
         <p style="margin-bottom:4px;">Belum ada ekspor SIPD untuk tahun {tahun}.</p>
         <p>Di SIPD, unduh Excel RKA-Belanja sub kegiatan yang ingin dicek, lalu unggah di sini. Boleh beberapa sekaligus.</p>
+        {#if pilihan.length > 1}<p>Atau pilih rekam yang isinya sama dengan SIPD sekarang di isian atas.</p>{/if}
       </div>
     {:else}
       <div class="saringan">
@@ -305,6 +272,9 @@
           <button class="cip" class:aktif={saring === c.kunci} aria-pressed={saring === c.kunci}
             disabled={c.jumlah === 0 && saring !== c.kunci} onclick={() => saring = c.kunci}>{c.label} <span>{c.jumlah}</span></button>
         {/each}
+        {#if semuaItem.some(i => i.status !== "selesai")}
+          <a class="btn btn-ghost" style="font-size:12px; margin-left:auto;" href="/anggaran/bandingkan/sipd/input?{alamat}">Buka lembar input</a>
+        {/if}
       </div>
 
       {#if saring === "tanpa_data"}
@@ -316,14 +286,16 @@
           {@const buka = terbuka.has(s.kode)}
           <div class="card" style="overflow:hidden;">
             <div class="kepala-sub">
-              <button class="buka" onclick={() => toggle(s.kode)} aria-expanded={buka} disabled={!s.unggahan}>
-                <span class="panah">{s.unggahan ? (buka ? "▾" : "▸") : ""}</span>
+              <button class="buka" onclick={() => toggle(s.kode)} aria-expanded={buka} disabled={s.total_sipd === null}>
+                <span class="panah">{s.total_sipd !== null ? (buka ? "▾" : "▸") : ""}</span>
                 <span style="min-width:0;">
                   <span class="kode">{s.kode}</span>
                   <span class="nama">{s.uraian}</span>
                   <span class="kecil" style="display:block;">
                     {#if s.unggahan}
                       {ringkas(s)} · ekspor {tulisWaktu(s.unggahan.waktu_ekspor)}{s.di_rencana ? "" : " · tidak ada di rencana"}
+                    {:else if s.total_sipd !== null}
+                      {ringkas(s)} · tanpa ekspor, memakai kondisi yang dianggap sama
                     {:else}
                       Belum ada data SIPD
                     {/if}
@@ -334,7 +306,7 @@
               <div class="angka"><div class="kecil">Rencana</div>{formatRp(s.total_rencana)}</div>
               <div class="angka"><div class="kecil">Selisih</div>{s.total_sipd === null ? "—" : selisih(s.total_rencana - s.total_sipd)}</div>
             </div>
-            {#if buka && s.unggahan}
+            {#if buka && s.total_sipd !== null}
               {#each perRekening(itemTampil(s)) as g}
                 <div class="rekening">{g.kode} — {g.uraian}</div>
                 {#each g.item as i}
@@ -349,16 +321,18 @@
                     </div>
                     <div class="angka">{@render nilai(i.sipd)}</div>
                     <div class="angka">{@render nilai(i.rencana)}</div>
-                    <div class="status" style="color:{STATUS[i.status].warna};">{STATUS[i.status].label}</div>
+                    <div class="status" style="color:{i.diketik ? 'var(--text-3)' : STATUS[i.status].warna};">{i.diketik ? "Sudah diketik" : STATUS[i.status].label}</div>
                   </div>
                 {/each}
               {:else}
-                <div class="kosong">Semua item di sub kegiatan ini sudah sama dengan SIPD.</div>
+                <div class="kosong">{s.item.every(i => i.status === "selesai") ? "Semua item di sub kegiatan ini sudah sama dengan SIPD." : "Tidak ada yang perlu dikerjakan di sini. Unggah ekspor baru untuk memastikannya."}</div>
               {/each}
-              <div class="kaki">
-                <span class="kecil">{s.unggahan.nama_berkas}</span>
-                <button class="btn btn-ghost" style="font-size:11px;" onclick={() => hapus(s)}>Hapus ekspor ini</button>
-              </div>
+              {#if s.unggahan}
+                <div class="kaki">
+                  <span class="kecil">{s.unggahan.nama_berkas}</span>
+                  <button class="btn btn-ghost" style="font-size:11px;" onclick={() => hapus(s)}>Hapus ekspor ini</button>
+                </div>
+              {/if}
             {/if}
           </div>
         {/each}
