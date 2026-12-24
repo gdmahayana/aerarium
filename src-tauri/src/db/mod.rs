@@ -11,6 +11,10 @@ mod tests_ruang_kerja;
 mod tests_pergeseran;
 #[cfg(test)]
 mod tests_ancer_ancer;
+#[cfg(test)]
+mod tests_cadangan;
+
+pub(crate) use migrasi::VERSI_TERBARU;
 
 pub fn get_db_path() -> PathBuf {
     let mut path = dirs::data_dir().unwrap_or_else(|| PathBuf::from("."));
@@ -99,15 +103,20 @@ fn catat(conn: &Connection, m: &migrasi::Migrasi) -> Result<()> {
 /// Salin database ke `aerarium.db.bak-vN` di folder yang sama, tanpa menimpa
 /// cadangan yang sudah ada.
 fn cadangkan(conn: &Connection, db_path: &Path, versi: i64) -> Result<PathBuf> {
-    let dasar = format!("{}.bak-v{}", db_path.display(), versi);
-    let mut tujuan = PathBuf::from(&dasar);
+    let tujuan = path_kosong(&format!("{}.bak-v{}", db_path.display(), versi));
+    conn.execute("VACUUM INTO ?1", [tujuan.to_string_lossy()])?;
+    Ok(tujuan)
+}
+
+/// `dasar`, atau `dasar-2` dan seterusnya kalau nama itu sudah dipakai.
+pub(crate) fn path_kosong(dasar: &str) -> PathBuf {
+    let mut tujuan = PathBuf::from(dasar);
     let mut urut = 2;
     while tujuan.exists() {
         tujuan = PathBuf::from(format!("{dasar}-{urut}"));
         urut += 1;
     }
-    conn.execute("VACUUM INTO ?1", [tujuan.to_string_lossy()])?;
-    Ok(tujuan)
+    tujuan
 }
 
 /// Jalankan satu migrasi secara utuh: kalau gagal, atau kalau muncul relasi rusak

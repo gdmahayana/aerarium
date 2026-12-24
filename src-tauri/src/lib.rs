@@ -335,6 +335,35 @@ fn export_usulan_shs(id: i64, output_path: String) -> Result<usize, String> {
     commands::usulan_shs::ekspor(&conn, id, &output_path)
 }
 
+// ── Cadangan Data ────────────────────────────────────────────────────────────
+
+#[tauri::command(async)]
+fn get_info_cadangan() -> Result<commands::cadangan::InfoCadangan, String> {
+    baca(|conn| commands::cadangan::info(conn, &db::get_db_path()))
+}
+
+#[tauri::command]
+fn get_cadangan_terakhir() -> Option<commands::cadangan::CadanganTerakhir> {
+    commands::cadangan::terakhir(&db::get_db_path())
+}
+
+#[tauri::command(async)]
+fn cadangkan_data(output_path: String) -> Result<commands::cadangan::CadanganTerakhir, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::cadangan::cadangkan(&conn, &db::get_db_path(), output_path.as_ref())
+}
+
+#[tauri::command(async)]
+fn periksa_cadangan(file_path: String) -> Result<commands::cadangan::IsiData, String> {
+    commands::cadangan::periksa(file_path.as_ref(), &db::get_db_path())
+}
+
+#[tauri::command(async)]
+fn pulihkan_data(file_path: String) -> Result<(), String> {
+    let mut conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::cadangan::pulihkan(&mut conn, file_path.as_ref(), &db::get_db_path()).map(|_| ())
+}
+
 // ── Tahun Anggaran ───────────────────────────────────────────────────────────
 
 #[tauri::command]
@@ -968,6 +997,12 @@ pub fn run() {
             export_shs_rencana,
             export_shs_resmi,
             export_kertas_kerja,
+            // Cadangan Data
+            get_info_cadangan,
+            get_cadangan_terakhir,
+            cadangkan_data,
+            periksa_cadangan,
+            pulihkan_data,
             // Usulan SHS
             get_daftar_kelompok_aset,
             get_usulan_shs,
