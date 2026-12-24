@@ -693,6 +693,46 @@ fn terapkan_nominal_gaji(anggaran_sub_kegiatan_id: i64, nominal: Vec<commands::t
     commands::tempel_gaji::terapkan(&conn, anggaran_sub_kegiatan_id, &nominal)
 }
 
+#[tauri::command(async)]
+fn get_anggaran_kas(anggaran_id: i64) -> Result<commands::anggaran_kas::AnggaranKas, String> {
+    baca(|conn| commands::anggaran_kas::baca(conn, anggaran_id))
+}
+
+#[tauri::command]
+fn simpan_anggaran_kas(anggaran_id: i64, kode_sub: String, kode_rekening: String, bulan: commands::anggaran_kas::Bulanan) -> Result<(), String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::anggaran_kas::simpan(&conn, anggaran_id, &kode_sub, &kode_rekening, &bulan)
+}
+
+#[tauri::command]
+fn bagi_anggaran_kas(anggaran_id: i64, kode_sub: String, kode_rekening: Option<String>, bulan: Vec<usize>) -> Result<usize, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::anggaran_kas::bagi_rata(&conn, anggaran_id, &kode_sub, kode_rekening.as_deref(), &bulan)
+}
+
+#[tauri::command]
+fn isi_anggaran_kas_kosong(anggaran_id: i64, gaji: std::collections::HashMap<String, commands::anggaran_kas::Bulanan>) -> Result<usize, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::anggaran_kas::isi_kosong(&conn, anggaran_id, &gaji)
+}
+
+#[tauri::command]
+fn sesuaikan_anggaran_kas(anggaran_id: i64, mulai: usize) -> Result<usize, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::anggaran_kas::sesuaikan(&conn, anggaran_id, mulai)
+}
+
+#[tauri::command]
+fn catat_anggaran_kas(anggaran_id: i64, tanggal: String) -> Result<(), String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::anggaran_kas::catat(&conn, anggaran_id, &tanggal)
+}
+
+#[tauri::command]
+fn export_anggaran_kas(anggaran_id: i64, output_path: String) -> Result<(), String> {
+    baca(|conn| commands::anggaran_kas::ekspor(conn, anggaran_id, &output_path))
+}
+
 #[tauri::command]
 fn periksa_ekspor_sipd(anggaran_id: i64, paths: Vec<String>) -> Result<Vec<commands::cocokkan_sipd::PeriksaBerkas>, String> {
     let conn = db::init_db().map_err(|e| e.to_string())?;
@@ -1036,6 +1076,13 @@ pub fn run() {
             baca_tempelan_gaji,
             get_hitungan_gaji,
             simpan_hitungan_gaji,
+            get_anggaran_kas,
+            simpan_anggaran_kas,
+            bagi_anggaran_kas,
+            isi_anggaran_kas_kosong,
+            sesuaikan_anggaran_kas,
+            catat_anggaran_kas,
+            export_anggaran_kas,
             periksa_nominal_gaji,
             terapkan_nominal_gaji,
             periksa_ekspor_sipd,

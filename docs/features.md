@@ -130,7 +130,7 @@ Tag hanya bisa dibuat kalau dasar hukumnya lengkap:
 - Tidak menghalangi apa pun: anggaran utama dan uji coba tetap bebas diubah
 
 ### Pergeseran
-Status: ✅ (pengelolaan anggaran kas 📋, baru diingatkan)
+Status: ✅
 
 Membaca apa yang bergeser dari DPA, DPPA, atau pergeseran terakhir ke uji coba atau anggaran
 utama, lalu menunjukkan penyetujunya. Tombol **Geser anggaran** muncul di halaman Anggaran
@@ -150,6 +150,21 @@ Lampiran, hlm. 332–334:
 - Tanpa tag DPA pun rencana bisa diperiksa terhadap tag atau rekam lain, hanya belum bisa dicatat
 - Sumber dana atau jenis pengelompokan yang berganti hanya ditampilkan, karena penyetujunya tidak disebut di aturan itu
 - Selisih di bawah Rp1 dianggap pembulatan
+
+### Anggaran Kas
+Status: ✅
+
+Rencana penarikan dana per bulan tiap rekening (menu Pelaksanaan → Anggaran Kas). Dasarnya PP 12/2019
+pasal 134 dan Permendagri 77/2020, Lampiran, hlm. 225–228:
+
+- Dihitung dari tag DPA, DPPA, atau pergeseran terakhir. Sebelum ada DPA, dari anggaran utama. Uji coba tidak memengaruhinya
+- Isi otomatis hanya mengisi rekening yang kosong: gaji mengikuti rencana di Gaji & TPP, lainnya dibagi rata 12 bulan
+- Tiap rekening atau satu sub kegiatan bisa dibagi rata ke bulan pilihan, atau diketik per bulan. Dibulatkan ke ribuan, sisanya di bulan terakhir
+- Setelah pergeseran, selisihnya disesuaikan mulai bulan tertentu tanpa mengubah bulan sebelumnya
+- Bila semua rekening sesuai, dicatat beserta tanggal disampaikan ke Kuasa BUD. Catatannya terkunci dan menjadi angka semula untuk perubahan berikutnya
+- Ekspor Excel: format Anggaran Kas SKPD (kolom UP/GU, LS, TU diisi sendiri), rincian per rekening, dan semula–menjadi
+
+Belum ada: pendapatan dan pembiayaan, serta perbandingan dengan realisasi dan SPD.
 
 ### Salin dari Tahun Lain
 Status: ✅

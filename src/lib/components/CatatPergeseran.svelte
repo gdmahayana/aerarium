@@ -55,7 +55,7 @@
           kabariHasilMuat("Kembali ke anggaran utama", hasil);
         }
         await invoke("tetapkan", { input: { anggaran_id: anggaranId, jenis: baru!.jenis, rekam_id: null, dasar } });
-        toast.success(`${nama} dicatat di riwayat resmi. Jangan lupa menyesuaikan anggaran kas.`, 8000);
+        toast.success(`${nama} dicatat di riwayat resmi. Lanjutkan dengan menyesuaikan Anggaran Kas.`, 8000);
       }
       onselesai();
     } catch (e) {
@@ -95,7 +95,7 @@
 
     {#if !ubah}
       <ul>
-        <li>Anggaran kas perlu ikut digeser.</li>
+        <li>Anggaran kas ikut digeser. Sesuaikan di menu Anggaran Kas setelah ini dicatat.</li>
         <li>{setelahPerubahan
           ? "Pergeseran ini nanti dilaporkan dalam Laporan Realisasi Anggaran."
           : "Pergeseran ini nanti ditampung dalam Perubahan APBD."}</li>

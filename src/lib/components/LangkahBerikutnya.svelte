@@ -4,6 +4,7 @@
   import { toast } from "$lib/stores/toast";
   import { formatRp, formatWaktu } from "$lib/format";
   import { kabariHasilMuat, type HasilMuat, type RuangKerja, type UjiCoba } from "$lib/stores/ruang-kerja";
+  import { kasPerluDikerjakan, type AnggaranKas } from "$lib/kas";
   import { urutanPergeseran, type Penetapan } from "$lib/tag";
 
   let { anggaranId, ruang, penetapan }: { anggaranId: number; ruang: RuangKerja; penetapan: Penetapan[] } = $props();
@@ -12,6 +13,8 @@
 
   /** Pergeseran di anggaran utama yang belum dicatat */
   let belumDicatat = $state<{ nilai_geser: number; geser: unknown[] } | null>(null);
+  /** Yang masih perlu dikerjakan di anggaran kas setelah ada DPA */
+  let kas = $state<string | null>(null);
   let menggeser = $state(false);
   let nama = $state("");
   let sibuk = $state(false);
@@ -31,6 +34,15 @@
     invoke<{ nilai_geser: number; geser: unknown[] }>("periksa_pergeseran", {
       a: { jenis: "penetapan", id: resmi.id }, b: { jenis: "utama", anggaran_id: anggaranId },
     }).then(h => { if (!batal && h.geser.length) belumDicatat = h; }, e => toast.error(String(e)));
+    return () => { batal = true; };
+  });
+
+  $effect(() => {
+    kas = null;
+    if (!urutan.resmi?.sampai_item) return;
+    let batal = false;
+    invoke<AnggaranKas>("get_anggaran_kas", { anggaranId })
+      .then(k => { if (!batal) kas = kasPerluDikerjakan(k); }, e => toast.error(String(e)));
     return () => { batal = true; };
   });
 
@@ -124,6 +136,12 @@
     <div class="baris">
       <span class="nama">Anggaran utama sudah berbeda dari {urutan.resmi!.nama}<span class="kecil blok">Belum dicatat sebagai {urutan.nama}</span></span>
       <a class="btn btn-ghost" href="/anggaran/pergeseran?lihat=utama">Periksa dan catat</a>
+    </div>
+  {/if}
+  {#if kas}
+    <div class="baris">
+      <span class="nama">Anggaran kas<span class="kecil blok">{kas}</span></span>
+      <a class="btn btn-ghost" href="/anggaran/kas">Buka</a>
     </div>
   {/if}
   {#each lain.slice(0, TAMPIL) as u (u.id)}
