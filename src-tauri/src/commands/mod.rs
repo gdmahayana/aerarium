@@ -24,3 +24,4 @@ pub mod tautan_shs;
 pub mod usulan_shs;
 pub mod terapkan;
 pub mod pergeseran;
+pub mod prakiraan_maju;

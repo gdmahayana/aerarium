@@ -503,6 +503,27 @@ pub fn create_tables(conn: &Connection) -> Result<()> {
             SELECT RAISE(ABORT, 'Catatan anggaran kas tidak bisa dihapus');
         END;
 
+        -- Prakiraan maju: persen kenaikan tahun berikutnya per jenis belanja
+        CREATE TABLE IF NOT EXISTS prakiraan_maju (
+            anggaran_id INTEGER PRIMARY KEY,
+            pegawai REAL NOT NULL DEFAULT 0,
+            barang_jasa REAL NOT NULL DEFAULT 0,
+            modal REAL NOT NULL DEFAULT 0,
+            lain REAL NOT NULL DEFAULT 0,
+            FOREIGN KEY (anggaran_id) REFERENCES anggaran(id) ON DELETE CASCADE
+        );
+
+        -- Angka perencana yang mengganti hitungannya; 0 berarti tidak dianggarkan lagi. Memakai id
+        -- master karena bertahan antar uji coba.
+        CREATE TABLE IF NOT EXISTS prakiraan_maju_sub (
+            anggaran_id INTEGER NOT NULL,
+            master_sub_kegiatan_id INTEGER NOT NULL,
+            nilai REAL NOT NULL,
+            PRIMARY KEY (anggaran_id, master_sub_kegiatan_id),
+            FOREIGN KEY (anggaran_id) REFERENCES anggaran(id) ON DELETE CASCADE,
+            FOREIGN KEY (master_sub_kegiatan_id) REFERENCES master_sub_kegiatan(id) ON DELETE CASCADE
+        );
+
         -- Audit trail: setiap perubahan rincian tercatat
         CREATE TABLE IF NOT EXISTS jejak_rekam (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
