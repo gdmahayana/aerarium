@@ -758,9 +758,9 @@ fn get_anggaran_kas(anggaran_id: i64) -> Result<commands::anggaran_kas::Anggaran
 }
 
 #[tauri::command]
-fn simpan_anggaran_kas(anggaran_id: i64, kode_sub: String, kode_rekening: String, bulan: commands::anggaran_kas::Bulanan) -> Result<(), String> {
+fn simpan_volume_kas(anggaran_id: i64, item_id: i64, bulan: commands::anggaran_kas::Bulanan) -> Result<commands::anggaran_kas::Baris, String> {
     let conn = db::init_db().map_err(|e| e.to_string())?;
-    commands::anggaran_kas::simpan(&conn, anggaran_id, &kode_sub, &kode_rekening, &bulan)
+    commands::anggaran_kas::simpan_item(&conn, anggaran_id, item_id, &bulan)
 }
 
 #[tauri::command]
@@ -1148,7 +1148,7 @@ pub fn run() {
             get_hitungan_gaji,
             simpan_hitungan_gaji,
             get_anggaran_kas,
-            simpan_anggaran_kas,
+            simpan_volume_kas,
             bagi_anggaran_kas,
             isi_anggaran_kas_kosong,
             sesuaikan_anggaran_kas,

@@ -423,6 +423,19 @@ pub fn create_tables(conn: &Connection) -> Result<()> {
             FOREIGN KEY (anggaran_id) REFERENCES anggaran(id) ON DELETE CASCADE
         );
 
+        -- Volume tiap item per bulan, sumber nominal di anggaran_kas. item_id sengaja tanpa
+        -- foreign key: item dihapus lalu dimuat lagi dengan id yang sama saat berpindah uji coba.
+        CREATE TABLE IF NOT EXISTS anggaran_kas_item (
+            anggaran_id INTEGER NOT NULL,
+            item_id INTEGER NOT NULL,
+            bulan INTEGER NOT NULL CHECK(bulan BETWEEN 1 AND 12),
+            volume REAL NOT NULL,
+            kode_sub_kegiatan TEXT NOT NULL,
+            kode_rekening TEXT NOT NULL,
+            PRIMARY KEY (anggaran_id, item_id, bulan),
+            FOREIGN KEY (anggaran_id) REFERENCES anggaran(id) ON DELETE CASCADE
+        );
+
         -- Anggaran kas yang sudah disampaikan ke Kuasa BUD, untuk DPA, DPPA, atau pergeserannya
         CREATE TABLE IF NOT EXISTS anggaran_kas_catatan (
             id INTEGER PRIMARY KEY AUTOINCREMENT,

@@ -170,11 +170,12 @@ Rencana penarikan dana per bulan tiap rekening (menu Pelaksanaan → Anggaran Ka
 pasal 134 dan Permendagri 77/2020, Lampiran, hlm. 225–228:
 
 - Dihitung dari tag DPA, DPPA, atau pergeseran terakhir. Sebelum ada DPA, dari anggaran utama. Uji coba tidak memengaruhinya
-- Isi otomatis hanya mengisi rekening yang kosong: gaji mengikuti rencana di Gaji & TPP, lainnya dibagi rata 12 bulan
-- Tiap rekening atau satu sub kegiatan bisa dibagi rata ke bulan pilihan, atau diketik per bulan. Dibulatkan ke ribuan, sisanya di bulan terakhir
+- Yang dibagi adalah volume tiap item; nominal rekening dihitung dari volume kali harga termasuk PPN. Volume tidak dipecah, kecuali belanja bersatuan Tahun yang dibagi nilainya
+- Isi otomatis hanya mengisi rekening yang kosong: gaji mengikuti rencana di Gaji & TPP, item lain disebar ke 12 bulan
+- Volume satu rekening atau satu sub kegiatan bisa disebar ke bulan pilihan, atau diketik per item per bulan
 - Setelah pergeseran, selisihnya disesuaikan mulai bulan tertentu tanpa mengubah bulan sebelumnya
 - Bila semua rekening sesuai, dicatat beserta tanggal disampaikan ke Kuasa BUD. Catatannya terkunci dan menjadi angka semula untuk perubahan berikutnya
-- Ekspor Excel: format Anggaran Kas SKPD (kolom UP/GU, LS, TU diisi sendiri), rincian per rekening, dan semula–menjadi
+- Ekspor Excel: format Anggaran Kas SKPD (kolom UP/GU, LS, TU diisi sendiri), rincian per rekening, per item, dan semula–menjadi
 
 Belum ada: pendapatan dan pembiayaan, serta perbandingan dengan realisasi dan SPD.
 
