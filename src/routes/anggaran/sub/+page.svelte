@@ -403,6 +403,7 @@
         <button onclick={bukaSalin} class="btn btn-ghost" style="font-size:12px;">Salin dari tahun lain</button>
       {/if}
       {#if tahapAwal}<a href="/anggaran/sub/ancer-ancer" class="btn btn-ghost" style="font-size:12px;">Ancer-ancer pagu</a>{/if}
+      <a href="/anggaran/bandingkan/sipd" class="btn btn-ghost" style="font-size:12px;">Cocokkan dengan SIPD</a>
       <button onclick={pilihFilePagu} class="btn btn-ghost" style="font-size:12px;">Impor Pagu (CSV)</button>
       <button onclick={pilihFileRincian} class="btn btn-ghost" style="font-size:12px;">Impor Rincian (CSV)</button>
       <button onclick={() => showForm = !showForm} class="btn btn-primary" style="font-size:12px;">+ Tambah Sub Kegiatan</button>

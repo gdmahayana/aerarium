@@ -208,11 +208,17 @@ Status: 📋
 ## Fitur Lanjutan
 
 ### Import Reconciliation Engine
-Status: 🔮 v0.3.x
+Status: 🚧
 
-- Bandingkan dokumen kerja Aerarium dengan ekspor SIPD
-- Tampilkan perbedaan dan ketidaksesuaian
-- Hasil rekonsiliasi untuk diperiksa perencana
+Sudah ada (Anggaran → Bandingkan → Cocokkan dengan SIPD):
+- Unggah ekspor Excel RKA-Belanja SIPD per sub kegiatan. Berkas ditolak bila ada jumlah yang tidak cocok
+- Tiap item berstatus Belum diinput, Berbeda, Hanya di SIPD, atau Selesai, beserta isian yang berbeda
+- Cek cepat dari batasan pagu dan total rincian di SIPD tanpa mengunggah berkas
+- Ekspor disimpan terpisah dan tidak mengubah rencana
+
+Belum ada:
+- Lembar input dengan tanda item yang sudah diketik
+- Memasangkan item sendiri bila dugaan aplikasi keliru
 
 ### Backup dan Restore
 Status: 🔮 v0.3.x

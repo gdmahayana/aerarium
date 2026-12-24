@@ -12,6 +12,8 @@ pub mod impor_pagu;
 pub mod impor_rincian;
 pub mod ruang_kerja;
 pub mod bandingkan;
+pub mod ekspor_sipd;
+pub mod cocokkan_sipd;
 pub mod salin;
 pub mod tautan_shs;
 pub mod terapkan;

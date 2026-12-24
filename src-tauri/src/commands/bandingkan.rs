@@ -30,7 +30,7 @@ pub enum Sumber {
 }
 
 pub(super) struct Sisi {
-    label: String,
+    pub(super) label: String,
     pub(super) anggaran_id: i64,
     pub(super) data: Value,
     /// Isi sampai item? (false untuk penetapan format lama)

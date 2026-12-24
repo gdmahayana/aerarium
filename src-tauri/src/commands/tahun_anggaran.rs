@@ -58,6 +58,7 @@ pub fn hapus(conn: &Connection, id: i64) -> Result<(), String> {
         ("rekam", "SELECT COUNT(*) FROM rekam t JOIN anggaran a ON a.id = t.anggaran_id WHERE a.tahun_anggaran_id = ?1"),
         ("arsip dokumen lama", "SELECT COUNT(*) FROM arsip_dokumen t JOIN anggaran a ON a.id = t.anggaran_id WHERE a.tahun_anggaran_id = ?1"),
         ("ancer-ancer", "SELECT COUNT(*) FROM ancer_ancer t JOIN anggaran a ON a.id = t.anggaran_id WHERE a.tahun_anggaran_id = ?1"),
+        ("ekspor SIPD", "SELECT COUNT(*) FROM unggahan_sipd t JOIN anggaran a ON a.id = t.anggaran_id WHERE a.tahun_anggaran_id = ?1"),
         ("SHS", "SELECT COUNT(*) FROM shs WHERE tahun_anggaran_id = ?1"),
     ];
     let mut isi = Vec::new();

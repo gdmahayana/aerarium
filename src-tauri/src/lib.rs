@@ -620,6 +620,30 @@ fn bandingkan(a: commands::bandingkan::Sumber, b: commands::bandingkan::Sumber) 
 }
 
 #[tauri::command]
+fn periksa_ekspor_sipd(anggaran_id: i64, paths: Vec<String>) -> Result<Vec<commands::cocokkan_sipd::PeriksaBerkas>, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::cocokkan_sipd::periksa(&conn, anggaran_id, &paths)
+}
+
+#[tauri::command]
+fn simpan_ekspor_sipd(anggaran_id: i64, berkas: Vec<commands::cocokkan_sipd::BerkasInput>) -> Result<usize, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::cocokkan_sipd::simpan(&conn, anggaran_id, &berkas)
+}
+
+#[tauri::command]
+fn hapus_ekspor_sipd(id: i64) -> Result<(), String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::cocokkan_sipd::hapus(&conn, id)
+}
+
+#[tauri::command]
+fn cocokkan_sipd(rencana: commands::bandingkan::Sumber) -> Result<commands::cocokkan_sipd::HasilCocok, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::cocokkan_sipd::cocokkan(&conn, &rencana)
+}
+
+#[tauri::command]
 fn export_bandingkan(
     a: commands::bandingkan::Sumber, b: commands::bandingkan::Sumber, hanya_berubah: bool, output_path: String,
 ) -> Result<(), String> {
@@ -916,6 +940,10 @@ pub fn run() {
             get_rekam,
             bandingkan,
             export_bandingkan,
+            periksa_ekspor_sipd,
+            simpan_ekspor_sipd,
+            hapus_ekspor_sipd,
+            cocokkan_sipd,
             pratinjau_salin,
             salin_anggaran,
             get_ringkasan_sub_kegiatan,

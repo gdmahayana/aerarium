@@ -7,62 +7,62 @@
 //! Isinya masuk ke ruang kerja: anggaran utama, atau uji coba yang sedang aktif.
 
 use rusqlite::{params, Connection, OptionalExtension};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::impor_pagu::baca_rupiah;
 use super::nomenklatur::{baca_teks, kunci_kode, pembaca_csv, rapikan};
 use super::ruang_kerja;
 use super::tautan_shs::DaftarShs;
 
-#[derive(Debug)]
-struct Item {
-    uraian: String,
-    spesifikasi: String,
-    koef: Vec<(f64, String)>,
-    harga: f64,
-    ppn: f64,
+#[derive(Debug, Serialize, Deserialize)]
+pub(super) struct Item {
+    pub(super) uraian: String,
+    pub(super) spesifikasi: String,
+    pub(super) koef: Vec<(f64, String)>,
+    pub(super) harga: f64,
+    pub(super) ppn: f64,
 }
 
-#[derive(Debug)]
-struct Keterangan {
-    nomor: String,
-    label: String,
-    item: Vec<Item>,
+#[derive(Debug, Serialize, Deserialize)]
+pub(super) struct Keterangan {
+    pub(super) nomor: String,
+    pub(super) label: String,
+    pub(super) item: Vec<Item>,
 }
 
-#[derive(Debug)]
-struct Kelompok {
-    nomor: String,
-    label: String,
-    sumber_dana: String,
-    keterangan: Vec<Keterangan>,
+#[derive(Debug, Serialize, Deserialize)]
+pub(super) struct Kelompok {
+    pub(super) nomor: String,
+    pub(super) label: String,
+    pub(super) sumber_dana: String,
+    pub(super) keterangan: Vec<Keterangan>,
 }
 
-#[derive(Debug)]
-struct Rekening {
-    kode: String,
-    uraian: String,
-    kelompok: Vec<Kelompok>,
+#[derive(Debug, Serialize, Deserialize)]
+pub(super) struct Rekening {
+    pub(super) kode: String,
+    pub(super) uraian: String,
+    pub(super) kelompok: Vec<Kelompok>,
 }
 
-#[derive(Debug)]
-struct Sub {
-    kode: String,
-    rekening: Vec<Rekening>,
+#[derive(Debug, Serialize, Deserialize)]
+pub(super) struct Sub {
+    pub(super) kode: String,
+    pub(super) rekening: Vec<Rekening>,
 }
 
 impl Item {
-    fn total(&self) -> f64 {
+    pub(super) fn total(&self) -> f64 {
         self.koef.iter().map(|k| k.0).product::<f64>() * self.harga * (1.0 + self.ppn / 100.0)
     }
 }
 
 impl Sub {
-    fn semua_item(&self) -> impl Iterator<Item = &Item> {
+    pub(super) fn semua_item(&self) -> impl Iterator<Item = &Item> {
         self.rekening.iter().flat_map(|r| &r.kelompok).flat_map(|k| &k.keterangan).flat_map(|k| &k.item)
     }
 
-    fn total(&self) -> f64 {
+    pub(super) fn total(&self) -> f64 {
         self.semua_item().map(Item::total).sum()
     }
 }
@@ -383,25 +383,33 @@ fn rekening_id(conn: &Connection, rek: &Rekening, hasil: &mut HasilImporRincian)
     Ok(id)
 }
 
+/// Nama pendek di dalam kurung, `DAU` pada `Dana Alokasi Umum (DAU)`, atau nama itu sendiri.
+fn singkatan(nama: &str) -> &str {
+    nama.strip_suffix(')').and_then(|s| s.rsplit_once('(')).map(|(_, s)| s.trim()).unwrap_or(nama)
+}
+
 /// `Dana Alokasi Umum (DAU)` juga cocok dengan sumber dana berkode atau bernama `DAU`.
-fn sumber_dana_id(conn: &Connection, tahun_id: i64, nama: &str, hasil: &mut HasilImporRincian) -> rusqlite::Result<Option<i64>> {
-    if nama.is_empty() {
-        return Ok(None);
-    }
-    let singkatan = nama.strip_suffix(')').and_then(|s| s.rsplit_once('(')).map(|(_, s)| s.trim()).unwrap_or(nama);
-    let kunci = [nama.to_lowercase(), singkatan.to_lowercase()];
+pub(super) fn cari_sumber_dana(conn: &Connection, tahun_id: i64, nama: &str) -> rusqlite::Result<Option<i64>> {
+    let kunci = [nama.to_lowercase(), singkatan(nama).to_lowercase()];
     let daftar = conn
         .prepare("SELECT id, kode, nama FROM sumber_dana WHERE tahun_anggaran_id = ?1 ORDER BY id")?
         .query_map([tahun_id], |r| {
             Ok((r.get(0)?, rapikan(&r.get::<_, String>(1)?).to_lowercase(), rapikan(&r.get::<_, String>(2)?).to_lowercase()))
         })?
         .collect::<rusqlite::Result<Vec<(i64, String, String)>>>()?;
-    if let Some(d) = daftar.iter().find(|d| kunci.contains(&d.1) || kunci.contains(&d.2)) {
-        return Ok(Some(d.0));
+    Ok(daftar.iter().find(|d| kunci.contains(&d.1) || kunci.contains(&d.2)).map(|d| d.0))
+}
+
+fn sumber_dana_id(conn: &Connection, tahun_id: i64, nama: &str, hasil: &mut HasilImporRincian) -> rusqlite::Result<Option<i64>> {
+    if nama.is_empty() {
+        return Ok(None);
+    }
+    if let Some(id) = cari_sumber_dana(conn, tahun_id, nama)? {
+        return Ok(Some(id));
     }
     conn.execute(
         "INSERT INTO sumber_dana (tahun_anggaran_id, kode, nama) VALUES (?1, ?2, ?3)",
-        params![tahun_id, singkatan, nama],
+        params![tahun_id, singkatan(nama), nama],
     )?;
     hasil.sumber_dana_baru.push(nama.to_string());
     Ok(Some(conn.last_insert_rowid()))
