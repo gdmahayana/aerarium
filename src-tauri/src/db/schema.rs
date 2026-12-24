@@ -378,6 +378,37 @@ pub fn create_tables(conn: &Connection) -> Result<()> {
             FOREIGN KEY (anggaran_id) REFERENCES anggaran(id) ON DELETE CASCADE
         );
 
+        -- Usulan item SHS baru untuk diajukan, satu baris per berkas Excel
+        CREATE TABLE IF NOT EXISTS usulan_shs (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            tahun_anggaran_id INTEGER NOT NULL,
+            nomor TEXT NOT NULL DEFAULT '',
+            judul TEXT NOT NULL DEFAULT '',
+            nama TEXT NOT NULL DEFAULT '',
+            jabatan TEXT NOT NULL DEFAULT '',
+            opd TEXT NOT NULL DEFAULT '',
+            singkatan TEXT NOT NULL DEFAULT '',
+            diajukan INTEGER NOT NULL DEFAULT 0,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (tahun_anggaran_id) REFERENCES tahun_anggaran(id)
+        );
+
+        CREATE TABLE IF NOT EXISTS usulan_shs_item (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            usulan_id INTEGER NOT NULL,
+            urutan INTEGER NOT NULL,
+            kode TEXT NOT NULL,
+            uraian TEXT NOT NULL,
+            spesifikasi TEXT NOT NULL,
+            satuan TEXT NOT NULL,
+            harga REAL,
+            rekening TEXT NOT NULL,
+            kelompok TEXT NOT NULL,
+            FOREIGN KEY (usulan_id) REFERENCES usulan_shs(id) ON DELETE CASCADE
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_usulan_shs_item ON usulan_shs_item(usulan_id);
+
         -- Audit trail: setiap perubahan rincian tercatat
         CREATE TABLE IF NOT EXISTS jejak_rekam (
             id INTEGER PRIMARY KEY AUTOINCREMENT,

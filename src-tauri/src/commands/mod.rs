@@ -17,5 +17,6 @@ pub mod cocokkan_sipd;
 pub mod tempel_gaji;
 pub mod salin;
 pub mod tautan_shs;
+pub mod usulan_shs;
 pub mod terapkan;
 pub mod pergeseran;
