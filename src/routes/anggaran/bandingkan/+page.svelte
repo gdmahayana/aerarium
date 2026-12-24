@@ -274,13 +274,9 @@
   {/if}
 {/snippet}
 
-<div class="page-header" style="display:flex; justify-content:space-between; align-items:flex-end; gap:16px;">
-  <div>
-    <div><a href="/anggaran" style="font-size:12px; color:var(--text-3); text-decoration:none;">← Anggaran</a></div>
-    <h2>Bandingkan</h2>
-    <p>Kondisi sekarang, uji coba, rekam, atau tag resmi, sampai tingkat item</p>
-  </div>
-  <a href="/anggaran/bandingkan/sipd" class="btn btn-ghost" style="font-size:12px;">Cocokkan dengan SIPD</a>
+<div class="page-header">
+  <h2>Bandingkan</h2>
+  <p>Kondisi sekarang, uji coba, rekam, atau tag resmi, sampai tingkat item</p>
 </div>
 
 {#if loading}

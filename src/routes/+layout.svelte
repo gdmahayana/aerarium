@@ -5,7 +5,8 @@
   import ConfirmDialog from "$lib/components/ConfirmDialog.svelte";
   import { page } from "$app/stores";
   import { onMount } from "svelte";
-  import { afterNavigate } from "$app/navigation";
+  import { afterNavigate, goto } from "$app/navigation";
+  import BilahKerja from "$lib/components/BilahKerja.svelte";
   import { adaDpa, ujiCobaAktif, segarkanUjiCobaAktif } from "$lib/stores/ruang-kerja";
   import { invoke } from "@tauri-apps/api/core";
 
@@ -29,7 +30,12 @@
   $effect(() => { $page.url.pathname; muatTahun(); });
 
   async function pilihTahun(e: Event) {
-    const id = Number((e.target as HTMLSelectElement).value);
+    const pilihan = e.target as HTMLSelectElement;
+    if (pilihan.value === "kelola") {
+      pilihan.value = String(tahunAktifId ?? "");
+      return goto("/tahun-anggaran");
+    }
+    const id = Number(pilihan.value);
     if (!id || id === tahunAktifId) return;
     gantiTahun = true;
     try {
@@ -62,9 +68,14 @@
     segarkanUjiCobaAktif().catch(console.error);
   });
 
-  // Halaman yang menampilkan isi ruang kerja, jadi perlu penanda saat isinya uji coba
+  // Di tempat isi anggaran diubah, bilah kerja menunjukkan yang sedang diisi dan tombol Rekam
+  let halamanIsi = $derived(/^\/anggaran\/sub(\/\d+)?$/.test($page.url.pathname));
+  /** Dinaikkan supaya halaman yang terbuka dimuat ulang setelah isi ruang kerja berganti */
+  let versiIsi = $state(0);
+
+  // Halaman lain yang memakai isi ruang kerja cukup penanda saat isinya uji coba.
   // Halaman Anggaran menyebut uji cobanya sendiri di kartu Langkah berikutnya
-  let halamanAnggaran = $derived($page.url.pathname.startsWith("/anggaran/"));
+  let halamanAnggaran = $derived(!halamanIsi && ($page.url.pathname.startsWith("/anggaran/") || $page.url.pathname === "/alat/gaji"));
 
   function toggleTheme() {
     theme = theme === "dark" ? "light" : "dark";
@@ -80,6 +91,7 @@
         { href: "/anggaran/sub", label: "Rincian Belanja", ikon: "M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" },
         { href: "/anggaran/uji-coba", label: "Rekam & Uji Coba", ikon: "M6 4v16M6 9c0 4 12 1 12-4M18 5h.01" },
         { href: "/anggaran/bandingkan", label: "Bandingkan", ikon: "M4 8h15l-4-4M20 16H5l4 4" },
+        { href: "/anggaran/bandingkan/sipd", label: "Cocokkan SIPD", ikon: "M4 12l5 5L20 6" },
       ],
     },
     {
@@ -95,7 +107,6 @@
         { href: "/kode", label: "Rujukan Kode", ikon: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-5-5" },
         { href: "/ssh", label: "Database SHS", ikon: "M20 13l-7 7-9-9V4h7zM8 8h.01" },
         { href: "/master-data", label: "Master Data", ikon: "M4 6c0-4 16-4 16 0s-16 4-16 0v12c0 4 16 4 16 0V6M4 12c0 4 16 4 16 0" },
-        { href: "/tahun-anggaran", label: "Tahun Anggaran", ikon: "M4 5h16v16H4zM4 10h16M8 3v4M16 3v4" },
       ],
     },
   ];
@@ -137,6 +148,7 @@
           {#each tahunList as t}
             <option value={t.id}>{t.tahun}</option>
           {/each}
+          <option value="kelola">Kelola tahun...</option>
         </select>
       {:else}
         <a href="/tahun-anggaran" style="font-size:12px; color:var(--accent);">+ Buat tahun anggaran</a>
@@ -179,7 +191,8 @@
         </span>
       </div>
     {/if}
-    {@render children()}
+    {#if halamanIsi}<BilahKerja onganti={() => versiIsi++} />{/if}
+    {#key versiIsi}{@render children()}{/key}
   </main>
 </div>
 <Toast />

@@ -3,6 +3,12 @@
   import { toast } from "$lib/stores/toast";
   import { onMount } from "svelte";
   import { goto } from "$app/navigation";
+  import { page } from "$app/stores";
+
+  // Halaman ini dibuka dari Anggaran atau dari Rincian Belanja
+  const kembali = $page.url.searchParams.get("dari") === "sub"
+    ? { href: "/anggaran/sub", label: "Rincian Belanja" }
+    : { href: "/anggaran", label: "Anggaran" };
 
   interface ShsRencana {
     id: number;
@@ -107,7 +113,7 @@
         pemetaan: entries,
       });
       toast.success(`${n} item sekarang memakai SHS resmi`);
-      await goto("/anggaran");
+      await goto(kembali.href);
     } catch(e) { toast.error(String(e)); }
     finally { submitting = false; }
   }
@@ -122,7 +128,7 @@
 </script>
 
 <div class="page-header">
-  <div><a href="/anggaran" style="font-size:12px; color:var(--text-2);">← Anggaran</a></div>
+  <div><a href={kembali.href} style="font-size:12px; color:var(--text-2);">← {kembali.label}</a></div>
   <h2>Ganti SHS rencana ke SHS resmi</h2>
   <p>Setelah SHS resmi terbit, pilih padanan tiap SHS rencana supaya harga itemnya ikut harga resmi</p>
 </div>
@@ -211,7 +217,7 @@
     >
       {submitting ? "Menerapkan..." : "Terapkan (" + Object.values(pemetaan).filter(v => v > 0).length + ")"}
     </button>
-    <a href="/anggaran" class="btn btn-ghost">Batal</a>
+    <a href={kembali.href} class="btn btn-ghost">Batal</a>
     <span style="font-size:12px; color:var(--text-3); margin-left:8px;">
       {Object.values(pemetaan).filter(v => v > 0).length} dari {shsRencanaList.length} dipetakan
     </span>

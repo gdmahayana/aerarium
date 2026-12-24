@@ -207,7 +207,6 @@
 {/snippet}
 
 <div class="page-header">
-  <div><a href="/anggaran/bandingkan" style="font-size:12px; color:var(--text-3); text-decoration:none;">← Bandingkan</a></div>
   <h2>Cocokkan dengan SIPD</h2>
   <p>Isi SIPD menurut ekspor Excel-nya, dibandingkan dengan rencana per item</p>
 </div>

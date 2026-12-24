@@ -1,6 +1,7 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
   import { goto } from "$app/navigation";
+  import { page } from "$app/stores";
   import { onMount } from "svelte";
   import { toast } from "$lib/stores/toast";
   import { tulisPersen } from "$lib/ancer";
@@ -49,6 +50,8 @@
   let rekening = $state<{ kode: string; uraian: string }[]>([]);
   let daftarSub = $state<Sub[]>([]);
   let subId = $state<number | null>(null);
+  /** Sub kegiatan yang membuka halaman ini, untuk tautan kembali */
+  let dariSub = $state<Sub | null>(null);
   let isi = $state<IsianGaji>(structuredClone(ISIAN_BAWAAN));
   let terisi = $state<HasilGaji | null>(null);
   let hasil = $state<HasilGaji | null>(null);
@@ -126,7 +129,9 @@
       isi = bacaIsian(h.isi, tahun.tahun);
       rekening = h.rekening;
       daftarSub = h.sub;
-      subId = h.sub[0]?.id ?? null;
+      const asal = Number($page.url.searchParams.get("sub"));
+      dariSub = h.sub.find(s => s.id === asal) ?? null;
+      subId = (dariSub ?? h.sub[0])?.id ?? null;
       await muatPagu();
       anggaranId = id;
     } catch (e) { toast.error(String(e)); }
@@ -209,6 +214,7 @@
 </script>
 
 <div class="page-header">
+  {#if dariSub}<div><a href="/anggaran/sub/{dariSub.id}" style="font-size:12px; color:var(--text-2);">← {dariSub.uraian}</a></div>{/if}
   <h2>Gaji & TPP</h2>
   <p>Alat bantu menghitung gaji per bulan dan menjaga kreditnya. Rincian anggaran tidak berubah kecuali Anda mengisinya dari sini.</p>
 </div>

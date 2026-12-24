@@ -103,6 +103,15 @@ angka penting, dan riwayat.
 - Klik satu langkah untuk membaca artinya, pindah ke sana, atau mengelola tagnya. Surat Edaran ada di langkah RKA
 - Riwayat menggabungkan rekam, tag, dan pergeseran dari anggaran utama dan uji coba yang sedang dikerjakan
 
+### Navigasi
+Status: ✅
+
+- Tautan kembali (←) hanya ada di halaman yang tidak punya menu sendiri, dan mengarah ke halaman pembukanya
+- Bilah di atas Rincian Belanja menunjukkan yang sedang diisi (anggaran utama atau uji coba). Dari sana bisa
+  merekam, berganti atau membuat uji coba, dan membuka penerapannya tanpa pindah halaman (`BilahKerja.svelte`)
+- Sebelumnya dan Berikutnya di halaman rincian mengikuti pencarian dan saringan di daftar sub kegiatan
+- Tahun anggaran dikelola lewat pilihan tahun di kiri atas
+
 ### Tag Resmi (tag)
 Status: ✅
 
@@ -210,7 +219,7 @@ Status: 📋
 ### Import Reconciliation Engine
 Status: 🚧
 
-Sudah ada (Anggaran → Bandingkan → Cocokkan dengan SIPD):
+Sudah ada (menu Penyusunan → Cocokkan SIPD):
 - Unggah ekspor Excel RKA-Belanja SIPD per sub kegiatan. Berkas ditolak bila ada jumlah yang tidak cocok
 - Tiap item berstatus Belum diinput, Berbeda, Hanya di SIPD, atau Selesai, beserta isian yang berbeda
 - Cek cepat dari batasan pagu dan total rincian di SIPD tanpa mengunggah berkas
