@@ -86,6 +86,7 @@
       label: "Alat Bantu",
       items: [
         { href: "/alat/gaji", label: "Gaji & TPP", ikon: "M3 6h18v12H3zM12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM6 9h.01M18 15h.01" },
+        { href: "/alat/usulan-shs", label: "Usulan SHS", ikon: "M6 3h9l4 4v14H6zM15 3v4h4M12.5 11v6M9.5 14h6" },
       ],
     },
     {

@@ -226,6 +226,12 @@ Alat bantu gaji dan TPP (menu Alat Bantu → Gaji & TPP), terpisah dari rincian:
 - Hasilnya bisa diisikan ke rincian sub kegiatan gaji setelah diperiksa. Hanya jumlah per rekening, tanpa data pegawai
 - Rincian direkam sebelum dan sesudah diisi. Rekening yang tidak ditempel tidak diubah
 
+Usulan SHS (menu Alat Bantu → Usulan SHS), satu usulan menjadi satu berkas Excel:
+- Item diambil dari rincian yang harganya tidak ada di SHS resmi, atau ditambah sendiri. Gaji dan sub kegiatan bebas SHS tidak ikut
+- Kode kelompok aset terisi otomatis hanya bila daftar kodefikasi (`src-tauri/src/data/kelompok-aset.csv`) memasangkannya dengan rekening itu. Selain itu dipilih sendiri, dengan saran dari SHS resmi dan usulan lain
+- Ekspor mengikuti format usulan DPMD: Kode, Uraian, Spesifikasi, Satuan, Harga, Rekening 1, Kelompok (1 SSH, 2 HSPK, 3 ASB, 4 SBU)
+- Item yang harganya sudah terbit di SHS resmi ditandai. Rincian belanja tidak berubah
+
 Belum ada:
 - Memasangkan item sendiri bila dugaan aplikasi keliru
 

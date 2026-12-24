@@ -285,6 +285,55 @@ fn export_kertas_kerja(anggaran_id: i64, output_path: String) -> Result<(), Stri
     export_kertas_kerja_cmd(&conn, anggaran_id, &output_path)
 }
 
+// ── Usulan SHS ────────────────────────────────────────────────────────────────
+
+#[tauri::command]
+fn get_daftar_kelompok_aset() -> &'static [commands::usulan_shs::KelompokAset] {
+    commands::usulan_shs::daftar_kelompok()
+}
+
+#[tauri::command]
+fn get_usulan_shs(tahun_anggaran_id: i64) -> Result<Vec<commands::usulan_shs::Usulan>, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::usulan_shs::semua(&conn, tahun_anggaran_id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn buat_usulan_shs(tahun_anggaran_id: i64) -> Result<i64, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::usulan_shs::buat(&conn, tahun_anggaran_id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn simpan_usulan_shs(usulan: commands::usulan_shs::Usulan) -> Result<(), String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::usulan_shs::simpan(&conn, &usulan)
+}
+
+#[tauri::command]
+fn hapus_usulan_shs(id: i64) -> Result<(), String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::usulan_shs::hapus(&conn, id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn get_calon_usulan_shs(anggaran_id: i64) -> Result<commands::usulan_shs::DaftarCalon, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::usulan_shs::calon(&conn, anggaran_id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn get_saran_kelompok_aset(tahun_anggaran_id: i64) -> Result<Vec<commands::usulan_shs::Saran>, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::usulan_shs::saran(&conn, tahun_anggaran_id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn export_usulan_shs(id: i64, output_path: String) -> Result<usize, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::usulan_shs::ekspor(&conn, id, &output_path)
+}
+
 // ── Tahun Anggaran ───────────────────────────────────────────────────────────
 
 #[tauri::command]
@@ -919,6 +968,15 @@ pub fn run() {
             export_shs_rencana,
             export_shs_resmi,
             export_kertas_kerja,
+            // Usulan SHS
+            get_daftar_kelompok_aset,
+            get_usulan_shs,
+            buat_usulan_shs,
+            simpan_usulan_shs,
+            hapus_usulan_shs,
+            get_calon_usulan_shs,
+            get_saran_kelompok_aset,
+            export_usulan_shs,
             // Tahun Anggaran
             get_tahun_anggaran,
             tambah_tahun_anggaran,

@@ -31,9 +31,10 @@ pub const DAFTAR: &[Migrasi] = &[
     Migrasi { versi: 23, deskripsi: "Ekspor SIPD yang diunggah untuk dicocokkan", jalankan: |_| Ok(()) },
     Migrasi { versi: 24, deskripsi: "Tanda item yang sudah diketik di SIPD", jalankan: |_| Ok(()) },
     Migrasi { versi: 25, deskripsi: "Isian hitungan gaji per sub kegiatan", jalankan: |_| Ok(()) },
+    Migrasi { versi: 26, deskripsi: "Usulan SHS", jalankan: |_| Ok(()) },
 ];
 
-pub const VERSI_TERBARU: i64 = 25;
+pub const VERSI_TERBARU: i64 = 26;
 
 pub fn kolom_ada(conn: &Connection, tabel: &str, kolom: &str) -> Result<bool> {
     conn.query_row(

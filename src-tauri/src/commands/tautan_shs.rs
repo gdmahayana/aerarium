@@ -21,7 +21,7 @@ pub fn rekening_gaji(kode: &str) -> bool {
 }
 
 /// Item `ri` sampai sub kegiatan `ask`, dengan rekeningnya `r`.
-const ITEM_SAMPAI_SUB: &str = "rincian_item ri
+pub(super) const ITEM_SAMPAI_SUB: &str = "rincian_item ri
     JOIN rincian_keterangan rk ON rk.id = ri.rincian_keterangan_id
     JOIN rincian_pengelompokan rp ON rp.id = rk.rincian_pengelompokan_id
     JOIN rincian_rekening rr ON rr.id = rp.rincian_rekening_id
@@ -44,13 +44,13 @@ fn teks_kunci(s: &str) -> String {
     s.split_whitespace().collect::<String>().to_lowercase()
 }
 
-fn kunci(uraian: &str, spesifikasi: &str, satuan: &str) -> (String, String, String) {
+pub(super) fn kunci(uraian: &str, spesifikasi: &str, satuan: &str) -> (String, String, String) {
     let spesifikasi = teks_kunci(spesifikasi);
     let spesifikasi = if spesifikasi == "-" { String::new() } else { spesifikasi };
     (teks_kunci(uraian), spesifikasi, teks_kunci(satuan))
 }
 
-fn harga_sama(a: f64, b: f64) -> bool {
+pub(super) fn harga_sama(a: f64, b: f64) -> bool {
     (a - b).abs() < 0.005
 }
 
