@@ -218,10 +218,11 @@ Sudah ada (Anggaran → Bandingkan → Cocokkan dengan SIPD):
 - Sub kegiatan tanpa ekspor bisa dianggap sama dengan rekam, tag, atau uji coba tertentu
 - Lembar input: isian tiap item menurut urutan formulir SIPD, pengurangan lebih dulu, dengan tanda sudah diketik
 
-Penganggaran gaji dan TPP (rincian sub kegiatan gaji → Hitung gaji):
-- Ketik jumlah sekali bayar per rekening. Kali bayar, iuran jaminan, dan cadangan dihitung sendiri, dan rencana setahun bisa ditimpa
-- Isian tersimpan per sub kegiatan. Hanya jumlah per rekening, tanpa data pegawai
-- Bisa juga menempel tabel Excel yang memuat kode rekening, lalu memilih kolom nominalnya
+Alat bantu gaji dan TPP (menu Alat Bantu → Gaji & TPP), terpisah dari rincian:
+- Rencana per bulan, THR, dan gaji ketiga belas per rekening. Iuran jaminan dan cadangan dihitung sendiri
+- Realisasi per bulan diketik atau ditempel dari tabel Excel yang memuat kode rekening
+- Penjagaan kredit: realisasi ditambah rencana yang belum dibayar dibandingkan dengan pagu tiap rekening, beserta bulan saat kreditnya habis
+- Hasilnya bisa diisikan ke rincian sub kegiatan gaji setelah diperiksa. Hanya jumlah per rekening, tanpa data pegawai
 - Rincian direkam sebelum dan sesudah diisi. Rekening yang tidak ditempel tidak diubah
 
 Belum ada:

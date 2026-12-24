@@ -625,15 +625,15 @@ fn baca_tempelan_gaji(teks: String) -> Result<commands::tempel_gaji::Tempelan, S
 }
 
 #[tauri::command]
-fn get_hitungan_gaji(anggaran_sub_kegiatan_id: i64) -> Result<commands::tempel_gaji::HitunganGaji, String> {
+fn get_hitungan_gaji(anggaran_id: i64) -> Result<commands::tempel_gaji::HitunganGaji, String> {
     let conn = db::init_db().map_err(|e| e.to_string())?;
-    commands::tempel_gaji::get_hitungan(&conn, anggaran_sub_kegiatan_id)
+    commands::tempel_gaji::get_hitungan(&conn, anggaran_id)
 }
 
 #[tauri::command]
-fn simpan_hitungan_gaji(anggaran_sub_kegiatan_id: i64, isi: serde_json::Value) -> Result<(), String> {
+fn simpan_hitungan_gaji(anggaran_id: i64, isi: serde_json::Value) -> Result<(), String> {
     let conn = db::init_db().map_err(|e| e.to_string())?;
-    commands::tempel_gaji::simpan_hitungan(&conn, anggaran_sub_kegiatan_id, &isi)
+    commands::tempel_gaji::simpan_hitungan(&conn, anggaran_id, &isi)
 }
 
 #[tauri::command]

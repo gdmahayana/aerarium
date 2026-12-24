@@ -751,7 +751,7 @@
     </div>
   </div>
   {#if rekeningList.some(r => r.gaji) || /\bgaji\b/i.test(namaSub?.uraian ?? "")}
-    <a href="/anggaran/sub/{subId}/gaji" class="btn btn-ghost" style="font-size:12px;">Hitung gaji</a>
+    <a href="/alat/gaji" class="btn btn-ghost" style="font-size:12px;">Hitung gaji</a>
   {/if}
   <a href="/anggaran/sub/{subId}/sipd" class="btn btn-ghost" style="font-size:12px;">Lihat untuk SIPD</a>
   <button onclick={() => { showFormRekening = !showFormRekening; }} class="btn btn-primary" style="font-size:12px;">+ Rekening</button>
