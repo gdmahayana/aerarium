@@ -340,6 +340,23 @@ pub fn create_tables(conn: &Connection) -> Result<()> {
 
         CREATE INDEX IF NOT EXISTS idx_ancer_ancer_item ON ancer_ancer_item(ancer_ancer_id);
 
+        -- Isi satu sub kegiatan menurut ekspor Excel SIPD. Terpisah dari rencana, bukan rekam
+        -- dan bukan tag. Yang dipakai untuk mencocokkan adalah waktu_ekspor yang terbaru.
+        CREATE TABLE IF NOT EXISTS unggahan_sipd (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            anggaran_id INTEGER NOT NULL,
+            kode_sub_kegiatan TEXT NOT NULL,
+            uraian TEXT NOT NULL,
+            nama_berkas TEXT NOT NULL,
+            waktu_ekspor TEXT NOT NULL,
+            total REAL NOT NULL,
+            isi_json TEXT NOT NULL,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (anggaran_id) REFERENCES anggaran(id) ON DELETE CASCADE
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_unggahan_sipd ON unggahan_sipd(anggaran_id);
+
         -- Audit trail: setiap perubahan rincian tercatat
         CREATE TABLE IF NOT EXISTS jejak_rekam (
             id INTEGER PRIMARY KEY AUTOINCREMENT,

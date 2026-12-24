@@ -55,7 +55,10 @@ fn sel(row: &[Data], i: usize) -> String {
 }
 
 fn baca_harga(row: &[Data], i: usize) -> Option<f64> {
-    let c = row.get(i)?;
+    baca_nominal(row.get(i)?)
+}
+
+pub(super) fn baca_nominal(c: &Data) -> Option<f64> {
     if let Some(n) = c.get_float().or_else(|| c.get_int().map(|n| n as f64)) {
         return Some(n);
     }
