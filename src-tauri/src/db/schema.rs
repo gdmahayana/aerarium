@@ -380,6 +380,64 @@ pub fn create_tables(conn: &Connection) -> Result<()> {
             FOREIGN KEY (anggaran_id) REFERENCES anggaran(id) ON DELETE CASCADE
         );
 
+        -- Realisasi satu bulan menurut LPJ Administratif (SPJ Fungsional) SIPD, disalin apa adanya.
+        -- sd_lalu dan pagu juga dari laporan itu, sehingga jumlah sampai bulan terakhir tetap
+        -- benar walaupun laporan bulan sebelumnya belum diunggah.
+        CREATE TABLE IF NOT EXISTS realisasi_rekening (
+            anggaran_id INTEGER NOT NULL,
+            kode_sub_kegiatan TEXT NOT NULL,
+            kode_rekening TEXT NOT NULL,
+            bulan INTEGER NOT NULL CHECK(bulan BETWEEN 1 AND 12),
+            nominal REAL NOT NULL,
+            sd_lalu REAL NOT NULL,
+            pagu REAL NOT NULL,
+            uraian_sub_kegiatan TEXT NOT NULL,
+            uraian_rekening TEXT NOT NULL,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (anggaran_id, kode_sub_kegiatan, kode_rekening, bulan),
+            FOREIGN KEY (anggaran_id) REFERENCES anggaran(id) ON DELETE CASCADE
+        );
+
+        -- Kebutuhan setahun yang ditulis sendiri untuk menjaga kredit. Tanpa baris berarti
+        -- memakai perkiraan otomatis.
+        CREATE TABLE IF NOT EXISTS kebutuhan_rekening (
+            anggaran_id INTEGER NOT NULL,
+            kode_sub_kegiatan TEXT NOT NULL,
+            kode_rekening TEXT NOT NULL,
+            setahun REAL NOT NULL,
+            PRIMARY KEY (anggaran_id, kode_sub_kegiatan, kode_rekening),
+            FOREIGN KEY (anggaran_id) REFERENCES anggaran(id) ON DELETE CASCADE
+        );
+
+        -- Volume per item yang terpakai di satu bulan, dari lembar isian bidang. nilai NULL berarti
+        -- volume x harga. item_id tanpa foreign key dan letaknya ikut disimpan, supaya realisasi
+        -- tidak hilang bila itemnya dihapus dari anggaran.
+        CREATE TABLE IF NOT EXISTS realisasi_volume (
+            anggaran_id INTEGER NOT NULL,
+            item_id INTEGER NOT NULL,
+            bulan INTEGER NOT NULL CHECK(bulan BETWEEN 1 AND 12),
+            kode_sub_kegiatan TEXT NOT NULL,
+            kode_rekening TEXT NOT NULL,
+            uraian TEXT NOT NULL,
+            satuan TEXT NOT NULL,
+            volume REAL NOT NULL,
+            nilai REAL,
+            harga REAL NOT NULL,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (anggaran_id, item_id, bulan),
+            FOREIGN KEY (anggaran_id) REFERENCES anggaran(id) ON DELETE CASCADE
+        );
+
+        -- Bidang pelaksana sub kegiatan. Tanpa baris berarti mengikuti bawaan: program penunjang
+        -- dipegang sekretariat, dan yang lain belum ditentukan.
+        CREATE TABLE IF NOT EXISTS bidang_sub_kegiatan (
+            anggaran_id INTEGER NOT NULL,
+            kode_sub_kegiatan TEXT NOT NULL,
+            bidang TEXT NOT NULL,
+            PRIMARY KEY (anggaran_id, kode_sub_kegiatan),
+            FOREIGN KEY (anggaran_id) REFERENCES anggaran(id) ON DELETE CASCADE
+        );
+
         -- Usulan item SHS baru untuk diajukan, satu baris per berkas Excel
         CREATE TABLE IF NOT EXISTS usulan_shs (
             id INTEGER PRIMARY KEY AUTOINCREMENT,

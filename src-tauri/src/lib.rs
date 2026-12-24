@@ -793,6 +793,51 @@ fn export_anggaran_kas(anggaran_id: i64, output_path: String) -> Result<(), Stri
 }
 
 #[tauri::command]
+fn unggah_realisasi(anggaran_id: i64, paths: Vec<String>) -> Result<Vec<usize>, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::realisasi::unggah(&conn, anggaran_id, &paths)
+}
+
+#[tauri::command]
+fn hapus_realisasi(anggaran_id: i64, bulan: usize) -> Result<(), String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::realisasi::hapus(&conn, anggaran_id, bulan)
+}
+
+#[tauri::command]
+fn simpan_kebutuhan_rekening(anggaran_id: i64, kode_sub: String, kode_rekening: String, setahun: Option<f64>) -> Result<(), String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::realisasi::simpan_kebutuhan(&conn, anggaran_id, &kode_sub, &kode_rekening, setahun)
+}
+
+#[tauri::command(async)]
+fn get_kredit(anggaran_id: i64) -> Result<commands::realisasi::DaftarKredit, String> {
+    baca(|conn| commands::realisasi::daftar(conn, anggaran_id))
+}
+
+#[tauri::command(async)]
+fn get_realisasi_volume(anggaran_id: i64, bulan: usize) -> Result<commands::realisasi_volume::DaftarVolume, String> {
+    baca(|conn| commands::realisasi_volume::daftar(conn, anggaran_id, bulan))
+}
+
+#[tauri::command]
+fn atur_bidang_sub_kegiatan(anggaran_id: i64, kode_sub: Vec<String>, bidang: String) -> Result<(), String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::realisasi_volume::atur_bidang(&conn, anggaran_id, &kode_sub, &bidang)
+}
+
+#[tauri::command(async)]
+fn buat_lembar_volume(anggaran_id: i64, bulan: usize, folder: String) -> Result<Vec<String>, String> {
+    baca(|conn| commands::realisasi_volume::buat_lembar(conn, anggaran_id, bulan, &folder))
+}
+
+#[tauri::command]
+fn masukkan_lembar_volume(anggaran_id: i64, paths: Vec<String>) -> Result<Vec<commands::realisasi_volume::LembarMasuk>, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::realisasi_volume::masukkan(&conn, anggaran_id, &paths)
+}
+
+#[tauri::command]
 fn periksa_ekspor_sipd(anggaran_id: i64, paths: Vec<String>) -> Result<Vec<commands::cocokkan_sipd::PeriksaBerkas>, String> {
     let conn = db::init_db().map_err(|e| e.to_string())?;
     commands::cocokkan_sipd::periksa(&conn, anggaran_id, &paths)
@@ -1156,6 +1201,14 @@ pub fn run() {
             export_anggaran_kas,
             periksa_nominal_gaji,
             terapkan_nominal_gaji,
+            unggah_realisasi,
+            hapus_realisasi,
+            simpan_kebutuhan_rekening,
+            get_kredit,
+            get_realisasi_volume,
+            atur_bidang_sub_kegiatan,
+            buat_lembar_volume,
+            masukkan_lembar_volume,
             periksa_ekspor_sipd,
             simpan_ekspor_sipd,
             hapus_ekspor_sipd,
