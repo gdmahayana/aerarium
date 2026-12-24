@@ -298,7 +298,7 @@ pub(super) mod tests {
         if baris.last().is_some_and(|b| b.0 == "Jumlah") {
             ws.write_string(12 + baris.len() as u32 + 3, 0, "5").unwrap();
         }
-        let path = std::env::temp_dir().join(format!("aerarium-{}-{nama}.xlsx", std::process::id()));
+        let path = std::env::temp_dir().join(format!("aerarium-ekspor-{}-{nama}.xlsx", std::process::id()));
         buku.save(&path).unwrap();
         path.to_string_lossy().into_owned()
     }

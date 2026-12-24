@@ -3,8 +3,9 @@
   import type { HTMLInputAttributes } from "svelte/elements";
   import { bacaAngka, bacaTempelan, rapikanKetikan, tulisAngka } from "$lib/angka";
 
-  /** Isian nominal dengan titik ribuan. `value` berisi angka biasa, mis. "12500000.5". */
-  let { value = $bindable(""), ...sisa }: { value?: string } & Omit<HTMLInputAttributes, "value" | "type"> = $props();
+  /** Isian nominal dengan titik ribuan. `value` berisi angka biasa, mis. "12500000.5".
+      `awalan` dikosongkan untuk persen atau jumlah kali. */
+  let { value = $bindable(""), awalan = "Rp", ...sisa }: { value?: string; awalan?: string } & Omit<HTMLInputAttributes, "value" | "type"> = $props();
 
   let teks = $state("");
   // Hanya ikut berubah bila nilainya diisi dari luar, supaya ketikan tidak terganggu
@@ -38,7 +39,7 @@
 </script>
 
 <div class="rupiah">
-  <span aria-hidden="true">Rp</span>
+  <span aria-hidden="true">{awalan}</span>
   <input {...sisa} class="input" type="text" inputmode="decimal" autocomplete="off" value={teks} oninput={ketik} onpaste={tempel} />
 </div>
 

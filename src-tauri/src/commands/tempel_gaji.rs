@@ -1,17 +1,16 @@
-//! Isi rincian gaji dan TPP dari tabel Excel yang ditempel, satu nominal per rekening.
-//!
-//! Hitungannya sendiri (cadangan, jumlah pembayaran, iuran) tetap di Excel, karena aturannya
-//! bisa berganti tiap tahun. Yang dibaca hanya jumlah per rekening, tanpa data pegawai.
+//! Isi rincian gaji dan TPP, satu nominal setahun per rekening. Nominalnya berasal dari
+//! hitungan yang diketik (rumusnya di `src/lib/gaji.ts`) atau dari tabel Excel yang ditempel.
+//! Yang disimpan hanya jumlah per rekening, tanpa data pegawai.
 
 use std::collections::{HashMap, HashSet};
 
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 use super::ancer_ancer::baca_nominal;
 use super::nomenklatur::rapikan;
 use super::rekening::nama_bawaan;
-use super::tautan_shs::rekening_gaji;
+use super::tautan_shs::{rekening_gaji, REKENING_GAJI};
 use super::{rekening, rincian, ruang_kerja};
 use crate::models::rincian::TambahRincianItemInput;
 
@@ -142,11 +141,61 @@ pub fn periksa(conn: &Connection, ask_id: i64, nominal: &[NominalGaji]) -> Hasil
 pub fn terapkan(conn: &Connection, ask_id: i64, nominal: &[NominalGaji]) -> Hasil<HasilGaji> {
     let tx = conn.unchecked_transaction().map_err(e)?;
     let anggaran_id = anggaran(&tx, ask_id)?;
-    ruang_kerja::amankan(&tx, anggaran_id, "Sebelum menempel nominal gaji")?;
+    ruang_kerja::amankan(&tx, anggaran_id, "Sebelum mengisi nominal gaji")?;
     let hasil = isi_rincian(&tx, ask_id, nominal)?;
-    ruang_kerja::amankan(&tx, anggaran_id, "Tempel nominal gaji")?;
+    ruang_kerja::amankan(&tx, anggaran_id, "Isi nominal gaji")?;
     tx.commit().map_err(e)?;
     Ok(hasil)
+}
+
+#[derive(Debug, Serialize)]
+pub struct HitunganGaji {
+    /// Semua rekening gaji sampai sub rincian objek di Master Data
+    pub rekening: Vec<BarisTempelan>,
+    pub isi: Option<serde_json::Value>,
+}
+
+fn anggaran_dan_kode(conn: &Connection, ask_id: i64) -> Hasil<(i64, String)> {
+    conn.query_row(
+        "SELECT ask.anggaran_id, m.kode FROM anggaran_sub_kegiatan ask
+         JOIN master_sub_kegiatan m ON m.id = ask.master_sub_kegiatan_id WHERE ask.id = ?1",
+        [ask_id],
+        |r| Ok((r.get(0)?, r.get(1)?)),
+    )
+    .map_err(e)
+}
+
+pub fn get_hitungan(conn: &Connection, ask_id: i64) -> Hasil<HitunganGaji> {
+    let (anggaran_id, kode) = anggaran_dan_kode(conn, ask_id)?;
+    let rekening = conn
+        .prepare(&format!("SELECT kode, uraian FROM rekening r WHERE {REKENING_GAJI} ORDER BY kode"))
+        .and_then(|mut s| {
+            s.query_map([], |r| Ok(BarisTempelan { kode: r.get(0)?, uraian: r.get(1)? }))?.collect::<rusqlite::Result<Vec<_>>>()
+        })
+        .map_err(e)?;
+    let isi: Option<String> = conn
+        .query_row(
+            "SELECT isi_json FROM hitungan_gaji WHERE anggaran_id = ?1 AND kode_sub_kegiatan = ?2",
+            params![anggaran_id, kode],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(e)?;
+    Ok(HitunganGaji {
+        rekening: rekening.into_iter().filter(|r| r.kode.split('.').count() == 6).collect(),
+        isi: isi.map(|j| serde_json::from_str(&j)).transpose().map_err(e)?,
+    })
+}
+
+pub fn simpan_hitungan(conn: &Connection, ask_id: i64, isi: &serde_json::Value) -> Hasil<()> {
+    let (anggaran_id, kode) = anggaran_dan_kode(conn, ask_id)?;
+    conn.execute(
+        "INSERT INTO hitungan_gaji (anggaran_id, kode_sub_kegiatan, isi_json) VALUES (?1, ?2, ?3)
+         ON CONFLICT (anggaran_id, kode_sub_kegiatan) DO UPDATE SET isi_json = excluded.isi_json",
+        params![anggaran_id, kode, isi.to_string()],
+    )
+    .map_err(e)?;
+    Ok(())
 }
 
 fn anggaran(conn: &Connection, ask_id: i64) -> Hasil<i64> {
@@ -394,5 +443,17 @@ mod tests {
         assert!(h.baris[0].catatan.as_ref().unwrap().contains("2 item"));
         assert_eq!(h.di_luar_tempelan.iter().map(|b| (b.kode.as_str(), b.sekarang)).collect::<Vec<_>>(), [(B, 1200.0)]);
         assert!(periksa(&conn, 1, &[n("5.1.02.01.001.00024", 1.0)]).is_err());
+    }
+
+    #[test]
+    fn isian_hitungan_tersimpan_per_sub_kegiatan() {
+        let conn = db();
+        conn.execute("INSERT INTO rekening (kode, uraian, level) VALUES ('5.1.01.01.001', 'Induk', 5)", []).unwrap();
+        let awal = get_hitungan(&conn, 1).unwrap();
+        assert!(awal.isi.is_none());
+        assert_eq!(awal.rekening.iter().map(|r| r.kode.as_str()).collect::<Vec<_>>(), [A, B]);
+        simpan_hitungan(&conn, 1, &serde_json::json!({"kali": 13})).unwrap();
+        simpan_hitungan(&conn, 1, &serde_json::json!({"kali": 14})).unwrap();
+        assert_eq!(get_hitungan(&conn, 1).unwrap().isi.unwrap()["kali"], 14);
     }
 }
