@@ -78,7 +78,7 @@
   // Halaman lain yang memakai isi ruang kerja cukup penanda saat isinya uji coba.
   // Halaman Anggaran menyebut uji cobanya sendiri di kartu Langkah berikutnya
   // Anggaran kas mengikuti DPA atau anggaran utama, jadi uji coba tidak memengaruhinya
-  let halamanAnggaran = $derived(!halamanIsi && $page.url.pathname !== "/anggaran/kas" && ($page.url.pathname.startsWith("/anggaran/") || $page.url.pathname === "/alat/gaji"));
+  let halamanAnggaran = $derived(!halamanIsi && $page.url.pathname !== "/anggaran/kas" && ($page.url.pathname.startsWith("/anggaran/") || ["/alat/gaji", "/alat/prakiraan-maju"].includes($page.url.pathname)));
 
   function toggleTheme() {
     theme = theme === "dark" ? "light" : "dark";
@@ -107,6 +107,7 @@
       label: "Alat Bantu",
       items: [
         { href: "/alat/gaji", label: "Gaji & TPP", ikon: "M3 6h18v12H3zM12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM6 9h.01M18 15h.01" },
+        { href: "/alat/prakiraan-maju", label: "Prakiraan Maju", ikon: "M4 17l6-6 4 4 6-8M15 7h5v5" },
         { href: "/alat/usulan-shs", label: "Usulan SHS", ikon: "M6 3h9l4 4v14H6zM15 3v4h4M12.5 11v6M9.5 14h6" },
       ],
     },
