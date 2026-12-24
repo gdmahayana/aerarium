@@ -15,6 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use super::rekening::uraian_tampil;
 use super::{anggaran, pergeseran, ruang_kerja};
+use crate::models::ruang_kerja::Isi;
 
 type Hasil<T> = Result<T, String>;
 pub type Bulanan = [f64; 12];
@@ -107,11 +108,11 @@ fn per_baris(sub: &[Sub]) -> PerBaris {
         .collect()
 }
 
-/// Sub kegiatan dan rekening dari tag resmi terakhir, atau dari anggaran utama sebelum ada DPA.
-fn baca_dasar(conn: &Connection, anggaran_id: i64) -> Hasil<(Dasar, Vec<Sub>)> {
+/// Isi tag resmi terakhir, atau anggaran utama sebelum ada DPA.
+pub(super) fn isi_dasar(conn: &Connection, anggaran_id: i64) -> Hasil<(Dasar, Isi)> {
     // Penetapan format lama hanya berisi total per sub kegiatan, jadi tidak bisa dibagi per rekening
     let resmi = pergeseran::asal(conn, anggaran_id)?.filter(|p| p.sampai_item);
-    let (dasar, isi) = match resmi {
+    Ok(match resmi {
         Some(p) => {
             let isi = ruang_kerja::dari_json(&anggaran::get_penetapan_json(conn, p.id)?)?;
             (Dasar { nama: p.nama, penetapan_id: Some(p.id), tanggal: p.dasar.tanggal }, isi)
@@ -120,7 +121,11 @@ fn baca_dasar(conn: &Connection, anggaran_id: i64) -> Hasil<(Dasar, Vec<Sub>)> {
             let isi = ruang_kerja::isi_utama(conn, anggaran_id)?;
             (Dasar { nama: "Anggaran utama".into(), penetapan_id: None, tanggal: None }, isi)
         }
-    };
+    })
+}
+
+fn baca_dasar(conn: &Connection, anggaran_id: i64) -> Hasil<(Dasar, Vec<Sub>)> {
+    let (dasar, isi) = isi_dasar(conn, anggaran_id)?;
     let mut sub: Vec<Sub> = Vec::new();
     for s in isi.sub_kegiatan {
         // Rekening yang sama bisa muncul lebih dari sekali di satu sub kegiatan

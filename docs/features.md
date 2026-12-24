@@ -282,6 +282,25 @@ Status: ✅
 - Isi sekarang disalin ke `aerarium.db.sebelum-pulih-...` sebelum diganti, jadi pemulihan
   bisa dibatalkan dari daftar salinan otomatis
 
+### Penjagaan Kredit
+Status: ✅
+
+- Unggah LPJ Administratif (SPJ Fungsional) bulanan dari SIPD, satu berkas Excel per bulan
+- Realisasi dan sisa pagu tiap rekening di semua sub kegiatan
+- Rekening yang akan kurang: gaji dari rencana di Gaji & TPP, belanja rutin dari rata-ratanya,
+  dan yang lain dari kebutuhan setahun yang ditulis sendiri
+- Pagu bisa dibaca dari laporan SIPD atau dari rincian yang sedang dibuka, termasuk uji coba
+- Hanya nominal, karena laporan SIPD tidak memuat volume
+
+### Realisasi Volume
+Status: ✅
+
+- Satu lembar Excel per bidang per bulan, berisi item dari sub kegiatan yang dipegangnya
+- Bidang mengisi volume yang terpakai, dan nilai dibayar bila berbeda dari volume x harga
+- Lembar yang dimasukkan kembali memperlihatkan sisa volume tiap item dan item yang melebihinya
+- Nilainya dicocokkan per rekening dengan LPJ bulan yang sama
+- Rekening gaji tidak ikut
+
 ### Validasi Kesesuaian Barang dan Rekening
 Status: 🔮 v0.3.x
 

@@ -10,6 +10,7 @@
     adalahTpp, bacaIsian, daftarPeriode, hitungGaji, hitunganPeriode, ISIAN_BAWAAN, jagaKredit, PILIHAN_BULAN,
     rencanaPeriode, teruskan, usulanThr, type IsianGaji,
   } from "$lib/gaji";
+  import { isiRealisasiGaji, namaBulan as namaBulanKe, type DaftarKredit } from "$lib/kredit";
   import InputRupiah from "$lib/components/InputRupiah.svelte";
   import Modal from "$lib/components/Modal.svelte";
 
@@ -174,6 +175,18 @@
     finally { sibuk = false; }
   }
 
+  /** Isi yang sudah ada untuk bulan yang laporannya tersimpan diganti menurut laporan itu */
+  async function ambilLaporan() {
+    sibuk = true;
+    try {
+      const bulan = isiRealisasiGaji(isi, await invoke<DaftarKredit>("get_kredit", { anggaranId }));
+      if (!bulan.length) throw "Belum ada laporan yang memuat rekening gaji. Unggah dulu di Penjagaan Kredit.";
+      await simpan();
+      toast.success(`Realisasi ${bulan.map(namaBulanKe).join(", ")} diisi dari laporan SIPD.`);
+    } catch (e) { toast.error(String(e)); }
+    finally { sibuk = false; }
+  }
+
   function bukaTempel() {
     tempelan = null;
     teks = "";
@@ -273,7 +286,12 @@
         {#each daftarSub as s}<option value={s.id}>{s.kode} {s.uraian}</option>{/each}
       </select>
     {/if}
-    {#if tab === "rencana" || tab === "realisasi"}<button class="btn btn-ghost tempel" onclick={bukaTempel}>Tempel dari Excel</button>{/if}
+    {#if tab === "rencana" || tab === "realisasi"}
+      <div class="aksi tempel">
+        {#if tab === "realisasi"}<button class="btn btn-ghost" disabled={sibuk} onclick={ambilLaporan}>Ambil dari laporan SIPD</button>{/if}
+        <button class="btn btn-ghost" onclick={bukaTempel}>Tempel dari Excel</button>
+      </div>
+    {/if}
   </div>
 
   <!-- Isian tersimpan setiap kali pindah kotak -->
