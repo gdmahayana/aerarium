@@ -7,7 +7,7 @@
   import { tulisAngka } from "$lib/angka";
   import {
     adalahTpp, bacaIsian, daftarPeriode, hitungGaji, hitunganPeriode, ISIAN_BAWAAN, jagaKredit, PILIHAN_BULAN,
-    rencanaPeriode, teruskan, type IsianGaji,
+    rencanaPeriode, teruskan, usulanThr, type IsianGaji,
   } from "$lib/gaji";
   import InputRupiah from "$lib/components/InputRupiah.svelte";
   import Modal from "$lib/components/Modal.svelte";
@@ -63,6 +63,8 @@
 
   const sub = $derived(daftarSub.find(s => s.id === subId) ?? null);
   const periode = $derived(daftarPeriode(isi));
+  const usulan = $derived(usulanThr(isi.tahun));
+  const namaBulan = (id: string) => PILIHAN_BULAN.find(b => b.id === id)?.nama;
   const hitungan = $derived(rekening.map(r => ({ ...r, ...hitungGaji(r.kode, isi) })));
   const pagu = $derived(new Map(terisi?.di_luar_tempelan.map(b => [b.kode, b.sekarang])));
   const totalSesudah = $derived(
@@ -117,11 +119,11 @@
 
   onMount(async () => {
     try {
-      const tahun = (await invoke<{ id: number; aktif: boolean }[]>("get_tahun_anggaran")).find(t => t.aktif);
+      const tahun = (await invoke<{ id: number; tahun: number; aktif: boolean }[]>("get_tahun_anggaran")).find(t => t.aktif);
       if (!tahun) return;
       const { id } = await invoke<{ id: number }>("get_anggaran", { tahunAnggaranId: tahun.id });
       const h = await invoke<{ rekening: typeof rekening; sub: Sub[]; isi: Record<string, unknown> | null }>("get_hitungan_gaji", { anggaranId: id });
-      isi = bacaIsian(h.isi);
+      isi = bacaIsian(h.isi, tahun.tahun);
       rekening = h.rekening;
       daftarSub = h.sub;
       subId = h.sub[0]?.id ?? null;
@@ -274,9 +276,16 @@
       <div class="card isian">
         <div class="kotak">
           {#each PERSEN as p}<label>{p.label}<InputRupiah awalan="" bind:value={isi[p.kunci]} /></label>{/each}
-          <label>THR dibayar<select class="input" bind:value={isi.thr_bulan}>{#each PILIHAN_BULAN as b}<option value={b.id}>{b.nama}</option>{/each}</select></label>
+          <label>THR dibayar<select class="input" bind:value={isi.thr_bulan}><option value="auto">{usulan ? `Otomatis (${namaBulan(usulan.bulan)})` : "Belum dipilih (Maret)"}</option>{#each PILIHAN_BULAN as b}<option value={b.id}>{b.nama}</option>{/each}</select></label>
           <label>Gaji ke-13 dibayar<select class="input" bind:value={isi.g13_bulan}>{#each PILIHAN_BULAN as b}<option value={b.id}>{b.nama}</option>{/each}</select></label>
         </div>
+        <p class="info thr">
+          {#if usulan}
+            Idul Fitri {isi.tahun} {usulan.perkiraan ? "diperkirakan" : "ditetapkan"} {usulan.idul_fitri.toLocaleDateString("id-ID", { day: "numeric", month: "long" })}. THR paling cepat dibayar 10 hari kerja sebelumnya, jadi bulan yang diusulkan {namaBulan(usulan.bulan)}. Pilih bulan lain kalau dibayar di bulan lain.
+          {:else}
+            Tanggal Idul Fitri {isi.tahun} belum ada di aplikasi, jadi pilih sendiri bulan THR.
+          {/if}
+        </p>
         <details>
           <summary>Tarif iuran</summary>
           <div class="kotak">
@@ -454,6 +463,7 @@
   .dipilih { background: var(--surface-2); color: var(--text); border-color: var(--accent); }
   .isian { padding: 16px; margin-bottom: 12px; }
   .info { font-size: 13px; color: var(--text-2); }
+  .thr { margin-top: 12px; }
   .jarak { margin: 12px 0; }
   .kosong { padding: 40px; text-align: center; }
   .kosong .btn { margin-top: 12px; }

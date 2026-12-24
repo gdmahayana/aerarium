@@ -6,16 +6,46 @@
 const BULAN = ["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"];
 export const PILIHAN_BULAN = BULAN.map((nama, i) => ({ id: String(i + 1), nama }));
 
+/**
+ * Idul Fitri per tahun. 2026 dan 2027 dari SKB libur nasional; sesudahnya perkiraan kalender
+ * Umm al-Qura yang bisa bergeser sehari dari penetapan pemerintah. Tahun 2033 punya dua
+ * Idul Fitri, dan yang dipakai yang pertama.
+ */
+const IDUL_FITRI: Record<number, string> = {
+  2026: "2026-03-21", 2027: "2027-03-10", 2028: "2028-02-26", 2029: "2029-02-14", 2030: "2030-02-04",
+  2031: "2031-01-24", 2032: "2032-01-14", 2033: "2033-01-03", 2034: "2034-12-12", 2035: "2035-12-01",
+};
+const TAHUN_RESMI = 2027;
+
+/**
+ * Usulan bulan THR: bulan dari hari paling cepat THR boleh dibayar, yaitu 10 hari kerja sebelum
+ * Idul Fitri (PP 9/2026 pasal 14). Libur lain tidak dihitung, jadi tanggalnya perkiraan.
+ */
+export function usulanThr(tahun: number): { bulan: string; idul_fitri: Date; perkiraan: boolean } | null {
+  if (!IDUL_FITRI[tahun]) return null;
+  const idul_fitri = new Date(`${IDUL_FITRI[tahun]}T00:00:00`);
+  const hari = new Date(idul_fitri);
+  for (let sisa = 10; sisa > 0;) {
+    hari.setDate(hari.getDate() - 1);
+    if (hari.getDay() % 6 !== 0) sisa--;
+  }
+  // THR tahun ini memakai anggaran tahun ini, jadi tidak mundur ke Desember
+  const bulan = hari.getFullYear() < tahun ? 1 : hari.getMonth() + 1;
+  return { bulan: String(bulan), idul_fitri, perkiraan: tahun > TAHUN_RESMI };
+}
+
 type PerPeriode = Record<string, Record<string, string>>;
 
 export interface IsianGaji {
-  versi: 2;
+  versi: 3;
+  /** Tahun anggarannya, untuk mengusulkan bulan THR */
+  tahun: number;
   /** THR dan gaji ketiga belas dalam persen dari sekali bayar */
   thr_gaji: string;
   thr_tpp: string;
   g13_gaji: string;
   g13_tpp: string;
-  /** Bulan pembayarannya, "1" sampai "12" */
+  /** Bulan pembayarannya, "1" sampai "12". THR juga bisa "auto", mengikuti Idul Fitri. */
   thr_bulan: string;
   g13_bulan: string;
   cadangan_gaji: string;
@@ -35,8 +65,8 @@ export interface IsianGaji {
 }
 
 export const ISIAN_BAWAAN: IsianGaji = {
-  versi: 2,
-  thr_gaji: "100", thr_tpp: "100", g13_gaji: "100", g13_tpp: "100", thr_bulan: "3", g13_bulan: "6",
+  versi: 3, tahun: 0,
+  thr_gaji: "100", thr_tpp: "100", g13_gaji: "100", g13_tpp: "100", thr_bulan: "auto", g13_bulan: "6",
   cadangan_gaji: "2.5", cadangan_tpp: "2.5",
   tarif_kesehatan: "4", tarif_kecelakaan: "0.24", tarif_kematian: "0.72",
   kesehatan_tpp_pns: "", kesehatan_tpp_pppk: "",
@@ -49,11 +79,17 @@ const persen = (dasar: number, tarif: string) => Math.round((dasar * (angka(tari
 export const adalahTpp = (kode: string) => kode.startsWith("5.1.01.02");
 export const adalahIuran = (kode: string) => /^5\.1\.01\.01\.(009|010|011)\./.test(kode);
 
-/** Isian versi pertama memakai jumlah kali bayar, dan PPh-nya diisi sejumlah setahun. */
-export function bacaIsian(simpanan: Record<string, unknown> | null): IsianGaji {
-  const bawaan = structuredClone(ISIAN_BAWAAN);
+/**
+ * Versi 1 memakai jumlah kali bayar, dan PPh-nya diisi sejumlah setahun. Versi 2 selalu mulai
+ * dari THR di bulan Maret, jadi Maret di sana dianggap belum dipilih.
+ */
+export function bacaIsian(simpanan: Record<string, unknown> | null, tahun: number): IsianGaji {
+  const bawaan = { ...structuredClone(ISIAN_BAWAAN), tahun };
   if (!simpanan) return bawaan;
-  if (simpanan.versi === 2) return { ...bawaan, ...simpanan };
+  if (simpanan.versi === 3) return { ...bawaan, ...simpanan, tahun };
+  if (simpanan.versi === 2) {
+    return { ...bawaan, ...simpanan, versi: 3, tahun, thr_bulan: simpanan.thr_bulan === "3" ? "auto" : String(simpanan.thr_bulan) };
+  }
   const { kali_gaji, kali_tpp, kali_iuran: _, ...lama } = simpanan as Record<string, any>;
   const isi: IsianGaji = { ...bawaan, ...lama };
   const tambahan = (kali: string | undefined, ke: number) => (Number(kali ?? 14) >= 12 + ke ? "100" : "0");
@@ -75,11 +111,16 @@ export function bacaIsian(simpanan: Record<string, unknown> | null): IsianGaji {
 
 export interface Periode { id: string; nama: string; }
 
+/** Bulan THR yang berlaku. Tahun di luar daftar Idul Fitri memakai Maret sampai dipilih sendiri. */
+export const bulanThr = (isi: IsianGaji) =>
+  isi.thr_bulan === "auto" ? usulanThr(isi.tahun)?.bulan ?? "3" : isi.thr_bulan;
+
 /** Bulan-bulan menurut urutan bayar, dengan THR dan gaji ketiga belas sesudah bulannya. */
 export function daftarPeriode(isi: IsianGaji): Periode[] {
+  const thr = bulanThr(isi);
   return PILIHAN_BULAN.flatMap(b => [
     b,
-    ...(isi.thr_bulan === b.id ? [{ id: "thr", nama: "THR" }] : []),
+    ...(thr === b.id ? [{ id: "thr", nama: "THR" }] : []),
     ...(isi.g13_bulan === b.id ? [{ id: "g13", nama: "Gaji ke-13" }] : []),
   ]);
 }
