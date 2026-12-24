@@ -253,6 +253,16 @@ Status: 🔮 v0.3.x
 - Pemeriksaan integritas database
 - Export arsip lengkap
 
+### Penjagaan Kredit
+Status: ✅
+
+- Unggah LPJ Administratif (SPJ Fungsional) bulanan dari SIPD, satu berkas Excel per bulan
+- Realisasi dan sisa pagu tiap rekening di semua sub kegiatan
+- Rekening yang akan kurang: gaji dari rencana di Gaji & TPP, belanja rutin dari rata-ratanya,
+  dan yang lain dari kebutuhan setahun yang ditulis sendiri
+- Pagu bisa dibaca dari laporan SIPD atau dari rincian yang sedang dibuka, termasuk uji coba
+- Hanya nominal, karena laporan SIPD tidak memuat volume
+
 ### Validasi Kesesuaian Barang dan Rekening
 Status: 🔮 v0.3.x
 

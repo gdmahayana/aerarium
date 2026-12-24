@@ -95,6 +95,12 @@
       ],
     },
     {
+      label: "Pelaksanaan",
+      items: [
+        { href: "/anggaran/kredit", label: "Penjagaan Kredit", ikon: "M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6zM9 12l2 2 4-4" },
+      ],
+    },
+    {
       label: "Alat Bantu",
       items: [
         { href: "/alat/gaji", label: "Gaji & TPP", ikon: "M3 6h18v12H3zM12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM6 9h.01M18 15h.01" },
