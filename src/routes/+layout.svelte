@@ -8,6 +8,7 @@
   import { afterNavigate, goto } from "$app/navigation";
   import BilahKerja from "$lib/components/BilahKerja.svelte";
   import { adaDpa, ujiCobaAktif, segarkanUjiCobaAktif } from "$lib/stores/ruang-kerja";
+  import { cadanganTerakhir, segarkanCadangan, umurCadangan } from "$lib/stores/cadangan";
   import { invoke } from "@tauri-apps/api/core";
 
   let { children } = $props();
@@ -55,6 +56,7 @@
     // Halaman Tahun Anggaran memberi tahu bila daftar/tahun aktif berubah
     const segarkan = () => muatTahun();
     window.addEventListener("tahun-berubah", segarkan);
+    segarkanCadangan().catch(console.error);
     const saved = localStorage.getItem("aerarium-theme") || "dark";
     theme = saved as "dark"|"light";
     document.documentElement.setAttribute("data-theme", saved);
@@ -75,7 +77,8 @@
 
   // Halaman lain yang memakai isi ruang kerja cukup penanda saat isinya uji coba.
   // Halaman Anggaran menyebut uji cobanya sendiri di kartu Langkah berikutnya
-  let halamanAnggaran = $derived(!halamanIsi && ($page.url.pathname.startsWith("/anggaran/") || $page.url.pathname === "/alat/gaji"));
+  // Anggaran kas mengikuti DPA atau anggaran utama, jadi uji coba tidak memengaruhinya
+  let halamanAnggaran = $derived(!halamanIsi && $page.url.pathname !== "/anggaran/kas" && ($page.url.pathname.startsWith("/anggaran/") || $page.url.pathname === "/alat/gaji"));
 
   function toggleTheme() {
     theme = theme === "dark" ? "light" : "dark";
@@ -97,6 +100,7 @@
     {
       label: "Pelaksanaan",
       items: [
+        { href: "/anggaran/kas", label: "Anggaran Kas", ikon: "M4 5h16v15H4zM4 10h16M8 3v4M16 3v4M8 15h8" },
         { href: "/anggaran/kredit", label: "Penjagaan Kredit", ikon: "M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6zM9 12l2 2 4-4" },
       ],
     },
@@ -172,6 +176,14 @@
       {/each}
     </nav>
 
+    <a href="/cadangan" class="nav-item tautan-cadangan {$page.url.pathname === '/cadangan' ? 'active' : ''}" aria-current={$page.url.pathname === "/cadangan" ? "page" : undefined}>
+      <span>Cadangan data</span>
+      {#if $cadanganTerakhir !== undefined}
+        {@const umur = umurCadangan($cadanganTerakhir)}
+        <span class="umur-cadangan" class:perlu={umur.perlu}>{umur.teks}</span>
+      {/if}
+    </a>
+
     <div style="padding:12px 16px; border-top:1px solid var(--border); display:flex; align-items:center; justify-content:space-between;">
       <div style="font-size:11px; color:var(--text-3); font-weight:500;">v0.4.0-dev · AGPL-3.0</div>
       <button
@@ -203,3 +215,10 @@
 </div>
 <Toast />
 <ConfirmDialog />
+
+<style>
+  .tautan-cadangan { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 0 8px 8px; }
+  .umur-cadangan { font-size: 11px; font-weight: 500; color: var(--text-3); }
+  /* Bilah samping gelap di kedua tema, jadi warnanya tidak ikut --warning tema terang */
+  .umur-cadangan.perlu { color: #fbbf24; }
+</style>

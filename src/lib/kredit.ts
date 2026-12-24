@@ -1,5 +1,5 @@
 /** Perkiraan kecukupan pagu tiap rekening sampai akhir tahun, dari LPJ bulanan SIPD. */
-import { daftarPeriode, hitungGaji, PILIHAN_BULAN, rencanaPeriode, type IsianGaji } from "$lib/gaji";
+import { daftarPeriode, hitungGaji, PILIHAN_BULAN, rencanaKas, type IsianGaji } from "$lib/gaji";
 
 export interface Kredit {
   kode_sub: string; uraian_sub: string; kode: string; uraian: string;
@@ -62,13 +62,7 @@ export function jaga(k: Kredit, pagu: number, terakhir: number, gaji: IsianGaji 
   let dasar: Dasar = "belum";
   if (terakhir >= 12) [sisa, dasar] = [[], "selesai"];
   else if (gaji && adalahGaji(k.kode) && hitungGaji(k.kode, gaji).kebutuhan !== null) {
-    sisa = Array(12 - terakhir).fill(0);
-    let bulan = 0;
-    for (const p of daftarPeriode(gaji)) {
-      // THR dan gaji ke-13 mengikuti bulan yang mendahuluinya di daftar
-      if (/^\d+$/.test(p.id)) bulan = Number(p.id);
-      if (bulan > terakhir) sisa[bulan - terakhir - 1] += rencanaPeriode(k.kode, p.id, gaji) ?? 0;
-    }
+    sisa = rencanaKas(k.kode, gaji).slice(terakhir);
     dasar = "gaji";
   } else if (rutin(k.bulan)) {
     const gajian = adalahGaji(k.kode);

@@ -1,0 +1,148 @@
+use super::tests::{angka, db_v9};
+use super::*;
+use crate::commands::cadangan::{cadangkan, info, periksa, pulihkan, terakhir};
+
+/// Folder uji berisi database hidup dengan satu tahun anggaran; terhapus sendiri di akhir uji.
+struct Uji {
+    dir: PathBuf,
+    db: PathBuf,
+}
+
+impl Uji {
+    fn baru(nama: &str) -> (Self, Connection) {
+        let dir = std::env::temp_dir().join(format!("aerarium-cadangan-{nama}-{}", std::process::id()));
+        std::fs::remove_dir_all(&dir).ok();
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = dir.join("aerarium.db");
+        let conn = Connection::open(&db).unwrap();
+        siapkan(&conn, Some(&db)).unwrap();
+        isi_tahun(&conn, 2027);
+        (Self { dir, db }, conn)
+    }
+
+    fn file(&self) -> Vec<String> {
+        let mut nama: Vec<_> = std::fs::read_dir(&self.dir)
+            .unwrap()
+            .map(|b| b.unwrap().file_name().into_string().unwrap())
+            .collect();
+        nama.sort();
+        nama
+    }
+}
+
+impl Drop for Uji {
+    fn drop(&mut self) {
+        std::fs::remove_dir_all(&self.dir).ok();
+    }
+}
+
+fn isi_tahun(conn: &Connection, tahun: i64) {
+    conn.execute("INSERT INTO tahun_anggaran (tahun, aktif) VALUES (?1, 0)", [tahun]).unwrap();
+}
+
+fn tahun(conn: &Connection) -> Vec<i64> {
+    let mut s = conn.prepare("SELECT tahun FROM tahun_anggaran ORDER BY tahun").unwrap();
+    s.query_map([], |r| r.get(0)).unwrap().map(|r| r.unwrap()).collect()
+}
+
+#[test]
+fn cadangan_mengembalikan_isi_dan_menyimpan_isi_sebelumnya() {
+    let (uji, mut conn) = Uji::baru("pulang-pergi");
+    let tujuan = uji.dir.join("cadangan 'saya'.db");
+    assert!(terakhir(&uji.db).is_none());
+    let catat = cadangkan(&conn, &uji.db, &tujuan).unwrap();
+    assert_eq!(terakhir(&uji.db), Some(catat));
+
+    isi_tahun(&conn, 2028);
+    let isi = periksa(&tujuan, &uji.db).unwrap();
+    assert_eq!(isi.tahun.iter().map(|t| t.tahun).collect::<Vec<_>>(), [2027]);
+    assert_eq!(tahun(&conn), [2027, 2028], "periksa tidak mengubah data");
+
+    let sebelum = pulihkan(&mut conn, &tujuan, &uji.db).unwrap();
+    assert_eq!(tahun(&conn), [2027]);
+    assert_eq!(tahun(&Connection::open(&uji.db).unwrap()), [2027]);
+    assert_eq!(tahun(&Connection::open(&sebelum).unwrap()), [2027, 2028]);
+
+    // Salinan otomatisnya terdaftar, dan bisa dipakai membatalkan pemulihan
+    let salinan = info(&conn, &uji.db).unwrap().salinan;
+    assert_eq!(salinan.len(), 1);
+    assert_eq!((salinan[0].sebab, Path::new(&salinan[0].path)), ("pemulihan", sebelum.as_path()));
+    pulihkan(&mut conn, &sebelum, &uji.db).unwrap();
+    assert_eq!(tahun(&conn), [2027, 2028]);
+    assert!(!uji.file().iter().any(|f| f.contains("sementara")), "{:?}", uji.file());
+}
+
+#[test]
+fn cadangan_versi_lama_dimigrasikan_tanpa_mengubah_filenya() {
+    let (uji, mut conn) = Uji::baru("versi-lama");
+    let lama = uji.dir.join("lama.db");
+    db_v9().execute("VACUUM INTO ?1", [lama.to_string_lossy()]).unwrap();
+
+    let isi = periksa(&lama, &uji.db).unwrap();
+    assert_eq!(isi.tahun.iter().map(|t| t.tahun).collect::<Vec<_>>(), [2027, 2026]);
+    assert!(isi.tahun.iter().all(|t| t.jumlah_sub_kegiatan > 0 && t.jumlah_item > 0 && t.total_pagu > 0.0));
+    pulihkan(&mut conn, &lama, &uji.db).unwrap();
+    assert_eq!(tahun(&conn), [2026, 2027]);
+    assert_eq!(angka(&conn, "SELECT MAX(versi) FROM migrasi"), VERSI_TERBARU);
+    assert_eq!(angka(&Connection::open(&lama).unwrap(), "SELECT MAX(versi) FROM migrasi"), 9);
+}
+
+#[test]
+fn file_yang_tidak_cocok_ditolak_dan_data_tetap() {
+    let (uji, mut conn) = Uji::baru("ditolak");
+    let teks = uji.dir.join("teks.db");
+    std::fs::write(&teks, "bukan database").unwrap();
+    let kosong = uji.dir.join("kosong.db");
+    std::fs::write(&kosong, "").unwrap();
+    let lain = uji.dir.join("lain.db");
+    Connection::open(&lain).unwrap().execute_batch("CREATE TABLE migrasi (versi INTEGER);").unwrap();
+    let baru = uji.dir.join("baru.db");
+    cadangkan(&conn, &uji.db, &baru).unwrap();
+    Connection::open(&baru)
+        .unwrap()
+        .execute("INSERT INTO migrasi (versi, deskripsi) VALUES (?1, 'nanti')", [VERSI_TERBARU + 1])
+        .unwrap();
+    let potong = uji.dir.join("potong.db");
+    cadangkan(&conn, &uji.db, &potong).unwrap();
+    let separuh = std::fs::read(&potong).unwrap();
+    std::fs::write(&potong, &separuh[..separuh.len() / 2]).unwrap();
+
+    let sebelum = uji.file();
+    for file in [&teks, &kosong, &lain, &potong, &uji.db, &uji.dir.join("tidak-ada.db")] {
+        assert!(periksa(file, &uji.db).is_err(), "{file:?}");
+        assert!(pulihkan(&mut conn, file, &uji.db).is_err(), "{file:?}");
+    }
+    assert!(pulihkan(&mut conn, &baru, &uji.db).unwrap_err().contains("lebih baru"));
+    assert_eq!(tahun(&conn), [2027]);
+    assert_eq!(uji.file(), sebelum);
+}
+
+#[test]
+fn cadangan_gagal_tidak_merusak_file_yang_ada() {
+    let (uji, conn) = Uji::baru("gagal");
+    assert!(cadangkan(&conn, &uji.db, &uji.db).is_err());
+    assert!(cadangkan(&conn, &uji.db, &uji.dir.join("tidak-ada/cadangan.db")).is_err());
+    assert_eq!(tahun(&conn), [2027]);
+    assert!(terakhir(&uji.db).is_none());
+
+    // Menyimpan ke nama yang sama mengganti isinya
+    let tujuan = uji.dir.join("cadangan.db");
+    cadangkan(&conn, &uji.db, &tujuan).unwrap();
+    isi_tahun(&conn, 2028);
+    cadangkan(&conn, &uji.db, &tujuan).unwrap();
+    assert_eq!(tahun(&Connection::open(&tujuan).unwrap()), [2027, 2028]);
+}
+
+#[test]
+fn pemulihan_batal_utuh_saat_database_dipakai() {
+    let (uji, mut conn) = Uji::baru("sibuk");
+    let tujuan = uji.dir.join("cadangan.db");
+    cadangkan(&conn, &uji.db, &tujuan).unwrap();
+    isi_tahun(&conn, 2028);
+    conn.busy_timeout(std::time::Duration::ZERO).unwrap();
+    let lain = Connection::open(&uji.db).unwrap();
+    lain.execute_batch("BEGIN IMMEDIATE").unwrap();
+    assert!(pulihkan(&mut conn, &tujuan, &uji.db).is_err());
+    lain.execute_batch("ROLLBACK").unwrap();
+    assert_eq!(tahun(&conn), [2027, 2028]);
+}

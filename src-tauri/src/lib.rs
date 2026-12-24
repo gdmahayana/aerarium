@@ -335,6 +335,35 @@ fn export_usulan_shs(id: i64, output_path: String) -> Result<usize, String> {
     commands::usulan_shs::ekspor(&conn, id, &output_path)
 }
 
+// ── Cadangan Data ────────────────────────────────────────────────────────────
+
+#[tauri::command(async)]
+fn get_info_cadangan() -> Result<commands::cadangan::InfoCadangan, String> {
+    baca(|conn| commands::cadangan::info(conn, &db::get_db_path()))
+}
+
+#[tauri::command]
+fn get_cadangan_terakhir() -> Option<commands::cadangan::CadanganTerakhir> {
+    commands::cadangan::terakhir(&db::get_db_path())
+}
+
+#[tauri::command(async)]
+fn cadangkan_data(output_path: String) -> Result<commands::cadangan::CadanganTerakhir, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::cadangan::cadangkan(&conn, &db::get_db_path(), output_path.as_ref())
+}
+
+#[tauri::command(async)]
+fn periksa_cadangan(file_path: String) -> Result<commands::cadangan::IsiData, String> {
+    commands::cadangan::periksa(file_path.as_ref(), &db::get_db_path())
+}
+
+#[tauri::command(async)]
+fn pulihkan_data(file_path: String) -> Result<(), String> {
+    let mut conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::cadangan::pulihkan(&mut conn, file_path.as_ref(), &db::get_db_path()).map(|_| ())
+}
+
 // ── Tahun Anggaran ───────────────────────────────────────────────────────────
 
 #[tauri::command]
@@ -693,6 +722,46 @@ fn terapkan_nominal_gaji(anggaran_sub_kegiatan_id: i64, nominal: Vec<commands::t
     commands::tempel_gaji::terapkan(&conn, anggaran_sub_kegiatan_id, &nominal)
 }
 
+#[tauri::command(async)]
+fn get_anggaran_kas(anggaran_id: i64) -> Result<commands::anggaran_kas::AnggaranKas, String> {
+    baca(|conn| commands::anggaran_kas::baca(conn, anggaran_id))
+}
+
+#[tauri::command]
+fn simpan_anggaran_kas(anggaran_id: i64, kode_sub: String, kode_rekening: String, bulan: commands::anggaran_kas::Bulanan) -> Result<(), String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::anggaran_kas::simpan(&conn, anggaran_id, &kode_sub, &kode_rekening, &bulan)
+}
+
+#[tauri::command]
+fn bagi_anggaran_kas(anggaran_id: i64, kode_sub: String, kode_rekening: Option<String>, bulan: Vec<usize>) -> Result<usize, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::anggaran_kas::bagi_rata(&conn, anggaran_id, &kode_sub, kode_rekening.as_deref(), &bulan)
+}
+
+#[tauri::command]
+fn isi_anggaran_kas_kosong(anggaran_id: i64, gaji: std::collections::HashMap<String, commands::anggaran_kas::Bulanan>) -> Result<usize, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::anggaran_kas::isi_kosong(&conn, anggaran_id, &gaji)
+}
+
+#[tauri::command]
+fn sesuaikan_anggaran_kas(anggaran_id: i64, mulai: usize) -> Result<usize, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::anggaran_kas::sesuaikan(&conn, anggaran_id, mulai)
+}
+
+#[tauri::command]
+fn catat_anggaran_kas(anggaran_id: i64, tanggal: String) -> Result<(), String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::anggaran_kas::catat(&conn, anggaran_id, &tanggal)
+}
+
+#[tauri::command]
+fn export_anggaran_kas(anggaran_id: i64, output_path: String) -> Result<(), String> {
+    baca(|conn| commands::anggaran_kas::ekspor(conn, anggaran_id, &output_path))
+}
+
 #[tauri::command]
 fn unggah_realisasi(anggaran_id: i64, paths: Vec<String>) -> Result<Vec<usize>, String> {
     let conn = db::init_db().map_err(|e| e.to_string())?;
@@ -991,6 +1060,12 @@ pub fn run() {
             export_shs_rencana,
             export_shs_resmi,
             export_kertas_kerja,
+            // Cadangan Data
+            get_info_cadangan,
+            get_cadangan_terakhir,
+            cadangkan_data,
+            periksa_cadangan,
+            pulihkan_data,
             // Usulan SHS
             get_daftar_kelompok_aset,
             get_usulan_shs,
@@ -1059,6 +1134,13 @@ pub fn run() {
             baca_tempelan_gaji,
             get_hitungan_gaji,
             simpan_hitungan_gaji,
+            get_anggaran_kas,
+            simpan_anggaran_kas,
+            bagi_anggaran_kas,
+            isi_anggaran_kas_kosong,
+            sesuaikan_anggaran_kas,
+            catat_anggaran_kas,
+            export_anggaran_kas,
             periksa_nominal_gaji,
             terapkan_nominal_gaji,
             unggah_realisasi,
