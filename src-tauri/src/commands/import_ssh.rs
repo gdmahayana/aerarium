@@ -4,6 +4,7 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 
 use super::impor_pagu::baca_rupiah;
+use super::rekening::Kamus;
 use super::tautan_shs;
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -383,33 +384,116 @@ pub fn tambah_shs_manual(conn: &Connection, tahun_anggaran_id: i64, jenis: &str,
     Ok(shs_id)
 }
 
-pub fn get_shs(conn: &Connection, tahun_anggaran_id: i64) -> Result<Vec<ShsItem>, String> {
-    let mut stmt = conn
-        .prepare("SELECT s.id, s.jenis, s.sumber, s.kode, s.kode_kelompok, s.uraian_kelompok, s.id_sipd, s.uraian, s.spesifikasi, s.satuan, s.harga, COALESCE((SELECT GROUP_CONCAT(sr.kode_rekening, ', ') FROM shs_rekening sr WHERE sr.shs_id = s.id), s.kode_rekening) FROM shs s WHERE s.tahun_anggaran_id = ?1 ORDER BY s.jenis, s.kode")
-        .map_err(|e| e.to_string())?;
+/// Satu halaman Database SHS.
+#[derive(Debug, Serialize)]
+pub struct HalamanShs {
+    pub baris: Vec<ShsItem>,
+    /// Jumlah SHS yang cocok di semua halaman
+    pub total: i64,
+}
 
-    let result = stmt
-        .query_map(rusqlite::params![tahun_anggaran_id], |row| {
-            Ok(ShsItem {
-                id: row.get(0)?,
-                jenis: row.get(1)?,
-                sumber: row.get(2)?,
-                kode: row.get(3)?,
-                kode_kelompok: row.get(4)?,
-                uraian_kelompok: row.get(5)?,
-                id_sipd: row.get(6)?,
-                uraian: row.get(7)?,
-                spesifikasi: row.get(8)?,
-                satuan: row.get(9)?,
-                harga: row.get(10)?,
-                kode_rekening: row.get(11)?,
+#[derive(Debug, Serialize)]
+pub struct JumlahShs {
+    pub sumber: String,
+    pub jenis: String,
+    pub jumlah: i64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct RingkasanShs {
+    pub jumlah: Vec<JumlahShs>,
+    /// Jenis yang diimpor saat kolomnya masih bergeser: uraian berisi kode dan harganya 0
+    pub jenis_bergeser: Vec<String>,
+}
+
+pub fn ringkasan_shs(conn: &Connection, tahun_id: i64) -> rusqlite::Result<RingkasanShs> {
+    let jumlah = conn
+        .prepare(
+            "SELECT sumber, jenis, COUNT(*) FROM shs WHERE tahun_anggaran_id = ?1
+             GROUP BY sumber, jenis ORDER BY sumber, jenis",
+        )?
+        .query_map([tahun_id], |r| Ok(JumlahShs { sumber: r.get(0)?, jenis: r.get(1)?, jumlah: r.get(2)? }))?
+        .collect::<rusqlite::Result<_>>()?;
+    let mut jenis_bergeser = Vec::new();
+    let mut stmt = conn.prepare(
+        "SELECT jenis, uraian FROM shs WHERE tahun_anggaran_id = ?1 AND harga = 0 AND sumber = 'resmi' ORDER BY jenis",
+    )?;
+    let mut baris = stmt.query([tahun_id])?;
+    while let Some(r) = baris.next()? {
+        let jenis: String = r.get(0)?;
+        if !jenis_bergeser.contains(&jenis) && seperti_kode(&r.get::<_, String>(1)?) {
+            jenis_bergeser.push(jenis);
+        }
+    }
+    Ok(RingkasanShs { jumlah, jenis_bergeser })
+}
+
+/// SHS dari satu sumber, urut jenis lalu kode. `cari` dicocokkan dengan uraian, kode, kode
+/// rekening, dan nama rekening; `jenis` kosong berarti semua jenis. Halaman mulai dari 1.
+pub fn halaman_shs(
+    conn: &Connection, tahun_id: i64, sumber: &str, jenis: &str, cari: &str, halaman: i64, per_halaman: i64,
+) -> rusqlite::Result<HalamanShs> {
+    let cari = cari.to_lowercase();
+    let (mut rekening, mut rekening_lama) = (Vec::new(), Vec::new());
+    if !cari.is_empty() {
+        let kamus = Kamus::muat(conn)?;
+        let cocok = |kode: &str| {
+            kode.split(',').map(str::trim).filter(|k| !k.is_empty()).any(|k| {
+                k.contains(&cari) || kamus.nama(k).is_some_and(|n| n.to_lowercase().contains(&cari))
             })
-        })
-        .map_err(|e| e.to_string())?
-        .filter_map(|r| r.ok())
-        .collect();
-
-    Ok(result)
+        };
+        let kode_cocok = |sql: &str| -> rusqlite::Result<Vec<String>> {
+            let semua: Vec<String> =
+                conn.prepare(sql)?.query_map([], |r| r.get(0))?.collect::<rusqlite::Result<_>>()?;
+            Ok(semua.into_iter().filter(|k| cocok(k)).collect())
+        };
+        rekening = kode_cocok("SELECT DISTINCT kode_rekening FROM shs_rekening")?;
+        // Kolom lama, hanya berlaku untuk SHS yang tidak punya baris di shs_rekening
+        rekening_lama = kode_cocok("SELECT DISTINCT kode_rekening FROM shs WHERE kode_rekening IS NOT NULL")?;
+    }
+    let (rekening, rekening_lama) =
+        (serde_json::json!(rekening).to_string(), serde_json::json!(rekening_lama).to_string());
+    let syarat = "s.tahun_anggaran_id = ?1 AND s.sumber = ?2 AND (?3 = '' OR s.jenis = ?3)
+        AND (?4 = '' OR INSTR(LOWER(s.uraian), ?4) OR INSTR(LOWER(s.kode), ?4)
+            OR s.id IN (SELECT shs_id FROM shs_rekening WHERE kode_rekening IN (SELECT value FROM json_each(?5)))
+            OR (s.kode_rekening IN (SELECT value FROM json_each(?6))
+                AND NOT EXISTS (SELECT 1 FROM shs_rekening sr WHERE sr.shs_id = s.id)))";
+    let total = conn.query_row(
+        &format!("SELECT COUNT(*) FROM shs s WHERE {syarat}"),
+        rusqlite::params![tahun_id, sumber, jenis, cari, rekening, rekening_lama],
+        |r| r.get(0),
+    )?;
+    let baris = conn
+        .prepare(&format!(
+            "SELECT s.id, s.jenis, s.sumber, s.kode, s.kode_kelompok, s.uraian_kelompok, s.id_sipd, s.uraian,
+                    s.spesifikasi, s.satuan, s.harga,
+                    COALESCE((SELECT GROUP_CONCAT(sr.kode_rekening, ', ') FROM shs_rekening sr WHERE sr.shs_id = s.id),
+                             s.kode_rekening)
+             FROM shs s WHERE {syarat} ORDER BY s.jenis, s.kode, s.id LIMIT ?7 OFFSET ?8"
+        ))?
+        .query_map(
+            rusqlite::params![
+                tahun_id, sumber, jenis, cari, rekening, rekening_lama, per_halaman, (halaman.max(1) - 1) * per_halaman
+            ],
+            |r| {
+                Ok(ShsItem {
+                    id: r.get(0)?,
+                    jenis: r.get(1)?,
+                    sumber: r.get(2)?,
+                    kode: r.get(3)?,
+                    kode_kelompok: r.get(4)?,
+                    uraian_kelompok: r.get(5)?,
+                    id_sipd: r.get(6)?,
+                    uraian: r.get(7)?,
+                    spesifikasi: r.get(8)?,
+                    satuan: r.get(9)?,
+                    harga: r.get(10)?,
+                    kode_rekening: r.get(11)?,
+                })
+            },
+        )?
+        .collect::<rusqlite::Result<_>>()?;
+    Ok(HalamanShs { baris, total })
 }
 
 pub fn get_kode_barang(conn: &Connection) -> Result<Vec<(i64, String, String)>, String> {
@@ -508,6 +592,44 @@ mod tests {
             INSERT INTO rincian_item (rincian_keterangan_id, uraian, satuan, harga) VALUES (1, 'Honor', 'Kali', 100);
         ").unwrap();
         conn
+    }
+
+    #[test]
+    fn halaman_shs_menyaring_dan_membagi_di_database() {
+        let conn = db();
+        conn.execute_batch("
+            INSERT INTO tahun_anggaran (id, tahun, aktif) VALUES (2, 2031, 0);
+            INSERT INTO rekening (kode, uraian, level) VALUES ('5.1.09.09.099.99999', 'Belanja Khusus Uji', 6);
+            INSERT INTO shs (id, tahun_anggaran_id, jenis, sumber, kode, uraian, satuan, harga, kode_rekening) VALUES
+                (1, 1, 'SSH', 'resmi', '1.2', 'Pena BIRU', 'Buah', 10, NULL),
+                (2, 1, 'SSH', 'resmi', '1.1', 'Kertas 100%', 'Rim', 50, '5.1.09.09.099.99999, 5.1.03'),
+                (3, 1, 'SBU', 'resmi', '8.1', 'Honor', 'Kali', 100, '5.1.03'),
+                (4, 1, 'SSH', 'rencana', 'R1', 'Pena hijau', 'Buah', 10, NULL),
+                (5, 1, 'HSPK', 'resmi', '9.1', '8.1.02.01', 'Kali', 0, NULL),
+                (6, 2, 'SSH', 'resmi', '1.3', 'Pena biru', 'Buah', 10, NULL);
+            INSERT INTO shs_rekening (shs_id, kode_rekening) VALUES (1, '5.1.09.09.099.99999'), (1, '5.1.02'), (3, '5.1.02');
+        ").unwrap();
+        let cari = |jenis: &str, kata: &str, halaman: i64, per: i64| {
+            let h = halaman_shs(&conn, 1, "resmi", jenis, kata, halaman, per).unwrap();
+            (h.baris.iter().map(|s| s.id).collect::<Vec<_>>(), h.total)
+        };
+        assert_eq!(cari("", "", 1, 3), (vec![5, 3, 2], 4));
+        assert_eq!(cari("", "", 2, 3), (vec![1], 4));
+        assert_eq!(cari("SSH", "", 1, 10), (vec![2, 1], 2));
+        assert_eq!(cari("", "pena b", 1, 10), (vec![1], 1));
+        // Tanda persen dicari apa adanya
+        assert_eq!(cari("", "%", 1, 10), (vec![2], 1));
+        // Nama rekening, dari shs_rekening maupun kolom lama
+        assert_eq!(cari("", "khusus uji", 1, 10), (vec![2, 1], 2));
+        // Kolom lama milik SHS 3 kalah oleh shs_rekening
+        assert_eq!(cari("", "5.1.03", 1, 10), (vec![2], 1));
+        let pena = halaman_shs(&conn, 1, "resmi", "", "pena", 1, 10).unwrap();
+        assert_eq!(pena.baris[0].kode_rekening.as_deref(), Some("5.1.09.09.099.99999, 5.1.02"));
+
+        let r = ringkasan_shs(&conn, 1).unwrap();
+        let jumlah: Vec<_> = r.jumlah.iter().map(|j| (j.sumber.as_str(), j.jenis.as_str(), j.jumlah)).collect();
+        assert_eq!(jumlah, [("rencana", "SSH", 1), ("resmi", "HSPK", 1), ("resmi", "SBU", 1), ("resmi", "SSH", 2)]);
+        assert_eq!(r.jenis_bergeser, ["HSPK"]);
     }
 
     fn simpan(mut buku: rust_xlsxwriter::Workbook, nama: &str) -> String {

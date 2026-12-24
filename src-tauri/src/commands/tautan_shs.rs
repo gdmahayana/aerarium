@@ -4,7 +4,7 @@
 //! Pencocokan hanya mengisi tautan. Harga item tidak pernah berubah tanpa diminta,
 //! karena itu mengubah total RKA.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{hash_map::Entry, HashMap, HashSet};
 
 use rusqlite::{params, params_from_iter, Connection};
 use serde::Serialize;
@@ -304,54 +304,61 @@ pub struct KodeShs {
 }
 
 /// Kode untuk SHS dengan id tersebut. SHS yang sudah dihapus tidak ikut.
+///
+/// Hanya membaca SHS yang diminta dan SHS yang harganya sama dengannya, bukan seluruh SHS.
 pub fn kode_shs(conn: &Connection, ids: &HashSet<i64>) -> rusqlite::Result<HashMap<i64, KodeShs>> {
-    if ids.is_empty() {
-        return Ok(HashMap::new());
-    }
-    type Isi = (i64, (String, String, String), i64);
-    let mut hasil: HashMap<i64, (Isi, KodeShs)> = HashMap::new();
-    let mut resmi_sama: HashMap<Isi, Vec<String>> = HashMap::new();
-    let mut stmt = conn.prepare(
-        "SELECT id, tahun_anggaran_id, uraian, COALESCE(spesifikasi, ''), satuan, harga, sumber = 'resmi',
+    type Kunci = (String, String, String);
+    let sen = |harga: f64| (harga * 100.0).round() as i64;
+    let mut satu = conn.prepare(
+        "SELECT tahun_anggaran_id, uraian, COALESCE(spesifikasi, ''), satuan, harga, sumber = 'resmi',
                 kode, NULLIF(kode_kelompok, ''), NULLIF(uraian_kelompok, ''), NULLIF(id_sipd, '')
-         FROM shs ORDER BY id",
+         FROM shs WHERE id = ?1",
     )?;
-    let mut baris = stmt.query([])?;
-    while let Some(r) = baris.next()? {
-        let harga: f64 = r.get(5)?;
-        let isi = (
-            r.get(1)?,
-            kunci(&r.get::<_, String>(2)?, &r.get::<_, String>(3)?, &r.get::<_, String>(4)?),
-            (harga * 100.0).round() as i64,
-        );
-        let (id, resmi, kode): (i64, bool, String) = (r.get(0)?, r.get(6)?, r.get(7)?);
-        if resmi {
-            let daftar = resmi_sama.entry(isi.clone()).or_default();
-            if !daftar.contains(&kode) {
-                daftar.push(kode.clone());
-            }
-        }
-        if ids.contains(&id) {
-            let k = KodeShs {
-                kode,
-                kode_kelompok: r.get(8)?,
-                uraian_kelompok: r.get(9)?,
-                id_sipd: r.get(10)?,
-                resmi,
-                kode_lain: Vec::new(),
+    let mut seharga = conn.prepare(
+        "SELECT uraian, COALESCE(spesifikasi, ''), satuan, harga, kode FROM shs
+         WHERE tahun_anggaran_id = ?1 AND harga BETWEEN ?2 - 0.01 AND ?2 + 0.01 AND sumber = 'resmi' ORDER BY id",
+    )?;
+    // Kode SHS resmi per tahun dan harga, dikelompokkan menurut isinya
+    let mut resmi_sama: HashMap<(i64, i64), HashMap<Kunci, Vec<String>>> = HashMap::new();
+    let mut hasil = HashMap::new();
+    for &id in ids {
+        let mut baris = satu.query([id])?;
+        let Some(r) = baris.next()? else { continue };
+        let (tahun, harga): (i64, f64) = (r.get(0)?, r.get(4)?);
+        let isi = kunci(&r.get::<_, String>(1)?, &r.get::<_, String>(2)?, &r.get::<_, String>(3)?);
+        let mut k = KodeShs {
+            resmi: r.get(5)?,
+            kode: r.get(6)?,
+            kode_kelompok: r.get(7)?,
+            uraian_kelompok: r.get(8)?,
+            id_sipd: r.get(9)?,
+            kode_lain: Vec::new(),
+        };
+        if k.resmi {
+            let kelompok = match resmi_sama.entry((tahun, sen(harga))) {
+                Entry::Occupied(e) => e.into_mut(),
+                Entry::Vacant(e) => {
+                    let mut kelompok: HashMap<Kunci, Vec<String>> = HashMap::new();
+                    let mut baris = seharga.query(params![tahun, harga])?;
+                    while let Some(r) = baris.next()? {
+                        if sen(r.get(3)?) != sen(harga) {
+                            continue;
+                        }
+                        let isi = kunci(&r.get::<_, String>(0)?, &r.get::<_, String>(1)?, &r.get::<_, String>(2)?);
+                        let daftar = kelompok.entry(isi).or_default();
+                        let kode: String = r.get(4)?;
+                        if !daftar.contains(&kode) {
+                            daftar.push(kode);
+                        }
+                    }
+                    e.insert(kelompok)
+                }
             };
-            hasil.insert(id, (isi, k));
+            k.kode_lain = kelompok.get(&isi).into_iter().flatten().filter(|x| **x != k.kode).cloned().collect();
         }
+        hasil.insert(id, k);
     }
-    Ok(hasil
-        .into_iter()
-        .map(|(id, (isi, mut k))| {
-            if k.resmi {
-                k.kode_lain = resmi_sama[&isi].iter().filter(|x| **x != k.kode).cloned().collect();
-            }
-            (id, k)
-        })
-        .collect())
+    Ok(hasil)
 }
 
 #[cfg(test)]

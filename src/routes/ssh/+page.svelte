@@ -2,14 +2,14 @@
   import DaftarSatuan from "$lib/components/DaftarSatuan.svelte";
   import Modal from "$lib/components/Modal.svelte";
   import NamaRekening from "$lib/components/NamaRekening.svelte";
-  import { cariNama, kamusRekening, muatKamus } from "$lib/rekening";
+  import { muatKamus } from "$lib/rekening";
   import SelisihShs from "$lib/components/SelisihShs.svelte";
   import { tanya } from "$lib/stores/confirm";
   import InputRupiah from "$lib/components/InputRupiah.svelte";
   import { formatRp } from "$lib/format";
   import { invoke } from "@tauri-apps/api/core";
   import { toast } from "$lib/stores/toast";
-  import { onMount } from "svelte";
+  import { onDestroy, onMount } from "svelte";
 
   interface Shs {
     id: number;
@@ -26,6 +26,12 @@
     kode_rekening: string | null;
   }
 
+  interface Ringkasan {
+    jumlah: { sumber: string; jenis: string; jumlah: number }[];
+    /** Hasil impor lama yang kolomnya bergeser: uraian berisi kode dan harganya 0 */
+    jenis_bergeser: string[];
+  }
+
   interface TahunAnggaran {
     id: number;
     tahun: number;
@@ -33,7 +39,10 @@
   }
 
   let tahunAktif = $state<TahunAnggaran | null>(null);
-  let shsList = $state<Shs[]>([]);
+  let hasil = $state<{ baris: Shs[]; total: number }>({ baris: [], total: 0 });
+  let ringkasan = $state<Ringkasan>({ jumlah: [], jenis_bergeser: [] });
+  let permintaan = 0;
+  let tunda: ReturnType<typeof setTimeout> | undefined;
   let anggaranId = $state<number | null>(null);
   let selisihShs = $state<SelisihShs>();
   let tabAktif = $state<'rencana'|'resmi'>('rencana');
@@ -67,50 +76,74 @@
       tahunAktif = list.find(t => t.aktif) || null;
       if (tahunAktif) {
         anggaranId = (await invoke<{ id: number }>("get_anggaran", { tahunAnggaranId: tahunAktif.id })).id;
-        shsList = await invoke<Shs[]>("get_shs", { tahunAnggaranId: tahunAktif.id });
-        if (shsList.some(s => s.sumber === "resmi")) tabAktif = "resmi";
+        ringkasan = await invoke<Ringkasan>("get_ringkasan_shs", { tahunAnggaranId: tahunAktif.id });
+        if (totalResmi > 0) tabAktif = "resmi";
+        await muatHalaman();
       }
     } catch(e) { toast.error(String(e)); }
     finally { loading = false; }
   });
 
-  $effect(() => { cari; filterJenis; tabAktif; halaman = 1; });
+  onDestroy(() => clearTimeout(tunda));
 
   function pisahKode(kode: string | null) {
     return (kode ?? "").split(",").map(k => k.trim()).filter(Boolean);
   }
 
-  let shsFiltered = $derived(
-    shsList.filter(s =>
-      s.sumber === tabAktif &&
-      (filterJenis === "" || s.jenis === filterJenis) &&
-      (cari === "" ||
-        s.uraian.toLowerCase().includes(cari.toLowerCase()) ||
-        s.kode.toLowerCase().includes(cari.toLowerCase()) ||
-        pisahKode(s.kode_rekening).some(k =>
-          k.includes(cari) || cariNama(k, $kamusRekening).nama?.toLowerCase().includes(cari.toLowerCase())))
-    )
-  );
+  /** Muat halaman yang sedang dibuka. Jawaban yang sudah kedaluwarsa diabaikan. */
+  async function muatHalaman() {
+    if (!tahunAktif) return;
+    const ini = ++permintaan;
+    const h = await invoke<{ baris: Shs[]; total: number }>("get_halaman_shs", {
+      tahunAnggaranId: tahunAktif.id, sumber: tabAktif, jenis: filterJenis, cari, halaman, perHalaman,
+    });
+    if (ini !== permintaan) return;
+    if (!h.baris.length && h.total > 0) {
+      // Baris terakhir di halaman ini baru saja dihapus
+      halaman = Math.ceil(h.total / perHalaman);
+      return muatHalaman();
+    }
+    hasil = h;
+  }
 
-  let shsTampil = $derived(
-    shsFiltered.slice((halaman - 1) * perHalaman, halaman * perHalaman)
-  );
+  /** Muat ulang jumlah dan isi setelah data SHS berubah. */
+  async function segarkan() {
+    if (!tahunAktif) return;
+    ringkasan = await invoke<Ringkasan>("get_ringkasan_shs", { tahunAnggaranId: tahunAktif.id });
+    await muatHalaman();
+  }
 
-  // Hasil impor lama yang kolomnya bergeser: uraian berisi kode dan harganya 0
-  let jenisBergeser = $derived(
-    [...new Set(shsList.filter(s => s.sumber === "resmi" && s.harga === 0 && /^\d+(\.\d+)+$/.test(s.uraian)).map(s => s.jenis))]
-  );
+  const tampilkan = () => muatHalaman().catch(e => toast.error(String(e)));
 
-  function ke(n: number) {
+  function saring() {
+    clearTimeout(tunda);
+    halaman = 1;
+    tampilkan();
+  }
+
+  function saatMengetik() {
+    clearTimeout(tunda);
+    tunda = setTimeout(saring, 200);
+  }
+
+  function bukaTab(tab: "rencana" | "resmi") {
+    tabAktif = tab;
+    showForm = false;
+    saring();
+  }
+
+  async function ke(n: number) {
     halaman = n;
+    await tampilkan();
     document.querySelector("main")?.scrollTo(0, 0);
   }
 
-  let totalHalaman = $derived(Math.ceil(shsFiltered.length / perHalaman));
-
-
-  let totalRencana = $derived(shsList.filter(s => s.sumber === "rencana").length);
-  let jenisTersedia = $derived([...new Set(shsList.filter(s => s.sumber === tabAktif).map(s => s.jenis))].sort());
+  const jumlah = (sumber: string) =>
+    ringkasan.jumlah.filter(j => j.sumber === sumber).reduce((n, j) => n + j.jumlah, 0);
+  let totalHalaman = $derived(Math.ceil(hasil.total / perHalaman));
+  let totalRencana = $derived(jumlah("rencana"));
+  let totalResmi = $derived(jumlah("resmi"));
+  let jenisTersedia = $derived(ringkasan.jumlah.filter(j => j.sumber === tabAktif));
 
   const warnaBadgeJenis: Record<string, string> = {
     SSH:  "background:#1d4ed8; color:#fff;",
@@ -118,7 +151,6 @@
     HSPK: "background:#92400e; color:#fff;",
     ASB:  "background:#6b21a8; color:#fff;",
   };
-  let totalResmi = $derived(shsList.filter(s => s.sumber === "resmi").length);
 
   async function tambah() {
     if (!form.kode || !form.uraian || !form.satuan || !form.harga || !tahunAktif) return;
@@ -135,7 +167,7 @@
         harga: parseFloat(form.harga),
         kodeRekening: form.kode_rekening || null,
       });
-      shsList = await invoke<Shs[]>("get_shs", { tahunAnggaranId: tahunAktif.id });
+      await segarkan();
       form = { jenis: "SSH", kode: "", uraian: "", spesifikasi: "", satuan: "", harga: "", kode_rekening: "" };
       showForm = false;
       await selisihShs?.muat();
@@ -148,7 +180,7 @@
     try {
       await invoke("hapus_shs", { ids: [id] });
       await selisihShs?.muat();
-      shsList = shsList.filter(s => s.id !== id);
+      await segarkan();
     } catch(e) { toast.error(String(e)); }
   }
 
@@ -201,7 +233,7 @@
         jenis: importJenis,
       });
       await muatKamus();
-      shsList = await invoke<Shs[]>("get_shs", { tahunAnggaranId: tahunAktif.id });
+      await segarkan();
       showModalImport = false;
       await selisihShs?.muat();
       toast.success(
@@ -221,7 +253,7 @@
         { title: `${importJenis} lama` }
       )) {
         await invoke("hapus_shs", { ids: lama });
-        shsList = await invoke<Shs[]>("get_shs", { tahunAnggaranId: tahunAktif.id });
+        await segarkan();
         await selisihShs?.muat();
         toast.success(`${lama.length} ${importJenis} lama dihapus`);
       }
@@ -278,9 +310,9 @@
 {:else}
   {#if anggaranId}<SelisihShs bind:this={selisihShs} {anggaranId} />{/if}
 
-  {#if jenisBergeser.length > 0}
+  {#if ringkasan.jenis_bergeser.length > 0}
     <div class="card" style="padding:12px 16px; margin-bottom:16px; font-size:13px; border-color:var(--warning);">
-      <strong>{jenisBergeser.join(", ")} perlu diimpor ulang.</strong>
+      <strong>{ringkasan.jenis_bergeser.join(", ")} perlu diimpor ulang.</strong>
       Impor sebelumnya membaca kolomnya bergeser. Impor lagi file Excel yang sama, dan baris yang salah akan diganti.
     </div>
   {/if}
@@ -288,11 +320,11 @@
   <!-- Tab -->
   <div style="display:flex; gap:0; margin-bottom:20px; border-bottom:1px solid var(--border);">
     <button
-      onclick={() => { tabAktif = 'rencana'; showForm = false; }}
+      onclick={() => bukaTab('rencana')}
       style="padding:10px 20px; font-size:13px; font-weight:600; background:none; border:none; cursor:pointer; border-bottom:2px solid {tabAktif === 'rencana' ? 'var(--accent)' : 'transparent'}; color:{tabAktif === 'rencana' ? 'var(--accent)' : 'var(--text-3)'};"
     >SHS Rencana <span style="font-size:11px; margin-left:4px;">({totalRencana})</span></button>
     <button
-      onclick={() => { tabAktif = 'resmi'; showForm = false; }}
+      onclick={() => bukaTab('resmi')}
       style="padding:10px 20px; font-size:13px; font-weight:600; background:none; border:none; cursor:pointer; border-bottom:2px solid {tabAktif === 'resmi' ? 'var(--accent)' : 'transparent'}; color:{tabAktif === 'resmi' ? 'var(--accent)' : 'var(--text-3)'};"
     >SHS Resmi <span style="font-size:11px; margin-left:4px;">({totalResmi})</span></button>
   </div>
@@ -310,11 +342,11 @@
 
   <!-- Toolbar -->
   <div style="display:flex; align-items:center; gap:10px; margin-bottom:16px; flex-wrap:wrap;">
-    <input type="text" aria-label="Cari SHS" placeholder="Cari kode, uraian, atau rekening..." bind:value={cari} class="input" style="flex:1; min-width:200px; max-width:320px;" />
-    <select class="input" style="width:120px;" bind:value={filterJenis}>
+    <input type="text" aria-label="Cari SHS" placeholder="Cari kode, uraian, atau rekening..." bind:value={cari} oninput={saatMengetik} class="input" style="flex:1; min-width:200px; max-width:320px;" />
+    <select class="input" style="width:120px;" bind:value={filterJenis} onchange={saring}>
       <option value="">Semua Jenis</option>
       {#each jenisTersedia as j}
-        <option value={j}>{j} ({shsList.filter(s => s.sumber === tabAktif && s.jenis === j).length})</option>
+        <option value={j.jenis}>{j.jenis} ({j.jumlah})</option>
       {/each}
     </select>
     <div style="flex:1;"></div>
@@ -391,9 +423,9 @@
   {/if}
 
   <!-- List -->
-  {#if shsTampil.length === 0}
+  {#if hasil.baris.length === 0}
     <div class="card" style="padding:48px; text-align:center;">
-      {#if shsList.filter(s => s.sumber === tabAktif).length === 0}
+      {#if jumlah(tabAktif) === 0}
         <p style="font-size:13px; color:var(--text-3); margin-bottom:16px;">
           Belum ada SHS {tabAktif === 'rencana' ? 'Rencana' : 'Resmi'}.
         </p>
@@ -407,7 +439,7 @@
       {/if}
     </div>
   {:else}
-    <div style="font-size:12px; color:var(--text-3); margin-bottom:8px;">Menampilkan {(halaman-1)*perHalaman+1}–{Math.min(halaman*perHalaman, shsFiltered.length)} dari {shsFiltered.length.toLocaleString("id-ID")} item</div>
+    <div style="font-size:12px; color:var(--text-3); margin-bottom:8px;">Menampilkan {(halaman-1)*perHalaman+1}–{Math.min(halaman*perHalaman, hasil.total)} dari {hasil.total.toLocaleString("id-ID")} item</div>
     <div class="card" style="overflow-x:auto;">
       <table style="width:100%; border-collapse:collapse;">
         <thead>
@@ -423,7 +455,7 @@
           </tr>
         </thead>
         <tbody>
-          {#each shsTampil as item, i}
+          {#each hasil.baris as item, i}
             <tr style="border-bottom:1px solid var(--border); {i % 2 === 1 ? 'background:rgba(255,255,255,0.02);' : ''}">
               <td style="padding:10px;"><span style="font-size:11px; font-weight:600; padding:2px 8px; border-radius:4px; {warnaBadgeJenis[item.jenis] || 'background:var(--surface-2); color:var(--text-2);'} ">{item.jenis}</span></td>
               <td style="padding:10px; font-size:12px; color:var(--text-3); font-family:monospace;">{item.kode}</td>
