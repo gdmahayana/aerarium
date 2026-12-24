@@ -162,6 +162,8 @@ pub fn create_tables(conn: &Connection) -> Result<()> {
 
         CREATE INDEX IF NOT EXISTS idx_shs_tahun_sipd ON shs(tahun_anggaran_id, id_sipd);
         CREATE INDEX IF NOT EXISTS idx_shs_tahun_kode ON shs(tahun_anggaran_id, kode);
+        CREATE INDEX IF NOT EXISTS idx_shs_tahun_harga ON shs(tahun_anggaran_id, harga);
+        CREATE INDEX IF NOT EXISTS idx_shs_halaman ON shs(tahun_anggaran_id, sumber, jenis, kode);
 
         CREATE TABLE IF NOT EXISTS kode_barang (
             id INTEGER PRIMARY KEY AUTOINCREMENT,

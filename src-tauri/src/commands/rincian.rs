@@ -1,12 +1,13 @@
 use rusqlite::Connection;
 use crate::commands::rekening::{uraian_tampil, Kamus};
-use crate::commands::tautan_shs::REKENING_GAJI;
+use crate::commands::tautan_shs::{kode_shs, REKENING_GAJI};
 use crate::models::rincian::{
     SumberDana, TambahSumberDanaInput,
     RincianRekening, TambahRincianRekeningInput,
     RincianPengelompokan, TambahRincianPengelompokanInput,
     RincianKeterangan, TambahRincianKeteranganInput,
     RincianItem, TambahRincianItemInput,
+    KeteranganUtuh, PengelompokanUtuh, RekeningUtuh, RincianSub,
 };
 
 // === SUMBER DANA ===
@@ -37,6 +38,32 @@ pub fn tambah_sumber_dana(conn: &Connection, input: TambahSumberDanaInput) -> Re
         rusqlite::params![input.tahun_anggaran_id, input.kode, input.nama],
     ).map_err(|e| format!("Gagal tambah sumber dana: {}", e))?;
     Ok(conn.last_insert_rowid())
+}
+
+// === RINCIAN SATU SUB KEGIATAN ===
+
+/// Seluruh rincian satu sub kegiatan, supaya halaman tidak memintanya satu per satu.
+pub fn get_rincian_sub(conn: &Connection, anggaran_sub_kegiatan_id: i64) -> Result<RincianSub, String> {
+    let mut rekening = Vec::new();
+    for rek in get_rincian_rekening(conn, anggaran_sub_kegiatan_id)? {
+        let mut pengelompokan = Vec::new();
+        for pg in get_rincian_pengelompokan(conn, rek.id)? {
+            let mut keterangan = Vec::new();
+            for ket in get_rincian_keterangan(conn, pg.id)? {
+                keterangan.push(KeteranganUtuh { item: get_rincian_item(conn, ket.id)?, keterangan: ket });
+            }
+            pengelompokan.push(PengelompokanUtuh { pengelompokan: pg, keterangan });
+        }
+        rekening.push(RekeningUtuh { rekening: rek, pengelompokan });
+    }
+    let ids = rekening
+        .iter()
+        .flat_map(|r| &r.pengelompokan)
+        .flat_map(|p| &p.keterangan)
+        .flat_map(|k| &k.item)
+        .filter_map(|i| i.shs_id)
+        .collect();
+    Ok(RincianSub { rekening, kode_shs: kode_shs(conn, &ids).map_err(|e| e.to_string())? })
 }
 
 // === RINCIAN REKENING ===

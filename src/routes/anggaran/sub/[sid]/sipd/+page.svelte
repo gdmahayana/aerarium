@@ -65,25 +65,9 @@
   onMount(async () => {
     try {
       await muatNama();
-      const rekList = await invoke<any[]>("get_rincian_rekening", { anggaranSubKegiatanId: sid });
-      const result: RincianRekening[] = [];
-      for (const rek of rekList) {
-        const pgList = await invoke<any[]>("get_rincian_pengelompokan", { rincianRekeningId: rek.id });
-        const pengelompokanList: RincianPengelompokan[] = [];
-        for (const pg of pgList) {
-          const ketList = await invoke<any[]>("get_rincian_keterangan", { rincianPengelompokanId: pg.id });
-          const keteranganList: RincianKeterangan[] = [];
-          for (const ket of ketList) {
-            const items = await invoke<RincianItem[]>("get_rincian_item", { rincianKeteranganId: ket.id });
-            keteranganList.push({ ...ket, items });
-          }
-          pengelompokanList.push({ ...pg, keteranganList });
-        }
-        result.push({ ...rek, pengelompokanList });
-      }
-      const ids = result.flatMap(r => r.pengelompokanList.flatMap(p => p.keteranganList.flatMap(k => k.items.flatMap(i => i.shs_id ?? []))));
-      kodeShs = await invoke<Record<number, Kode>>("get_kode_shs", { ids });
-      rekeningList = result;
+      const h = await invoke<{ rekening: RincianRekening[]; kode_shs: Record<number, Kode> }>("get_rincian_sub", { anggaranSubKegiatanId: sid });
+      kodeShs = h.kode_shs;
+      rekeningList = h.rekening;
     } catch(e) { toast.error(String(e)); }
     finally { loading = false; }
   });

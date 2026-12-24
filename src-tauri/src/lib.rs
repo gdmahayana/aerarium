@@ -5,7 +5,7 @@ mod models;
 use commands::ancer_ancer;
 use commands::anggaran as ang;
 use commands::import_ssh::{
-    import_shs_from_excel, get_shs as get_shs_cmd, search_shs as search_shs_cmd,
+    import_shs_from_excel, search_shs as search_shs_cmd,
     tambah_shs_manual as tambah_shs_cmd,
     get_kode_barang as get_kode_barang_cmd, get_shs_rekening as get_shs_rekening_cmd,
     ImportResult,
@@ -27,6 +27,15 @@ use models::rincian::{
 use models::anggaran::{BuatSuratEdaranInput, DasarHukum, TetapkanInput};
 use commands::tahun_anggaran as ta;
 use models::tahun_anggaran::TambahTahunAnggaranInput;
+
+/// Untuk perintah yang hanya membaca. Perintah itu ditandai `command(async)` supaya jalan di
+/// luar thread utama dan jendela tidak membeku. Transaksinya membuat semua kueri melihat isi
+/// yang sama walaupun ada perintah lain yang sedang menyimpan.
+fn baca<T>(isi: impl FnOnce(&rusqlite::Connection) -> Result<T, String>) -> Result<T, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    isi(&tx)
+}
 
 #[tauri::command]
 fn greet(name: &str) -> String {
@@ -106,20 +115,18 @@ fn bandingkan_penetapan(id_a: i64, id_b: i64) -> Result<commands::anggaran::Perb
 }
 
 /// Apa saja yang bergeser dari `a` ke `b` dan siapa yang perlu menyetujuinya
-#[tauri::command]
+#[tauri::command(async)]
 fn periksa_pergeseran(
     a: commands::bandingkan::Sumber, b: commands::bandingkan::Sumber,
 ) -> Result<commands::pergeseran::HasilPergeseran, String> {
-    let conn = db::init_db().map_err(|e| e.to_string())?;
-    commands::pergeseran::periksa(&conn, a, b)
+    baca(|conn| commands::pergeseran::periksa(conn, a, b))
 }
 
 // ── Rekam & Uji Coba ─────────────────────────────────────────────────────────
 
-#[tauri::command]
+#[tauri::command(async)]
 fn get_ruang_kerja(anggaran_id: i64) -> Result<RuangKerja, String> {
-    let conn = db::init_db().map_err(|e| e.to_string())?;
-    rk::get_ruang_kerja(&conn, anggaran_id)
+    baca(|conn| rk::get_ruang_kerja(conn, anggaran_id))
 }
 
 #[tauri::command]
@@ -164,10 +171,9 @@ fn ubah_nama_uji_coba(id: i64, nama: String) -> Result<(), String> {
     rk::ubah_nama_uji_coba(&conn, id, &nama)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn get_perubahan_uji_coba(id: i64) -> Result<commands::terapkan::DaftarPerubahan, String> {
-    let conn = db::init_db().map_err(|e| e.to_string())?;
-    commands::terapkan::get_perubahan(&conn, id)
+    baca(|conn| commands::terapkan::get_perubahan(conn, id))
 }
 
 #[tauri::command]
@@ -196,17 +202,9 @@ fn hapus_shs(ids: Vec<i64>) -> Result<usize, String> {
     commands::tautan_shs::hapus_shs(&conn, &ids)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn get_selisih_harga_shs(anggaran_id: i64) -> Result<Vec<commands::tautan_shs::SelisihHarga>, String> {
-    let conn = db::init_db().map_err(|e| e.to_string())?;
-    commands::tautan_shs::get_selisih_harga(&conn, anggaran_id)
-}
-
-/// Kode SHS menurut id, untuk pencarian saat input di SIPD
-#[tauri::command]
-fn get_kode_shs(ids: Vec<i64>) -> Result<std::collections::HashMap<i64, commands::tautan_shs::KodeShs>, String> {
-    let conn = db::init_db().map_err(|e| e.to_string())?;
-    commands::tautan_shs::kode_shs(&conn, &ids.into_iter().collect()).map_err(|e| e.to_string())
+    baca(|conn| commands::tautan_shs::get_selisih_harga(conn, anggaran_id))
 }
 
 #[tauri::command]
@@ -229,16 +227,14 @@ fn get_shs_rekening(shs_id: i64) -> Result<Vec<String>, String> {
     get_shs_rekening_cmd(&conn, shs_id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn search_shs(tahun_anggaran_id: i64, query: String, sumber: String, kode_rekening: Option<String>, limit: Option<i64>) -> Result<Vec<commands::import_ssh::ShsItem>, String> {
-    let conn = db::init_db().map_err(|e| e.to_string())?;
-    search_shs_cmd(&conn, tahun_anggaran_id, &query, &sumber, kode_rekening.as_deref(), limit.unwrap_or(20))
+    baca(|conn| search_shs_cmd(conn, tahun_anggaran_id, &query, &sumber, kode_rekening.as_deref(), limit.unwrap_or(20)))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn get_kode_barang() -> Result<Vec<(i64, String, String)>, String> {
-    let conn = db::init_db().map_err(|e| e.to_string())?;
-    get_kode_barang_cmd(&conn)
+    baca(|conn| get_kode_barang_cmd(conn))
 }
 
 #[tauri::command]
@@ -259,10 +255,17 @@ fn hapus_kode_barang(id: i64) -> Result<(), String> {
     Ok(())
 }
 
-#[tauri::command]
-fn get_shs(tahun_anggaran_id: i64) -> Result<Vec<commands::import_ssh::ShsItem>, String> {
-    let conn = db::init_db().map_err(|e| e.to_string())?;
-    get_shs_cmd(&conn, tahun_anggaran_id)
+#[tauri::command(async)]
+fn get_ringkasan_shs(tahun_anggaran_id: i64) -> Result<commands::import_ssh::RingkasanShs, String> {
+    baca(|conn| commands::import_ssh::ringkasan_shs(conn, tahun_anggaran_id).map_err(|e| e.to_string()))
+}
+
+#[tauri::command(async)]
+fn get_halaman_shs(tahun_anggaran_id: i64, sumber: String, jenis: String, cari: String, halaman: i64, per_halaman: i64) -> Result<commands::import_ssh::HalamanShs, String> {
+    baca(|conn| {
+        commands::import_ssh::halaman_shs(conn, tahun_anggaran_id, &sumber, &jenis, &cari, halaman, per_halaman)
+            .map_err(|e| e.to_string())
+    })
 }
 
 // ── Export ────────────────────────────────────────────────────────────────────
@@ -316,16 +319,14 @@ fn hapus_usulan_shs(id: i64) -> Result<(), String> {
     commands::usulan_shs::hapus(&conn, id).map_err(|e| e.to_string())
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn get_calon_usulan_shs(anggaran_id: i64) -> Result<commands::usulan_shs::DaftarCalon, String> {
-    let conn = db::init_db().map_err(|e| e.to_string())?;
-    commands::usulan_shs::calon(&conn, anggaran_id).map_err(|e| e.to_string())
+    baca(|conn| commands::usulan_shs::calon(conn, anggaran_id).map_err(|e| e.to_string()))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn get_saran_kelompok_aset(tahun_anggaran_id: i64) -> Result<Vec<commands::usulan_shs::Saran>, String> {
-    let conn = db::init_db().map_err(|e| e.to_string())?;
-    commands::usulan_shs::saran(&conn, tahun_anggaran_id).map_err(|e| e.to_string())
+    baca(|conn| commands::usulan_shs::saran(conn, tahun_anggaran_id).map_err(|e| e.to_string()))
 }
 
 #[tauri::command]
@@ -365,40 +366,37 @@ fn hapus_tahun_anggaran(id: i64) -> Result<(), String> {
 #[derive(serde::Serialize, serde::Deserialize)]
 struct RekeningItem { id: i64, kode: String, uraian: String, level: i32 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn get_semua_rekening() -> Result<Vec<RekeningItem>, String> {
-    let conn = db::init_db().map_err(|e| e.to_string())?;
-    let mut stmt = conn.prepare("SELECT id, kode, uraian, level FROM rekening ORDER BY kode")
-        .map_err(|e| e.to_string())?;
-    let rows = stmt.query_map([], |row| Ok(RekeningItem {
-        id: row.get(0)?, kode: row.get(1)?, uraian: row.get(2)?, level: row.get(3)?,
-    })).map_err(|e| e.to_string())?
-    .filter_map(|r| r.ok()).collect();
-    Ok(rows)
+    baca(|conn| {
+        let mut stmt = conn.prepare("SELECT id, kode, uraian, level FROM rekening ORDER BY kode")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt.query_map([], |row| Ok(RekeningItem {
+            id: row.get(0)?, kode: row.get(1)?, uraian: row.get(2)?, level: row.get(3)?,
+        })).map_err(|e| e.to_string())?
+        .filter_map(|r| r.ok()).collect();
+        Ok(rows)
+    })
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn get_nama_rekening() -> Result<std::collections::HashMap<String, String>, String> {
-    let conn = db::init_db().map_err(|e| e.to_string())?;
-    commands::rekening::Kamus::muat(&conn).map(|k| k.semua()).map_err(|e| e.to_string())
+    baca(|conn| commands::rekening::Kamus::muat(conn).map(|k| k.semua()).map_err(|e| e.to_string()))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn get_pohon_kode(tahun_anggaran_id: i64) -> Result<Vec<commands::rujukan_kode::Simpul>, String> {
-    let conn = db::init_db().map_err(|e| e.to_string())?;
-    commands::rujukan_kode::pohon(&conn, tahun_anggaran_id).map_err(|e| e.to_string())
+    baca(|conn| commands::rujukan_kode::pohon(conn, tahun_anggaran_id).map_err(|e| e.to_string()))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn get_rinci_kode(tahun_anggaran_id: i64, kode: String) -> Result<Option<commands::rujukan_kode::Rinci>, String> {
-    let conn = db::init_db().map_err(|e| e.to_string())?;
-    commands::rujukan_kode::rinci(&conn, tahun_anggaran_id, &kode).map_err(|e| e.to_string())
+    baca(|conn| commands::rujukan_kode::rinci(conn, tahun_anggaran_id, &kode).map_err(|e| e.to_string()))
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn cari_shs_kode(tahun_anggaran_id: i64, kata: String) -> Result<Vec<commands::rujukan_kode::ShsRingkas>, String> {
-    let conn = db::init_db().map_err(|e| e.to_string())?;
-    commands::rujukan_kode::cari_shs(&conn, tahun_anggaran_id, &kata).map_err(|e| e.to_string())
+    baca(|conn| commands::rujukan_kode::cari_shs(conn, tahun_anggaran_id, &kata).map_err(|e| e.to_string()))
 }
 
 #[tauri::command]
@@ -551,10 +549,9 @@ fn hapus_master_sub_kegiatan(id: i64) -> Result<(), String> {
 
 // ── Ancer-ancer Pagu ─────────────────────────────────────────────────────────
 
-#[tauri::command]
+#[tauri::command(async)]
 fn get_ancer_ancer(anggaran_id: i64) -> Result<ancer_ancer::DaftarAncer, String> {
-    let conn = db::init_db().map_err(|e| e.to_string())?;
-    ancer_ancer::get(&conn, anggaran_id)
+    baca(|conn| ancer_ancer::get(conn, anggaran_id))
 }
 
 #[tauri::command]
@@ -662,10 +659,9 @@ fn get_rekam(anggaran_id: i64) -> Result<Vec<models::ruang_kerja::Rekam>, String
     rk::get_rekam(&conn, anggaran_id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn bandingkan(a: commands::bandingkan::Sumber, b: commands::bandingkan::Sumber) -> Result<commands::bandingkan::HasilBandingkan, String> {
-    let conn = db::init_db().map_err(|e| e.to_string())?;
-    commands::bandingkan::bandingkan(&conn, a, b)
+    baca(|conn| commands::bandingkan::bandingkan(conn, a, b))
 }
 
 #[tauri::command]
@@ -715,10 +711,9 @@ fn hapus_ekspor_sipd(id: i64) -> Result<(), String> {
     commands::cocokkan_sipd::hapus(&conn, id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn cocokkan_sipd(rencana: commands::bandingkan::Sumber, dasar: Option<commands::bandingkan::Sumber>) -> Result<commands::cocokkan_sipd::HasilCocok, String> {
-    let conn = db::init_db().map_err(|e| e.to_string())?;
-    commands::cocokkan_sipd::cocokkan(&conn, &rencana, dasar.as_ref())
+    baca(|conn| commands::cocokkan_sipd::cocokkan(conn, &rencana, dasar.as_ref()))
 }
 
 #[tauri::command]
@@ -782,6 +777,11 @@ fn get_sumber_dana(tahun_anggaran_id: i64) -> Result<Vec<models::rincian::Sumber
 fn tambah_sumber_dana(input: TambahSumberDanaInput) -> Result<i64, String> {
     let conn = db::init_db().map_err(|e| e.to_string())?;
     rin::tambah_sumber_dana(&conn, input)
+}
+
+#[tauri::command(async)]
+fn get_rincian_sub(anggaran_sub_kegiatan_id: i64) -> Result<models::rincian::RincianSub, String> {
+    baca(|conn| rin::get_rincian_sub(conn, anggaran_sub_kegiatan_id))
 }
 
 #[tauri::command]
@@ -958,11 +958,11 @@ pub fn run() {
             get_kode_barang,
             tambah_kode_barang,
             hapus_kode_barang,
-            get_shs,
+            get_ringkasan_shs,
+            get_halaman_shs,
             tambah_shs,
             hapus_shs,
             get_selisih_harga_shs,
-            get_kode_shs,
             terapkan_harga_shs,
             // Export
             export_shs_rencana,
@@ -1051,6 +1051,7 @@ pub fn run() {
             get_sumber_dana,
             tambah_sumber_dana,
             // Rincian
+            get_rincian_sub,
             get_rincian_rekening,
             tambah_rincian_rekening,
             get_rincian_pengelompokan,

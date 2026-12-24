@@ -1,6 +1,9 @@
+use std::collections::HashMap;
+
 use serde::{Deserialize, Serialize};
 
 use crate::commands::rekening::Jenjang;
+use crate::commands::tautan_shs::KodeShs;
 
 // Sumber Dana
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -130,3 +133,35 @@ pub struct TambahRincianItemInput {
     pub ppn: Option<f64>,
     pub urutan: Option<i32>,
     }
+
+// Rincian satu sub kegiatan, dibaca sekaligus
+#[derive(Debug, Serialize)]
+pub struct RincianSub {
+    pub rekening: Vec<RekeningUtuh>,
+    /// Kode SHS yang dipakai itemnya, menurut id SHS
+    pub kode_shs: HashMap<i64, KodeShs>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct RekeningUtuh {
+    #[serde(flatten)]
+    pub rekening: RincianRekening,
+    #[serde(rename = "pengelompokanList")]
+    pub pengelompokan: Vec<PengelompokanUtuh>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PengelompokanUtuh {
+    #[serde(flatten)]
+    pub pengelompokan: RincianPengelompokan,
+    #[serde(rename = "keteranganList")]
+    pub keterangan: Vec<KeteranganUtuh>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct KeteranganUtuh {
+    #[serde(flatten)]
+    pub keterangan: RincianKeterangan,
+    #[serde(rename = "items")]
+    pub item: Vec<RincianItem>,
+}
