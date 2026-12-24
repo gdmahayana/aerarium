@@ -7,7 +7,7 @@
   import { formatRp } from "$lib/format";
   import { tulisAngka } from "$lib/angka";
   import { bacaIsian, PILIHAN_BULAN, rencanaKas } from "$lib/gaji";
-  import { batasKas, bergeser, jumlah, kasKosong, selisihKas, type AnggaranKas, type BarisKas } from "$lib/kas";
+  import { batasKas, bergeser, jumlah, kasKosong, selisihKas, sisaItem, type AnggaranKas, type BarisKas, type ItemKas } from "$lib/kas";
   import InputRupiah from "$lib/components/InputRupiah.svelte";
   import MenuTombol from "$lib/components/MenuTombol.svelte";
   import Modal from "$lib/components/Modal.svelte";
@@ -28,6 +28,8 @@
   /** Rekening yang sedang dibagi; kode null berarti semua rekening di sub kegiatan ini */
   let membagi = $state<{ kode: string | null; uraian: string } | null>(null);
   let bulanBagi = $state<number[]>([]);
+  /** Rekening yang itemnya dibuka atau ditutup sendiri; bawaannya terbuka bila itemnya sedikit */
+  let buka = $state<Record<string, boolean>>({});
   let menyesuaikan = $state(false);
   let mulai = $state(1);
   let mencatat = $state(false);
@@ -39,7 +41,7 @@
   const total = $derived(perBulanDari(semua));
   const totalAnggaran = $derived(semua.reduce((n, b) => n + b.anggaran, 0));
   const kosong = $derived(semua.filter(kasKosong).length);
-  const beda = $derived(semua.filter(b => selisihKas(b) !== 0).length);
+  const beda = $derived(semua.filter(b => !b.sesuai).length);
   const resmi = $derived(kas?.dasar.penetapan_id != null);
   /** Pembagian awal mengisi yang kosong; sesudah pernah dicatat, bedanya berasal dari pergeseran */
   const awal = $derived(kosong > 0 && !kas?.catatan.length);
@@ -75,24 +77,36 @@
     finally { sibuk = false; }
   }
 
-  function ketik(b: BarisKas, i: number, v: string) {
-    b.bulan[i] = Math.round(Number(v) || 0);
+  /** Item belanja setahun diketik nilainya, item lain volumenya */
+  function ketik(it: ItemKas, i: number, v: string) {
+    const n = Number(v) || 0;
+    it.bulan[i] = it.setahun ? n / it.harga : n;
     diketik = true;
+  }
+
+  function tampil(it: ItemKas, i: number) {
+    if (!it.bulan[i]) return "";
+    return String(it.setahun ? Math.round(it.bulan[i] * it.harga) : +it.bulan[i].toFixed(4));
   }
 
   // Peristiwa change tidak dipakai: InputRupiah menulis ulang isinya sambil diketik, dan
   // WebKitGTK bisa tidak mengirimnya setelah itu
   let diketik = false;
 
-  /** Disimpan saat pindah kotak, dan hanya baris yang berubah */
-  async function simpan(b: BarisKas) {
+  /** Disimpan saat pindah kotak. Yang diperbarui hanya hitungannya, supaya kotak lain yang
+      sudah mulai diketik tidak tertimpa. */
+  async function simpan(b: BarisKas, it: ItemKas) {
     if (!diketik) return;
     diketik = false;
     try {
-      await invoke("simpan_anggaran_kas", { anggaranId, kodeSub, kodeRekening: b.kode, bulan: b.bulan });
+      const baru = await invoke<BarisKas>("simpan_volume_kas", { anggaranId, itemId: it.id, bulan: it.bulan });
+      b.bulan = baru.bulan;
+      b.sesuai = baru.sesuai;
       if (kas) kas.sudah_dicatat = false;
     } catch (e) { toast.error(String(e)); await muat().catch(() => {}); }
   }
+
+  const terbuka = (b: BarisKas) => buka[b.kode] ?? b.item.length <= 10;
 
   const isiKosong = () => jalankan(async () => {
     const h = await invoke<{ rekening: { kode: string }[]; isi: Record<string, unknown> | null }>("get_hitungan_gaji", { anggaranId });
@@ -106,7 +120,7 @@
     }
     const dariGaji = semua.filter(b => kasKosong(b) && gaji[b.kode]).length;
     const n = await invoke<number>("isi_anggaran_kas_kosong", { anggaranId, gaji });
-    toast.success(`${n} rekening terisi.${dariGaji ? ` ${dariGaji} mengikuti rencana Gaji & TPP, lainnya dibagi rata.` : " Semuanya dibagi rata 12 bulan."}`, 7000);
+    toast.success(`${n} rekening terisi.${dariGaji ? ` ${dariGaji} mengikuti rencana Gaji & TPP, lainnya dibagi menurut volumenya.` : " Volumenya dibagi ke 12 bulan."}`, 7000);
   });
 
   function bukaBagi(b: BarisKas | null) {
@@ -167,7 +181,7 @@
   {@const totalSub = perBulanDari(sub.rekening)}
   <div class="alat">
     <button class="btn btn-primary" disabled={sibuk} onclick={() => bukaBagi(null)}>Bagi semua rekening</button>
-    <span class="info">Atau ketik langsung di bulannya. Tersimpan otomatis.</span>
+    <span class="info">Atau ketik volume tiap item di bulannya. Tersimpan otomatis.</span>
     <span class="kanan-alat">
       <button class="btn btn-ghost" disabled={urutan <= 0} onclick={() => goto(`?sub=${kas!.sub[urutan - 1].kode}`)}>Sebelumnya</button>
       <button class="btn btn-ghost" disabled={urutan >= kas.sub.length - 1} onclick={() => goto(`?sub=${kas!.sub[urutan + 1].kode}`)}>Berikutnya</button>
@@ -176,21 +190,43 @@
   {#key sub.kode}
     <div class="card gulir">
       <table class="matriks">
-        <thead><tr><th class="tetap">Rekening</th><th class="kanan">Anggaran</th><th>Sisa</th>{#each PILIHAN_BULAN as b}<th class="kanan">{b.nama}</th>{/each}</tr></thead>
+        <thead><tr><th class="tetap">Rekening dan item</th><th class="kanan">Anggaran</th><th>Sisa</th>{#each PILIHAN_BULAN as b}<th class="kanan">{b.nama}</th>{/each}</tr></thead>
         <tbody>
           {#each sub.rekening as b (b.kode)}
-            <tr>
-              <td class="tetap"><span class="kode">{b.kode}</span><br />{b.uraian}<br /><button class="tautan" disabled={sibuk} onclick={() => bukaBagi(b)}>Bagi per bulan</button></td>
+            <tr class="rekening">
+              <td class="tetap">
+                <span class="kode">{b.kode}</span><br />{b.uraian}
+                <span class="aksi-baris">
+                  <button class="tautan" disabled={sibuk} onclick={() => bukaBagi(b)}>Bagi per bulan</button>
+                  {#if b.item.length}<button class="tautan" aria-expanded={terbuka(b)} onclick={() => buka[b.kode] = !terbuka(b)}>{terbuka(b) ? "Tutup" : "Buka"} {b.item.length} item</button>{/if}
+                </span>
+              </td>
               <td class="kanan">{formatRp(b.anggaran)}</td>
-              <td class="sisa">{@render sisa(selisihKas(b))}</td>
-              {#each PILIHAN_BULAN as bln, i (bln.id)}
-                <td>
-                  <InputRupiah awalan="" aria-label="{bln.nama} {b.uraian}" placeholder="0" onblur={() => simpan(b)}
-                    bind:value={() => b.bulan[i] ? String(b.bulan[i]) : "", v => ketik(b, i, v)} />
-                  {#if b.semula && b.semula[i] !== b.bulan[i]}<span class="semula">semula {tulisAngka(b.semula[i])}</span>{/if}
-                </td>
+              <td class="sisa">{#if selisihKas(b) === 0 && !b.sesuai}<span class="lebih">Volume belum pas</span>{:else}{@render sisa(selisihKas(b))}{/if}</td>
+              {#each b.bulan as n, i}
+                <td class="kanan">{n ? formatRp(n) : "-"}{#if b.semula && b.semula[i] !== n}<span class="semula">semula {tulisAngka(b.semula[i])}</span>{/if}</td>
               {/each}
             </tr>
+            {#if terbuka(b)}
+              {#each b.item as it (it.id)}
+                {@const kurang = sisaItem(it)}
+                <tr>
+                  <td class="tetap item">{it.uraian}{#if it.spesifikasi}<span class="kecil blok">{it.spesifikasi}</span>{/if}</td>
+                  <td class="kanan">{formatRp(it.volume * it.harga)}<span class="kecil blok">{tulisAngka(it.volume)} {it.satuan} x {tulisAngka(Math.round(it.harga * 100) / 100)}</span></td>
+                  <td class="sisa">
+                    {#if kurang === 0}<span class="beres">Sesuai</span>
+                    {:else}<span class="lebih">{kurang > 0 ? "Belum dibagi" : "Kelebihan"}<br />{it.setahun ? formatRp(Math.abs(kurang) * it.harga) : `${tulisAngka(Math.abs(kurang))} ${it.satuan}`}</span>{/if}
+                  </td>
+                  {#each PILIHAN_BULAN as bln, i (bln.id)}
+                    <td>
+                      <InputRupiah awalan="" aria-label="{it.setahun ? 'Nilai' : 'Volume'} {bln.nama} {it.uraian}" placeholder="0" onblur={() => simpan(b, it)}
+                        bind:value={() => tampil(it, i), v => ketik(it, i, v)} />
+                      {#if !it.setahun && it.bulan[i]}<span class="kecil nilai">{formatRp(it.bulan[i] * it.harga)}</span>{/if}
+                    </td>
+                  {/each}
+                </tr>
+              {/each}
+            {/if}
           {/each}
         </tbody>
         <tfoot>
@@ -213,7 +249,7 @@
     </div>
     {#if awal}
       <h3>{kosong === semua.length ? "Bagi anggaran per bulan" : `${kosong} rekening masih kosong`}</h3>
-      <p>Isi otomatis membagi rata 12 bulan, dan rekening gaji mengikuti rencana di Gaji & TPP bila ada. Yang sudah Anda isi tidak berubah.</p>
+      <p>Isi otomatis menyebar volume tiap item ke 12 bulan sebagai titik awal, dan rekening gaji mengikuti rencana di Gaji & TPP bila ada. Yang sudah Anda isi tidak berubah.</p>
     {:else if beda}
       <h3>{beda} rekening belum sama dengan {kas.dasar.nama}</h3>
       <p>{kas.catatan.length ? "Pergeseran anggaran diikuti pergeseran anggaran kas. " : ""}Sesuaikan sekaligus mulai bulan tertentu, atau buka sub kegiatannya dan ubah sendiri.</p>
@@ -262,8 +298,8 @@
               <td class="tetap"><a href="?sub={s.kode}"><span class="kode">{s.kode}</span><br />{s.uraian}</a>{#if s.rekening.some(bergeser)}<br /><span class="semula kiri">bergeser</span>{/if}</td>
               <td class="kanan">{formatRp(s.rekening.reduce((n, b) => n + b.anggaran, 0))}</td>
               <td class="sisa">
-                {#if s.rekening.every(b => selisihKas(b) === 0)}<span class="beres">Sesuai</span>
-                {:else}<span class="lebih">{s.rekening.filter(b => selisihKas(b) !== 0).length} rekening selisih</span>{/if}
+                {#if s.rekening.every(b => b.sesuai)}<span class="beres">Sesuai</span>
+                {:else}<span class="lebih">{s.rekening.filter(b => !b.sesuai).length} rekening selisih</span>{/if}
               </td>
               {#each perBulan ? bulan : perTriwulan(bulan) as n}<td class="kanan">{formatRp(n)}</td>{/each}
             </tr>
@@ -289,7 +325,7 @@
 
 <Modal open={membagi !== null} judul={membagi?.kode ? "Bagi per bulan" : "Bagi semua rekening"} onclose={() => membagi = null}>
   <div class="isian">
-    <p class="info">{membagi?.uraian}. Anggarannya dibagi rata ke bulan yang dipilih, dan isian sebelumnya diganti.</p>
+    <p class="info">{membagi?.uraian}. Volume tiap item disebar ke bulan yang dipilih, dan isian sebelumnya diganti. Volume tidak dipecah, jadi item yang hanya satu masuk ke satu bulan. Belanja bersatuan Tahun dibagi nilainya.</p>
     <div class="alat">{#each POLA as p}<button class="btn btn-ghost" onclick={() => bulanBagi = [...p.bulan]}>{p.nama}</button>{/each}</div>
     <div class="bulan">
       {#each PILIHAN_BULAN as b}
@@ -357,6 +393,10 @@
   .tautan { padding: 0; border: none; background: none; color: var(--accent); font: inherit; font-size: 12px; cursor: pointer; }
   .tautan:hover, .tetap a:hover { text-decoration: underline; }
   .kode { font-family: monospace; font-size: 12px; color: var(--text-2); }
+  .rekening td { background: var(--surface-2); }
+  .item { padding-left: 22px; }
+  .aksi-baris { display: flex; gap: 12px; }
+  .nilai { display: block; margin-top: 2px; padding-right: 8px; text-align: right; font-variant-numeric: tabular-nums; }
   .semula { display: block; margin-top: 2px; font-size: 11px; text-align: right; color: var(--warning); }
   .semula.kiri { display: inline; }
   .judul-catatan { font-size: 14px; margin: 20px 0 8px; }

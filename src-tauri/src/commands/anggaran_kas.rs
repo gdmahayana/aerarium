@@ -6,6 +6,9 @@
 //!
 //! Rencananya dikunci dengan kode, bukan id, dan selalu dibandingkan dengan DPA, DPPA, atau
 //! pergeseran terakhir. Karena itu uji coba tidak pernah mengubahnya.
+//!
+//! Yang dibagi adalah volume tiap item; nominal rekening dihitung dari volume kali harganya.
+//! Item dikenali dari id-nya, yang tetap sama di rekam, tag, dan uji coba.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -15,13 +18,58 @@ use serde::{Deserialize, Serialize};
 
 use super::rekening::uraian_tampil;
 use super::{anggaran, pergeseran, ruang_kerja};
-use crate::models::ruang_kerja::Isi;
+use crate::models::ruang_kerja::{Isi, IsiItem};
 
 type Hasil<T> = Result<T, String>;
 pub type Bulanan = [f64; 12];
 
 fn e(x: impl ToString) -> String {
     x.to_string()
+}
+
+#[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
+pub struct Item {
+    pub id: i64,
+    pub uraian: String,
+    pub spesifikasi: Option<String>,
+    /// Mis. "Orang / Hari x Kali"
+    pub satuan: String,
+    /// Hasil kali semua koefisien
+    pub volume: f64,
+    /// Sudah termasuk PPN
+    pub harga: f64,
+    /// Belanja setahun seperti gaji dan langganan: volumenya boleh pecahan karena yang
+    /// direncanakan sebenarnya nilainya
+    pub setahun: bool,
+    /// Volume tiap bulan
+    pub bulan: Bulanan,
+}
+
+impl Item {
+    fn dari_isi(i: &IsiItem) -> Item {
+        let satuan: Vec<&str> = [Some(i.satuan.as_str()), i.satuan2.as_deref(), i.satuan3.as_deref(), i.satuan4.as_deref()]
+            .into_iter()
+            .flatten()
+            .filter(|s| !s.trim().is_empty())
+            .collect();
+        let volume = i.volume * i.koef2.unwrap_or(1.0) * i.koef3.unwrap_or(1.0) * i.koef4.unwrap_or(1.0);
+        Item {
+            id: i.id,
+            uraian: i.uraian.clone(),
+            spesifikasi: i.spesifikasi.clone(),
+            setahun: satuan.iter().any(|s| s.trim().eq_ignore_ascii_case("tahun")),
+            satuan: satuan.join(" x "),
+            volume,
+            harga: i.harga * (1.0 + i.ppn / 100.0),
+            bulan: [0.0; 12],
+        }
+    }
+
+    /// Beda di bawah satu rupiah hanya sisa pecahan
+    fn sesuai(&self) -> bool {
+        let sisa = self.volume - self.bulan.iter().sum::<f64>();
+        sisa.abs() < 1e-6 || (self.setahun && (sisa * self.harga).abs() < 1.0)
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize, Clone, PartialEq)]
@@ -34,6 +82,11 @@ pub struct Baris {
     /// Isi catatan pembandingnya, untuk melihat yang bergeser antar bulan
     #[serde(default)]
     pub semula: Option<Bulanan>,
+    #[serde(default)]
+    pub item: Vec<Item>,
+    /// Nominal dan volume semua itemnya sudah habis dibagi, tidak kurang dan tidak lebih
+    #[serde(default)]
+    pub sesuai: bool,
 }
 
 impl Baris {
@@ -43,6 +96,31 @@ impl Baris {
     /// Positif berarti masih ada yang belum dibagi
     fn selisih(&self) -> f64 {
         self.anggaran - self.terbagi()
+    }
+
+    /// Hitung nominal tiap bulan dari volume itemnya. Pembulatannya kumulatif, jadi jumlahnya
+    /// tidak meleset dari anggaran begitu semua volume habis dibagi.
+    fn hitung(&mut self) {
+        let (mut jumlah, mut sebelum) = (0.0, 0.0);
+        for (b, n) in self.nilai_item().iter().enumerate() {
+            jumlah += n;
+            let kini = f64::round(jumlah);
+            self.bulan[b] = kini - sebelum;
+            sebelum = kini;
+        }
+        if self.item.iter().all(Item::sesuai) {
+            if let Some(akhir) = self.bulan.iter().rposition(|n| *n > 0.0) {
+                self.bulan[akhir] += self.selisih();
+            }
+        }
+    }
+
+    fn nilai_item(&self) -> Bulanan {
+        let mut nilai = [0.0; 12];
+        for i in &self.item {
+            nilai.iter_mut().zip(i.bulan).for_each(|(n, v)| *n += v * i.harga);
+        }
+        nilai
     }
 }
 
@@ -111,44 +189,59 @@ fn per_baris(sub: &[Sub]) -> PerBaris {
 /// Isi tag resmi terakhir, atau anggaran utama sebelum ada DPA.
 pub(super) fn isi_dasar(conn: &Connection, anggaran_id: i64) -> Hasil<(Dasar, Isi)> {
     // Penetapan format lama hanya berisi total per sub kegiatan, jadi tidak bisa dibagi per rekening
-    let resmi = pergeseran::asal(conn, anggaran_id)?.filter(|p| p.sampai_item);
-    Ok(match resmi {
+    match pergeseran::asal(conn, anggaran_id)?.filter(|p| p.sampai_item) {
         Some(p) => {
             let isi = ruang_kerja::dari_json(&anggaran::get_penetapan_json(conn, p.id)?)?;
-            (Dasar { nama: p.nama, penetapan_id: Some(p.id), tanggal: p.dasar.tanggal }, isi)
+            Ok((Dasar { nama: p.nama, penetapan_id: Some(p.id), tanggal: p.dasar.tanggal }, isi))
         }
         None => {
             let isi = ruang_kerja::isi_utama(conn, anggaran_id)?;
-            (Dasar { nama: "Anggaran utama".into(), penetapan_id: None, tanggal: None }, isi)
+            Ok((Dasar { nama: "Anggaran utama".into(), penetapan_id: None, tanggal: None }, isi))
         }
-    })
+    }
 }
 
-fn baca_dasar(conn: &Connection, anggaran_id: i64) -> Hasil<(Dasar, Vec<Sub>)> {
-    let (dasar, isi) = isi_dasar(conn, anggaran_id)?;
+fn susun_sub(isi: &Isi) -> Vec<Sub> {
     let mut sub: Vec<Sub> = Vec::new();
-    for s in isi.sub_kegiatan {
+    for s in &isi.sub_kegiatan {
         // Rekening yang sama bisa muncul lebih dari sekali di satu sub kegiatan
-        let mut rekening: BTreeMap<String, (String, f64)> = BTreeMap::new();
+        let mut rekening: BTreeMap<&str, (&str, Vec<Item>)> = BTreeMap::new();
         for r in &s.rekening {
-            let total: f64 = r.pengelompokan.iter().flat_map(|p| &p.keterangan).flat_map(|k| &k.item).map(|i| i.total()).sum();
-            rekening.entry(r.kode.clone()).or_insert((r.uraian.clone(), 0.0)).1 += total;
+            let item = r.pengelompokan.iter().flat_map(|p| &p.keterangan).flat_map(|k| &k.item);
+            rekening
+                .entry(&r.kode)
+                .or_insert((&r.uraian, Vec::new()))
+                .1
+                .extend(item.map(Item::dari_isi).filter(|i| i.volume > 0.0 && i.harga > 0.0));
         }
         let rekening = rekening
             .into_iter()
-            .map(|(kode, (uraian, total))| Baris {
-                uraian: uraian_tampil(&kode, uraian),
-                kode,
-                anggaran: total.round(),
+            .map(|(kode, (uraian, item))| Baris {
+                uraian: uraian_tampil(kode, uraian.to_string()),
+                kode: kode.to_string(),
+                anggaran: item.iter().map(|i| i.volume * i.harga).sum::<f64>().round(),
                 bulan: [0.0; 12],
                 semula: None,
+                item,
+                sesuai: false,
             })
             .filter(|b| b.anggaran > 0.0)
             .collect();
-        sub.push(Sub { kode: s.kode, uraian: s.uraian, rekening });
+        sub.push(Sub { kode: s.kode.clone(), uraian: s.uraian.clone(), rekening });
     }
     sub.sort_by(|a, b| a.kode.cmp(&b.kode));
-    Ok((dasar, sub))
+    sub
+}
+
+fn baca_volume(conn: &Connection, anggaran_id: i64) -> rusqlite::Result<HashMap<i64, Bulanan>> {
+    let mut hasil: HashMap<i64, Bulanan> = HashMap::new();
+    let mut stmt = conn.prepare("SELECT item_id, bulan, volume FROM anggaran_kas_item WHERE anggaran_id = ?1")?;
+    let mut rows = stmt.query([anggaran_id])?;
+    while let Some(r) = rows.next()? {
+        let bulan: usize = r.get(1)?;
+        hasil.entry(r.get(0)?).or_default()[bulan - 1] = r.get(2)?;
+    }
+    Ok(hasil)
 }
 
 /// Rekening yang masih punya rencana kas tetapi sudah hilang dari dasarnya tetap ditampilkan
@@ -171,7 +264,7 @@ fn baris_ada<'a>(conn: &Connection, sub: &'a mut Vec<Sub>, (kode_sub, kode): &Ku
         Some(j) => j,
         None => {
             let uraian = uraian_tampil(kode, nama("SELECT uraian FROM rekening WHERE kode = ?1", kode)?);
-            rekening.push(Baris { kode: kode.clone(), uraian, anggaran: 0.0, bulan: [0.0; 12], semula: None });
+            rekening.push(Baris { kode: kode.clone(), uraian, anggaran: 0.0, bulan: [0.0; 12], semula: None, item: Vec::new(), sesuai: false });
             rekening.len() - 1
         }
     };
@@ -209,11 +302,13 @@ pub fn baca(conn: &Connection, anggaran_id: i64) -> Hasil<AnggaranKas> {
             |r| r.get(0),
         )
         .map_err(e)?;
-    let (dasar, mut sub) = baca_dasar(conn, anggaran_id)?;
+    let (dasar, isi) = isi_dasar(conn, anggaran_id)?;
+    let mut sub = susun_sub(&isi);
     let rencana = baca_rencana(conn, anggaran_id).map_err(e)?;
     for (kunci, bulan) in &rencana {
         baris_ada(conn, &mut sub, kunci)?.bulan = *bulan;
     }
+    let volume = baca_volume(conn, anggaran_id).map_err(e)?;
     let catatan = baca_catatan(conn, anggaran_id)?;
     let sudah_dicatat =
         catatan.first().is_some_and(|(_, penetapan, isi)| Some(*penetapan) == dasar.penetapan_id && *isi == rencana);
@@ -231,6 +326,19 @@ pub fn baca(conn: &Connection, anggaran_id: i64) -> Hasil<AnggaranKas> {
     let nama_semula = pembanding.map(|(c, ..)| c.nama.clone());
     for s in &mut sub {
         s.rekening.sort_by(|a, b| a.kode.cmp(&b.kode));
+        for b in &mut s.rekening {
+            for i in &mut b.item {
+                i.bulan = volume.get(&i.id).copied().unwrap_or_default();
+            }
+            // Rencana yang baru sampai rekening, atau yang itemnya diganti baru, dibaca sebagai
+            // volume menurut perbandingan nominal bulannya
+            if b.terbagi() > 0.0 && b.item.iter().all(|i| i.bulan == [0.0; 12]) {
+                for i in &mut b.item {
+                    i.bulan = bagi_volume(i.volume, &b.bulan, i.setahun);
+                }
+            }
+            b.sesuai = b.selisih() == 0.0 && b.item.iter().all(Item::sesuai);
+        }
     }
     sub.retain(|s| !s.rekening.is_empty());
     Ok(AnggaranKas { tahun, dasar, sub, catatan: catatan.into_iter().map(|c| c.0).collect(), sudah_dicatat, nama_semula })
@@ -238,75 +346,107 @@ pub fn baca(conn: &Connection, anggaran_id: i64) -> Hasil<AnggaranKas> {
 
 // ── Pembagian ────────────────────────────────────────────────────────────────
 
-/// Bagi nominal menurut bobot tiap bulan, dibulatkan ke bawah ke ribuan. Sisa pembulatannya
-/// masuk ke bulan berbobot yang terakhir, jadi jumlahnya selalu tepat.
-fn bagi(nominal: f64, bobot: &Bulanan) -> Bulanan {
+/// Bagi menurut bobot tiap bulan dengan pembulatan kumulatif, sehingga sisanya tersebar dan
+/// jumlahnya selalu tepat. `bulatkan` false untuk volume yang boleh pecahan.
+fn bagi(jumlah: f64, bobot: &Bulanan, bulatkan: bool) -> Bulanan {
     let mut hasil = [0.0; 12];
-    let jumlah: f64 = bobot.iter().sum();
+    let total: f64 = bobot.iter().sum();
     let Some(akhir) = bobot.iter().rposition(|b| *b > 0.0) else { return hasil };
-    for (h, b) in hasil.iter_mut().zip(bobot).take(akhir) {
-        *h = (nominal * b / jumlah / 1000.0).floor() * 1000.0;
+    let (mut kumulatif, mut sebelum) = (0.0, 0.0);
+    for b in 0..=akhir {
+        kumulatif += bobot[b];
+        let mut kini = jumlah * kumulatif / total;
+        if bulatkan {
+            kini = kini.round().min(jumlah);
+        }
+        if b == akhir {
+            kini = jumlah;
+        }
+        hasil[b] = kini - sebelum;
+        sebelum = kini;
     }
-    hasil[akhir] = nominal - hasil.iter().sum::<f64>();
     hasil
 }
 
-/// Samakan rencana dengan anggarannya hanya dengan mengubah bulan `mulai` (0-11) dan sesudahnya,
-/// karena bulan sebelumnya sudah berjalan. Kalau pengurangannya lebih besar dari yang tersisa,
-/// kelebihannya tetap ada dan terlihat.
-fn sesuaikan_baris(b: &mut Baris, mulai: usize) {
-    let selisih = b.selisih();
+/// Satu rim atau satu kali kegiatan tidak bisa dipecah, jadi volume dibagi bulat
+fn bagi_volume(volume: f64, bobot: &Bulanan, setahun: bool) -> Bulanan {
+    bagi(volume, bobot, !setahun)
+}
+
+/// Isi ulang bulan `mulai` dan sesudahnya supaya jumlah setahun menjadi `sasaran`. Kalau yang
+/// sudah lewat melebihi sasaran, sisanya nol dan kelebihannya tetap terlihat.
+fn isi_sisa(bulan: &mut Bulanan, mulai: usize, sasaran: f64, bobot: &Bulanan, bulatkan: bool) {
     let mut sisa = [0.0; 12];
-    sisa[mulai..].copy_from_slice(&b.bulan[mulai..]);
-    if selisih > 0.0 {
-        if sisa.iter().sum::<f64>() == 0.0 {
-            sisa[mulai..].fill(1.0);
-        }
-        for (n, t) in b.bulan.iter_mut().zip(bagi(selisih, &sisa)) {
-            *n += t;
-        }
-    } else if selisih < 0.0 {
-        let mut kurang = (-selisih).min(sisa.iter().sum());
-        let potong = bagi(kurang, &sisa);
-        for i in mulai..12 {
-            let p = potong[i].min(b.bulan[i]);
-            b.bulan[i] -= p;
-            kurang -= p;
-        }
-        // Sisa pembulatan bisa melebihi isi bulan terakhir, jadi diambil dari bulan sebelumnya
-        for i in (mulai..12).rev() {
-            let p = kurang.min(b.bulan[i]);
-            b.bulan[i] -= p;
-            kurang -= p;
-        }
+    sisa[mulai..].copy_from_slice(&bobot[mulai..]);
+    if sisa.iter().sum::<f64>() <= 0.0 {
+        sisa[mulai..].fill(1.0);
     }
+    let lewat: f64 = bulan[..mulai].iter().sum();
+    let baru = bagi((sasaran - lewat).max(0.0), &sisa, bulatkan);
+    bulan[mulai..].copy_from_slice(&baru[mulai..]);
+}
+
+/// Samakan rencana dengan anggarannya hanya dengan mengubah bulan `mulai` (0-11) dan sesudahnya,
+/// karena bulan sebelumnya sudah berjalan. Nominal bulan yang lewat juga tetap, walaupun
+/// harganya berubah.
+fn sesuaikan_baris(b: &mut Baris, mulai: usize) {
+    for i in b.item.iter_mut().filter(|i| !i.sesuai()) {
+        let semula = i.bulan;
+        isi_sisa(&mut i.bulan, mulai, i.volume, &semula, !i.setahun);
+    }
+    let mut bobot = b.nilai_item();
+    if bobot[mulai..].iter().sum::<f64>() <= 0.0 {
+        bobot = b.bulan;
+    }
+    isi_sisa(&mut b.bulan, mulai, b.anggaran, &bobot, true);
 }
 
 // ── Tulis ────────────────────────────────────────────────────────────────────
 
-fn tulis(conn: &Connection, anggaran_id: i64, sub: &str, rekening: &str, bulan: &Bulanan) -> Hasil<()> {
-    if bulan.iter().any(|n| !n.is_finite() || *n < 0.0) {
-        return Err("Nominal anggaran kas tidak boleh minus".into());
-    }
-    conn.execute(
-        "DELETE FROM anggaran_kas WHERE anggaran_id = ?1 AND kode_sub_kegiatan = ?2 AND kode_rekening = ?3",
-        params![anggaran_id, sub, rekening],
-    )
-    .map_err(e)?;
-    for (i, n) in bulan.iter().enumerate().filter(|(_, n)| **n > 0.0) {
+fn tulis(conn: &Connection, anggaran_id: i64, sub: &str, b: &Baris) -> Hasil<()> {
+    let kunci = params![anggaran_id, sub, b.kode];
+    for tabel in ["anggaran_kas", "anggaran_kas_item"] {
         conn.execute(
-            "INSERT INTO anggaran_kas (anggaran_id, kode_sub_kegiatan, kode_rekening, bulan, nominal) VALUES (?1, ?2, ?3, ?4, ?5)",
-            params![anggaran_id, sub, rekening, i as i64 + 1, n.round()],
+            &format!("DELETE FROM {tabel} WHERE anggaran_id = ?1 AND kode_sub_kegiatan = ?2 AND kode_rekening = ?3"),
+            kunci,
         )
         .map_err(e)?;
+    }
+    for (i, n) in b.bulan.iter().enumerate().filter(|(_, n)| **n > 0.0) {
+        conn.execute(
+            "INSERT INTO anggaran_kas (anggaran_id, kode_sub_kegiatan, kode_rekening, bulan, nominal) VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![anggaran_id, sub, b.kode, i as i64 + 1, n],
+        )
+        .map_err(e)?;
+    }
+    for item in &b.item {
+        for (i, v) in item.bulan.iter().enumerate().filter(|(_, v)| **v > 0.0) {
+            conn.execute(
+                "INSERT INTO anggaran_kas_item (anggaran_id, item_id, bulan, volume, kode_sub_kegiatan, kode_rekening)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                params![anggaran_id, item.id, i as i64 + 1, v, sub, b.kode],
+            )
+            .map_err(e)?;
+        }
     }
     Ok(())
 }
 
-pub fn simpan(conn: &Connection, anggaran_id: i64, kode_sub: &str, kode_rekening: &str, bulan: &Bulanan) -> Hasil<()> {
-    let tx = conn.unchecked_transaction().map_err(e)?;
-    tulis(&tx, anggaran_id, kode_sub, kode_rekening, bulan)?;
-    tx.commit().map_err(e)
+/// Simpan volume satu item dan kembalikan rekeningnya yang sudah dihitung ulang.
+pub fn simpan_item(conn: &Connection, anggaran_id: i64, item_id: i64, bulan: &Bulanan) -> Hasil<Baris> {
+    if bulan.iter().any(|n| !n.is_finite() || *n < 0.0) {
+        return Err("Volume anggaran kas tidak boleh minus".into());
+    }
+    let mut hasil = None;
+    ubah(conn, anggaran_id, |_, b| {
+        let Some(i) = b.item.iter_mut().find(|i| i.id == item_id) else { return false };
+        i.bulan = *bulan;
+        b.hitung();
+        b.sesuai = b.selisih() == 0.0 && b.item.iter().all(Item::sesuai);
+        hasil = Some(b.clone());
+        true
+    })?;
+    hasil.ok_or_else(|| "Item ini sudah tidak ada di anggaran yang berlaku".into())
 }
 
 /// Ubah baris yang dipilih `hitung` (mengembalikan true bila berubah), dan tulis sekaligus.
@@ -316,7 +456,7 @@ fn ubah(conn: &Connection, anggaran_id: i64, mut hitung: impl FnMut(&str, &mut B
     for mut s in baca(&tx, anggaran_id)?.sub {
         for b in &mut s.rekening {
             if hitung(&s.kode, b) {
-                tulis(&tx, anggaran_id, &s.kode, &b.kode, &b.bulan)?;
+                tulis(&tx, anggaran_id, &s.kode, b)?;
                 n += 1;
             }
         }
@@ -325,7 +465,14 @@ fn ubah(conn: &Connection, anggaran_id: i64, mut hitung: impl FnMut(&str, &mut B
     Ok(n)
 }
 
-/// Bagi rata ke bulan yang dipilih (1-12), mengganti isian sebelumnya. Tanpa `kode_rekening`
+fn bagi_baris(b: &mut Baris, bobot: &Bulanan) {
+    for i in &mut b.item {
+        i.bulan = bagi_volume(i.volume, bobot, i.setahun);
+    }
+    b.hitung();
+}
+
+/// Bagi volume tiap item ke bulan yang dipilih (1-12), mengganti isian sebelumnya. Tanpa `kode_rekening`
 /// berarti semua rekening di sub kegiatan itu.
 pub fn bagi_rata(conn: &Connection, anggaran_id: i64, kode_sub: &str, kode_rekening: Option<&str>, bulan: &[usize]) -> Hasil<usize> {
     let mut bobot = [0.0; 12];
@@ -338,7 +485,7 @@ pub fn bagi_rata(conn: &Connection, anggaran_id: i64, kode_sub: &str, kode_reken
     ubah(conn, anggaran_id, |sub, b| {
         let kena = sub == kode_sub && kode_rekening.is_none_or(|k| k == b.kode);
         if kena {
-            b.bulan = bagi(b.anggaran, &bobot);
+            bagi_baris(b, &bobot);
         }
         kena
     })
@@ -355,7 +502,7 @@ pub fn isi_kosong(conn: &Connection, anggaran_id: i64, gaji: &HashMap<String, Bu
                 .filter(|g| g.iter().all(|n| n.is_finite() && *n >= 0.0) && g.iter().any(|n| *n > 0.0))
                 .copied()
                 .unwrap_or([1.0; 12]);
-            b.bulan = bagi(b.anggaran, &bobot);
+            bagi_baris(b, &bobot);
         }
         kosong
     })
@@ -366,9 +513,11 @@ pub fn sesuaikan(conn: &Connection, anggaran_id: i64, mulai: usize) -> Hasil<usi
         return Err("Bulan tidak dikenal".into());
     }
     ubah(conn, anggaran_id, |_, b| {
-        let semula = b.bulan;
-        sesuaikan_baris(b, mulai - 1);
-        b.bulan != semula
+        let berubah = !b.sesuai;
+        if berubah {
+            sesuaikan_baris(b, mulai - 1);
+        }
+        berubah
     })
 }
 
@@ -385,7 +534,7 @@ pub fn catat(conn: &Connection, anggaran_id: i64, tanggal: &str) -> Hasil<()> {
     if kas.dasar.tanggal.as_deref().is_some_and(|t| tanggal < t) {
         return Err(format!("Tanggalnya sebelum pengesahan {}", kas.dasar.nama));
     }
-    let beda = kas.sub.iter().flat_map(|s| &s.rekening).filter(|b| b.selisih() != 0.0).count();
+    let beda = kas.sub.iter().flat_map(|s| &s.rekening).filter(|b| !b.sesuai).count();
     if beda > 0 {
         return Err(format!("{beda} rekening belum sama dengan {}", kas.dasar.nama));
     }
@@ -541,6 +690,46 @@ fn susun_buku(kas: &AnggaranKas) -> Result<Workbook, XlsxError> {
     n.push(semua.iter().map(|b| b.selisih()).sum());
     isi_baris(l, r, &["", "Jumlah"], &n, &g.teks_tebal, &g.angka_tebal)?;
 
+    // Dua baris per item: volumenya, lalu nilainya
+    let l = buku.add_worksheet().set_name("Per Item")?;
+    let mut r = kepala(l, &g, &judul("RENCANA PENARIKAN DANA PER ITEM"),
+        &[("Kode Rekening", 20.0), ("Uraian", 45.0), ("Satuan", 14.0), ("", 9.0), ("Harga Satuan", 15.0), ("Jumlah", 17.0)], &["Belum dibagi"])?;
+    let volume = garis().set_num_format("#,##0.##");
+    for s in &kas.sub {
+        isi_baris(l, r, &[&s.kode, &s.uraian, "", ""], &[], &g.teks_tebal, &g.angka_tebal)?;
+        for k in 4..19 {
+            l.write_blank(r, k, &g.teks)?;
+        }
+        r += 1;
+        for b in &s.rekening {
+            isi_baris(l, r, &[&b.kode, &b.uraian, "", ""], &[], &g.teks_tebal, &g.angka_tebal)?;
+            l.write_blank(r, 4, &g.teks)?;
+            for (k, n) in nilai(b.anggaran, &b.bulan).into_iter().chain([b.selisih()]).enumerate() {
+                l.write_with_format(r, 5 + k as u16, n, &g.angka_tebal)?;
+            }
+            r += 1;
+            for i in &b.item {
+                let nama = match i.spesifikasi.as_deref().filter(|s| !s.trim().is_empty()) {
+                    Some(s) => format!("{} ({s})", i.uraian),
+                    None => i.uraian.clone(),
+                };
+                let sisa = if i.sesuai() { 0.0 } else { i.volume - i.bulan.iter().sum::<f64>() };
+                for (jenis, kali, format) in [("Volume", 1.0, &volume), ("Nilai", i.harga, &g.angka)] {
+                    // Volume belanja setahun berupa pecahan nilainya, jadi tidak ditulis per bulan
+                    if jenis == "Volume" && i.setahun {
+                        continue;
+                    }
+                    isi_baris(l, r, &["", &nama, &i.satuan, jenis], &[i.harga], &g.teks, &g.angka)?;
+                    let isi = i.bulan.map(|v| v * kali);
+                    for (k, n) in nilai(i.volume * kali, &isi).into_iter().chain([sisa * kali]).enumerate() {
+                        l.write_with_format(r, 5 + k as u16, n, format)?;
+                    }
+                    r += 1;
+                }
+            }
+        }
+    }
+
     if let Some(nama) = &kas.nama_semula {
         let l = buku.add_worksheet().set_name("Perubahan")?;
         let mut r = kepala(l, &g, &judul(&format!("PERUBAHAN ANGGARAN KAS DARI {}", nama.to_uppercase())),
@@ -587,7 +776,7 @@ mod tests {
              INSERT INTO rincian_pengelompokan (id, rincian_rekening_id, label) SELECT id, id, 'x' FROM rincian_rekening;
              INSERT INTO rincian_keterangan (id, rincian_pengelompokan_id, label) SELECT id, id, 'y' FROM rincian_rekening;
              INSERT INTO rincian_item (id, rincian_keterangan_id, uraian, satuan, volume, harga) VALUES
-                (1, 1, 'a', 'bh', 1, 1000000), (2, 2, 'b', 'bh', 1, 600000), (3, 3, 'g', 'th', 1, 7000000);"
+                (1, 1, 'a', 'bh', 10, 100000), (2, 2, 'b', 'bh', 12, 50000), (3, 3, 'g', 'Tahun', 1, 7000000);"
         ))
         .unwrap();
         conn
@@ -609,30 +798,46 @@ mod tests {
         baca(conn, 1).unwrap().sub[0].rekening.iter().find(|b| b.kode == kode).unwrap().clone()
     }
 
+    fn item(id: i64, volume: f64, harga: f64, bulan: Bulanan) -> Item {
+        Item { id, uraian: "".into(), spesifikasi: None, satuan: "bh".into(), volume, harga, setahun: false, bulan }
+    }
+
     #[test]
-    fn pembagian_selalu_tepat_sejumlah_anggaran() {
-        let h = bagi(1_000_001.0, &[1.0; 12]);
-        assert_eq!((h[0], h[11], h.iter().sum::<f64>()), (83_000.0, 87_001.0, 1_000_001.0));
-        let mut bobot = [0.0; 12];
-        (bobot[2], bobot[5]) = (1.0, 3.0);
-        assert_eq!(bagi(1000.0, &bobot)[5], 1000.0);
-        assert_eq!(bagi(4_000_000.0, &bobot)[2], 1_000_000.0);
+    fn volume_dibagi_bulat_dan_tepat() {
+        let semua = [1.0; 12];
+        let h = bagi_volume(1.0, &semua, false);
+        assert_eq!((h[5], h.iter().sum::<f64>()), (1.0, 1.0));
+        assert_eq!(bagi_volume(36.0, &semua, false), [3.0; 12]);
+        let mut triwulan = [0.0; 12];
+        [2, 5, 8, 11].iter().for_each(|b| triwulan[*b] = 1.0);
+        let h = bagi_volume(10.0, &triwulan, false);
+        assert_eq!((h[2], h[5], h[8], h[11]), (3.0, 2.0, 3.0, 2.0));
+        let h = bagi_volume(12.5, &semua, false);
+        assert_eq!(h.iter().sum::<f64>(), 12.5);
+        assert!(h.iter().all(|v| *v >= 0.0));
+        // Belanja setahun boleh pecahan
+        assert_eq!(bagi_volume(1.0, &semua, true)[0], 1.0 / 12.0);
     }
 
     #[test]
     fn penyesuaian_tidak_menyentuh_bulan_yang_lewat() {
-        let mut b = Baris { kode: "".into(), uraian: "".into(), anggaran: 1500.0, bulan: [100.0; 12], semula: None };
+        // Volume tetap, harganya naik: yang sudah lewat tetap memakai harga lama
+        let mut b = Baris {
+            kode: "".into(), uraian: "".into(), anggaran: 1200.0, bulan: [0.0; 12], semula: None,
+            item: vec![item(1, 12.0, 100.0, [1.0; 12])], sesuai: false,
+        };
+        b.hitung();
+        assert_eq!(b.bulan, [100.0; 12]);
+        b.item[0].harga = 130.0;
+        b.anggaran = 1560.0;
         sesuaikan_baris(&mut b, 9);
-        assert_eq!((b.bulan[..9].iter().sum::<f64>(), b.selisih()), (900.0, 0.0));
-        // Pengurangan yang tidak dibulatkan ke ribuan tetap tidak membuat bulan mana pun minus
-        b.anggaran = 1000.0;
+        assert_eq!((b.bulan[8], b.bulan[9], b.selisih()), (100.0, 220.0, 0.0));
+        // Volume berkurang di bawah yang sudah lewat: kelebihannya tetap terlihat
+        b.item[0].volume = 6.0;
+        b.anggaran = 780.0;
         sesuaikan_baris(&mut b, 9);
-        assert_eq!((b.bulan[..9].iter().sum::<f64>(), b.selisih()), (900.0, 0.0));
-        assert!(b.bulan.iter().all(|n| *n >= 0.0));
-        // Yang sudah lewat lebih besar dari anggaran barunya: kelebihannya tetap terlihat
-        b.anggaran = 700.0;
-        sesuaikan_baris(&mut b, 9);
-        assert_eq!(b.selisih(), -200.0);
+        assert_eq!((b.item[0].bulan.iter().sum::<f64>(), b.selisih()), (9.0, -120.0));
+        assert!(!b.item[0].sesuai());
     }
 
     #[test]
@@ -643,14 +848,40 @@ mod tests {
         gaji[2] = 1000.0;
         gaji[5] = 1000.0;
         assert_eq!(isi_kosong(&conn, 1, &HashMap::from([(GAJI.to_string(), gaji)])).unwrap(), 2);
-        assert_eq!(baris(&conn, A).bulan[2], 500_000.0);
+        assert_eq!((baris(&conn, A).bulan[2], baris(&conn, A).item[0].bulan[2]), (500_000.0, 5.0));
         assert_eq!((baris(&conn, GAJI).bulan[0], baris(&conn, GAJI).bulan[2]), (500_000.0, 1_000_000.0));
         assert_eq!(baris(&conn, B).bulan, [50_000.0; 12]);
-        assert!(baca(&conn, 1).unwrap().sub.iter().flat_map(|s| &s.rekening).all(|b| b.selisih() == 0.0));
+        assert!(baca(&conn, 1).unwrap().sub.iter().flat_map(|s| &s.rekening).all(|b| b.sesuai));
         assert_eq!(isi_kosong(&conn, 1, &HashMap::new()).unwrap(), 0);
         assert!(bagi_rata(&conn, 1, SUB, None, &[]).is_err());
         assert!(bagi_rata(&conn, 1, SUB, None, &[0]).is_err());
-        assert!(simpan(&conn, 1, SUB, A, &[-1.0; 12]).is_err());
+    }
+
+    #[test]
+    fn volume_item_menentukan_nominal_rekening() {
+        let conn = db();
+        conn.execute("INSERT INTO rincian_item (id, rincian_keterangan_id, uraian, satuan, volume, koef2, satuan2, harga, ppn) VALUES (4, 1, 'c', 'Orang', 3, 2, 'Hari', 333, 11)", []).unwrap();
+        let mut v = [0.0; 12];
+        v[1] = 10.0;
+        let b = simpan_item(&conn, 1, 1, &v).unwrap();
+        assert_eq!((b.anggaran, b.bulan[1], b.selisih(), b.sesuai), (1_002_218.0, 1_000_000.0, 2_218.0, false));
+        assert_eq!((b.item[1].satuan.as_str(), b.item[1].volume), ("Orang x Hari", 6.0));
+        let mut v = [0.0; 12];
+        (v[3], v[4]) = (1.0, 5.0);
+        let b = simpan_item(&conn, 1, 4, &v).unwrap();
+        assert!(b.sesuai);
+        assert_eq!((b.bulan[3], b.bulan[4]), (370.0, 1_848.0));
+        assert_eq!(baris(&conn, A), b);
+        assert!(simpan_item(&conn, 1, 4, &[-1.0; 12]).is_err());
+        assert!(simpan_item(&conn, 1, 99, &[0.0; 12]).is_err());
+    }
+
+    #[test]
+    fn rencana_lama_tanpa_item_dibaca_sebagai_volume() {
+        let conn = db();
+        conn.execute_batch(&format!("INSERT INTO anggaran_kas VALUES (1, '{SUB}', '{A}', 2, 700000), (1, '{SUB}', '{A}', 5, 300000);")).unwrap();
+        let b = baris(&conn, A);
+        assert_eq!((b.item[0].bulan[1], b.item[0].bulan[4], b.sesuai), (7.0, 3.0, true));
     }
 
     #[test]
@@ -666,7 +897,7 @@ mod tests {
         assert!(catat(&conn, 1, "2027-01-05").is_err());
 
         // Mengubah anggaran utama tidak menggeser kas sampai pergeserannya disahkan
-        conn.execute_batch("UPDATE rincian_item SET harga = 1300000 WHERE id = 1; UPDATE rincian_item SET harga = 300000 WHERE id = 2;").unwrap();
+        conn.execute_batch("UPDATE rincian_item SET volume = 13 WHERE id = 1; UPDATE rincian_item SET volume = 6 WHERE id = 2;").unwrap();
         assert!(baca(&conn, 1).unwrap().sudah_dicatat);
         let dasar = DasarHukum {
             tanggal: t("2027-07-10"),
@@ -694,7 +925,7 @@ mod tests {
         ekspor(&conn, 1, path.to_str().unwrap()).unwrap();
         let mut buku: Xlsx<_> = open_workbook(&path).unwrap();
         std::fs::remove_file(&path).ok();
-        assert_eq!(buku.sheet_names(), ["Anggaran Kas SKPD", "Per Rekening", "Perubahan"]);
+        assert_eq!(buku.sheet_names(), ["Anggaran Kas SKPD", "Per Rekening", "Per Item", "Perubahan"]);
         let l = buku.worksheet_range("Anggaran Kas SKPD").unwrap();
         let sel = |r, k| l.get_value((r, k)).cloned().unwrap_or(Data::Empty);
         assert_eq!((sel(6, 0), sel(6, 2)), (Data::String(SUB.into()), Data::Float(8_600_000.0)));
