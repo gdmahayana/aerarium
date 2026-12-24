@@ -598,3 +598,60 @@ fn migrasi_18_tidak_mengubah_isi_yang_ada() {
     assert!(!c.dasar_diketahui && c.semua().count() == 1 && c.semua().all(|p| p.asal == Asal::Keduanya && !p.disarankan));
     sehat(&conn);
 }
+
+#[test]
+fn terapkan_sumber_dana_dan_jenis_kelompok() {
+    let conn = db_isi();
+    conn.execute("INSERT INTO sumber_dana (id, tahun_anggaran_id, kode, nama) VALUES (2, 1, 'PAD', 'PAD')", []).unwrap();
+    let a = rk::buat_uji_coba(&conn, 1, "A", None).unwrap();
+    rincian::ubah_rincian_pengelompokan(&conn, 1, "x", "pemaketan", Some(2)).unwrap();
+    rincian::ubah_rincian_pengelompokan(&conn, 2, " y baru ", "pengelompokan", Some(1)).unwrap();
+    assert!(rincian::ubah_rincian_pengelompokan(&conn, 1, " ", "pengelompokan", None).is_err());
+    rk::pindah_uji_coba(&conn, 1, None).unwrap();
+    // Kelompok 2 juga berubah di anggaran utama, jadi harus diputuskan sendiri
+    rincian::ubah_rincian_pengelompokan(&conn, 2, "y", "pengelompokan", Some(2)).unwrap();
+
+    let d = perubahan(&conn, a);
+    assert_eq!(d.semua().count(), 2);
+    let x = cari(&d, "x");
+    assert_eq!((x.kunci.as_str(), x.asal, x.disarankan), ("kelompok:1", Asal::Uji, true));
+    assert_eq!(x.perubahan, ["jenis pengelompokan belanja → paket pekerjaan", "sumber dana DAU → PAD"]);
+    assert_eq!(x.nilai_utama, x.nilai_uji);
+    let y = cari(&d, "y");
+    assert_eq!((y.asal, y.disarankan), (Asal::Keduanya, false));
+    assert_eq!(y.perubahan, ["nama \"y\" → \"y baru\"", "sumber dana PAD → DAU"]);
+    assert_eq!(y.di_utama, ["sumber dana (belum diisi) → PAD"]);
+
+    let kelompok = || -> Vec<_> {
+        isi(&conn).sub_kegiatan.into_iter().flat_map(|s| s.rekening).flat_map(|r| r.pengelompokan)
+            .map(|p| (p.id, p.label, p.jenis, p.sumber_dana_id, p.keterangan[0].item.len())).collect()
+    };
+    let teks = |s: &str| s.to_string();
+    terapkan_saran(&conn, a);
+    assert_eq!(kelompok(), [(1, teks("x"), teks("pemaketan"), Some(2), 1), (2, teks("y"), teks("pengelompokan"), Some(2), 1)]);
+    let sisa = perubahan(&conn, a);
+    assert_eq!(sisa.semua().map(|p| p.kunci.as_str()).collect::<Vec<_>>(), ["kelompok:2"]);
+    terapkan_semua(&conn, a).unwrap();
+    assert_eq!(kelompok()[1], (2, teks("y baru"), teks("pengelompokan"), Some(1), 1));
+    assert_eq!(perubahan(&conn, a).semua().count(), 0);
+    sehat(&conn);
+}
+
+#[test]
+fn sumber_dana_dikenali_walaupun_rincian_diimpor_ulang() {
+    let conn = db_isi();
+    conn.execute("INSERT INTO sumber_dana (id, tahun_anggaran_id, kode, nama) VALUES (2, 1, 'PAD', 'PAD')", []).unwrap();
+    let a = rk::buat_uji_coba(&conn, 1, "A", None).unwrap();
+    rincian::ubah_rincian_pengelompokan(&conn, 1, "x", "pengelompokan", Some(2)).unwrap();
+    rk::pindah_uji_coba(&conn, 1, None).unwrap();
+    conn.execute_batch("
+        INSERT INTO rincian_pengelompokan (id, rincian_rekening_id, label, sumber_dana_id) VALUES (11, 1, 'x', 1);
+        UPDATE rincian_keterangan SET rincian_pengelompokan_id = 11 WHERE id = 1;
+        DELETE FROM rincian_pengelompokan WHERE id = 1;
+    ").unwrap();
+    let d = perubahan(&conn, a);
+    assert_eq!(d.semua().map(|p| (p.kunci.as_str(), p.asal)).collect::<Vec<_>>(), [("kelompok:11", Asal::Uji)]);
+    terapkan_saran(&conn, a);
+    assert_eq!(angka(&conn, "SELECT sumber_dana_id FROM rincian_pengelompokan WHERE id = 11"), 2);
+    assert_eq!(perubahan(&conn, a).semua().count(), 0);
+}

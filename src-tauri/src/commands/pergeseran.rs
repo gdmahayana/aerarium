@@ -307,6 +307,14 @@ fn kumpulkan_item(n: &Value, hasil: &mut Vec<ItemBerubah>) {
     }
 }
 
+/// Ada item atau nama kelompok yang berubah. Sumber dana dan jenis kelompok hanya ditampilkan:
+/// penyetujunya tidak disebut di Permendagri 77/2020, jadi tidak ditebak.
+fn isi_berubah(n: &Value) -> bool {
+    anak(n, "anak")
+        .filter(|a| a["status"] != "sama")
+        .any(|a| a["tingkat"] == "item" || a["ganti_nama"] == true || isi_berubah(a))
+}
+
 /// Simpul semua item beserta nama sub kegiatannya, dari pohon sebelum dibandingkan.
 fn semua_item(data: &Value) -> impl Iterator<Item = (&Value, &Value)> {
     anak(data, "sub_kegiatan").flat_map(|sub| {
@@ -386,7 +394,7 @@ pub fn periksa(conn: &Connection, a: Sumber, b: Sumber) -> Hasil<HasilPergeseran
             let kode = teks(r, "kode");
             let mut induk = kamus.jenjang(&kode);
             induk.pop();
-            ada_uraian |= n == 0.0;
+            ada_uraian |= n == 0.0 && isi_berubah(r);
             selisih.push((kode.split('.').map(String::from).collect::<Vec<_>>(), n));
             rekening.push(RekeningBerubah {
                 uraian: uraian(r), induk, a: angka(r, "a"), b: angka(r, "b"), selisih: n, item, kode,

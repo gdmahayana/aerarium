@@ -24,7 +24,7 @@
     dikunci: boolean;
   }
   interface RincianKeterangan { id: number; label: string; items: RincianItem[]; }
-  interface RincianPengelompokan { id: number; label: string; jenis: string; keteranganList: RincianKeterangan[]; }
+  interface RincianPengelompokan { id: number; label: string; jenis: string; sumber_dana_nama: string | null; keteranganList: RincianKeterangan[]; }
   interface RincianRekening { id: number; rekening_kode: string | null; rekening_uraian: string | null; jenjang: Jenjang[]; pengelompokanList: RincianPengelompokan[]; }
 
   const sid = $derived(Number($page.params.sid));
@@ -118,6 +118,7 @@
       {#each rek.pengelompokanList as pg}
         <div style="padding:6px 16px 6px 32px; border-bottom:1px solid var(--border); background:rgba(255,255,255,0.01);">
           <span style="font-size:12px; color:var(--text-2); font-weight:600;">[#] {pg.label}</span>
+          <div style="font-size:11px; color:var(--text-2); margin-top:2px;">{pg.jenis === "pemaketan" ? "Paket pekerjaan" : "Pengelompokan belanja"}, sumber dana: {pg.sumber_dana_nama ?? "belum diisi"}</div>
         </div>
 
         {#each pg.keteranganList as ket}

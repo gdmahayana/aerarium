@@ -49,6 +49,7 @@
     id: number;
     label: string;
     jenis: string;
+    sumber_dana_id: number | null;
     sumber_dana_nama: string | null;
     keteranganList: RincianKeterangan[];
   }
@@ -80,6 +81,11 @@
   let activeRekId = $state<number | null>(null);
   let showFormPg = $state(false);
   let fPgLabel = $state("");
+  let fPgJenis = $state("pengelompokan");
+  /** "" berarti belum diisi */
+  let fPgDana = $state("");
+  let editPgId = $state<number | null>(null);
+  let sumberDana = $state<{ id: number; kode: string; nama: string }[]>([]);
 
   // Form keterangan
   let activePgId = $state<number | null>(null);
@@ -254,6 +260,7 @@
     const ang = await invoke<{ id: number; tahap: string }>("get_anggaran", { tahunAnggaranId: ta.id });
     tahapAnggaran = ang.tahap;
     anggaranId = ang.id;
+    sumberDana = await invoke<typeof sumberDana>("get_sumber_dana", { tahunAnggaranId: ta.id });
     await muatAncer();
     const [askList, ringk, penetapan] = await Promise.all([
       invoke<{ id: number; bebas_shs: boolean; pagu: number }[]>("get_anggaran_sub_kegiatan", { anggaranId: ang.id }),
@@ -272,7 +279,7 @@
     untrack(() => {
       loading = true;
       showFormRekening = showFormPg = showFormKet = false;
-      editRealisasiId = null;
+      editRealisasiId = editPgId = null;
       tutup = {};
       daftarSub.terakhir = id;
       Promise.all([muat(), muatInfo()])
@@ -305,12 +312,33 @@
   }
 
   function bukaFormPg(rekId: number) {
-    activeRekId = rekId; showFormPg = true; activePgId = null; showFormKet = false;
+    activeRekId = rekId; showFormPg = true; activePgId = null; showFormKet = false; editPgId = null;
+    fPgJenis = "pengelompokan";
+    // Satu sub kegiatan biasanya memakai satu sumber dana, jadi mulai dari yang terakhir dipakai
+    const semua = rekeningList.flatMap(r => r.pengelompokanList);
+    const dana = rekeningList.find(r => r.id === rekId)?.pengelompokanList.findLast(p => p.sumber_dana_id)
+      ?? semua.findLast(p => p.sumber_dana_id);
+    fPgDana = String(dana?.sumber_dana_id ?? (sumberDana.length === 1 ? sumberDana[0].id : ""));
     tutup[rekId] = false;
   }
 
   function bukaFormKet(pgId: number) {
-    activePgId = pgId; showFormKet = true; activeRekId = null; showFormPg = false;
+    activePgId = pgId; showFormKet = true; activeRekId = null; showFormPg = false; editPgId = null;
+  }
+
+  function bukaUbahPg(pg: RincianPengelompokan) {
+    editPgId = pg.id; showFormPg = showFormKet = false;
+    fPgLabel = pg.label; fPgJenis = pg.jenis; fPgDana = String(pg.sumber_dana_id ?? "");
+  }
+
+  async function simpanUbahPg() {
+    if (!fPgLabel.trim() || editPgId === null) return;
+    submitting = true;
+    try {
+      await invoke("ubah_rincian_pengelompokan", { id: editPgId, label: fPgLabel, jenis: fPgJenis, sumberDanaId: fPgDana ? Number(fPgDana) : null });
+      editPgId = null; fPgLabel = "";
+      await muat();
+    } catch(e) { toast.error(String(e)); } finally { submitting = false; }
   }
 
   async function cariRekening(q: string) {
@@ -331,7 +359,7 @@
     if (!fPgLabel || !activeRekId) return;
     submitting = true;
     try {
-      const id = await invoke<number>("tambah_rincian_pengelompokan", { input: { rincian_rekening_id: activeRekId, label: fPgLabel } });
+      const id = await invoke<number>("tambah_rincian_pengelompokan", { input: { rincian_rekening_id: activeRekId, label: fPgLabel, jenis: fPgJenis, sumber_dana_id: fPgDana ? Number(fPgDana) : null } });
       fKetLabel = fPgLabel; fPgLabel = ""; showFormPg = false;
       await muat();
       bukaFormKet(id);
@@ -728,6 +756,34 @@
 {/if}
 
 
+{#snippet formPg(simpan: () => void, batal: () => void)}
+  <form style="display:flex; flex-wrap:wrap; gap:8px; align-items:flex-end;" onsubmit={(e) => { e.preventDefault(); simpan(); }}>
+    <div style="flex:1; min-width:220px;">
+      <label class="label" for="pg-label" style="display:block; margin-bottom:4px;">Pengelompokan, tanda [#] di SIPD</label>
+      <input id="pg-label" class="input" bind:value={fPgLabel} placeholder="Belanja ATK, Fotocopy, dst..." autofocus />
+    </div>
+    <div style="width:190px;">
+      <label class="label" for="pg-jenis" style="display:block; margin-bottom:4px;">Jenis</label>
+      <select id="pg-jenis" class="input" bind:value={fPgJenis}>
+        <option value="pengelompokan">Pengelompokan belanja</option>
+        <option value="pemaketan">Paket pekerjaan</option>
+      </select>
+    </div>
+    <div style="width:240px;">
+      <label class="label" for="pg-dana" style="display:block; margin-bottom:4px;">Sumber dana</label>
+      <select id="pg-dana" class="input" bind:value={fPgDana}>
+        <option value="">Belum diisi</option>
+        {#each sumberDana as d (d.id)}<option value={String(d.id)}>{d.nama}</option>{/each}
+      </select>
+    </div>
+    <button disabled={submitting || !fPgLabel.trim()} class="btn btn-primary">Simpan</button>
+    <button type="button" onclick={batal} class="btn btn-ghost">Batal</button>
+  </form>
+  {#if sumberDana.length === 0}
+    <p style="font-size:12px; color:var(--text-2); margin-top:8px;">Daftar sumber dana tahun ini masih kosong. Tambahkan di <a href="/master-data" style="color:var(--accent);">Master Data</a>, tab Sumber Dana.</p>
+  {/if}
+{/snippet}
+
 <!-- Form Rekening -->
 {#if showFormRekening}
   <div class="card" style="padding:16px; margin-bottom:16px; max-width:900px;">
@@ -821,14 +877,7 @@
       <!-- Form Pengelompokan -->
       {#if showFormPg && activeRekId === rek.id}
         <div style="padding:12px 20px; border-bottom:1px solid var(--border); background:var(--surface-2);">
- <form style="display:flex; gap:8px; align-items:flex-end;" onsubmit={(e) => { e.preventDefault(); tambahPengelompokan(); }}>
-            <div style="flex:1;">
-              <div class="label" style="margin-bottom:4px;">Pengelompokan, tanda [#] di SIPD</div>
-              <input class="input" aria-label="Pengelompokan" bind:value={fPgLabel} placeholder="Belanja ATK, Fotocopy, dst..." autofocus />
-            </div>
-            <button disabled={submitting || !fPgLabel.trim()} class="btn btn-primary">Simpan</button>
-            <button type="button" onclick={() => showFormPg = false} class="btn btn-ghost">Batal</button>
-          </form>
+          {@render formPg(tambahPengelompokan, () => showFormPg = false)}
         </div>
       {/if}
 
@@ -839,18 +888,23 @@
           <div style="display:flex; align-items:center; gap:8px;">
             <span style="font-size:11px; color:var(--text-3); font-weight:600;" title="Pengelompokan">[#]</span>
             <span style="font-size:12px; font-weight:600; color:var(--text);">{pg.label}</span>
-            {#if pg.sumber_dana_nama}
-              <span style="font-size:11px; color:var(--text-3);">— {pg.sumber_dana_nama}</span>
-            {/if}
+            <span style="font-size:11px; color:var(--text-2);">{pg.jenis === "pemaketan" ? "Paket pekerjaan, " : ""}{pg.sumber_dana_nama ?? "sumber dana belum diisi"}</span>
           </div>
           <div style="display:flex; gap:10px; align-items:center;">
             <span style="font-size:12px; color:var(--text-2);">{formatRp(totalPengelompokan(pg))}</span>
             <div style="display:flex; gap:6px;">
               <button onclick={() => { fKetLabel = ""; bukaFormKet(pg.id); }} class="btn btn-ghost" style="font-size:11px;">+ Keterangan</button>
+              <button onclick={() => bukaUbahPg(pg)} class="btn btn-ghost" style="font-size:11px;">Ubah</button>
               <button onclick={() => hapusPengelompokan(pg.id)} class="btn btn-ghost" style="font-size:11px;">Hapus</button>
             </div>
           </div>
         </div>
+
+        {#if editPgId === pg.id}
+          <div style="padding:12px 20px; border-bottom:1px solid var(--border); background:var(--surface-2);">
+            {@render formPg(simpanUbahPg, () => editPgId = null)}
+          </div>
+        {/if}
 
         <!-- Form Keterangan -->
         {#if showFormKet && activePgId === pg.id}

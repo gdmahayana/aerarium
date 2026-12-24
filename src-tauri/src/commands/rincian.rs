@@ -126,6 +126,23 @@ pub fn tambah_rincian_pengelompokan(conn: &Connection, input: TambahRincianPenge
     Ok(conn.last_insert_rowid())
 }
 
+/// Ubah nama, jenis, dan sumber dana. Id-nya tetap, jadi keterangan dan itemnya tidak tersentuh.
+pub fn ubah_rincian_pengelompokan(
+    conn: &Connection, id: i64, label: &str, jenis: &str, sumber_dana_id: Option<i64>,
+) -> Result<(), String> {
+    let label = label.trim();
+    if label.is_empty() {
+        return Err("Nama pengelompokan belum diisi".into());
+    }
+    let n = conn
+        .execute(
+            "UPDATE rincian_pengelompokan SET label = ?2, jenis = ?3, sumber_dana_id = ?4 WHERE id = ?1",
+            rusqlite::params![id, label, jenis, sumber_dana_id],
+        )
+        .map_err(|e| format!("Gagal mengubah pengelompokan: {e}"))?;
+    if n == 0 { Err("Pengelompokan tidak ditemukan".into()) } else { Ok(()) }
+}
+
 // === RINCIAN KETERANGAN ===
 
 pub fn get_rincian_keterangan(conn: &Connection, rincian_pengelompokan_id: i64) -> Result<Vec<RincianKeterangan>, String> {

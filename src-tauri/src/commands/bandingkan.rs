@@ -286,6 +286,32 @@ fn lengkapi_nama(data: &mut Value, kamus: &Kamus) {
     }
 }
 
+/// Id sumber dana diganti kode dan namanya, karena idnya berbeda di tiap tahun.
+fn lengkapi_dana(data: &mut Value, dana: &HashMap<i64, (String, String)>) {
+    let isi = |n: &mut Value| {
+        if let Some(id) = n["sumber_dana_id"].as_i64() {
+            let (kode, nama) = dana.get(&id).cloned().unwrap_or_else(|| (format!("#{id}"), "(sudah dihapus)".into()));
+            n["sumber_dana"] = json!({ "kode": kode.trim().to_lowercase(), "nama": nama });
+        }
+    };
+    for sub in data["sub_kegiatan"].as_array_mut().into_iter().flatten() {
+        isi(sub);
+        for rek in sub["rekening"].as_array_mut().into_iter().flatten() {
+            rek["pengelompokan"].as_array_mut().into_iter().flatten().for_each(isi);
+        }
+    }
+}
+
+fn beda_dana(a: &Value, b: &Value) -> Option<String> {
+    let (a, b) = (&a["sumber_dana"], &b["sumber_dana"]);
+    let nama = |d: &Value| d["nama"].as_str().unwrap_or("(belum diisi)").to_string();
+    (a["kode"] != b["kode"]).then(|| format!("sumber dana {} → {}", nama(a), nama(b)))
+}
+
+pub(super) fn nama_jenis(jenis: &str) -> &'static str {
+    if jenis == "pemaketan" { "paket pekerjaan" } else { "pengelompokan belanja" }
+}
+
 /// Id SHS semua item di kedua sisi.
 fn id_shs(simpul: &[Value], ids: &mut HashSet<i64>) {
     for n in simpul {
@@ -444,6 +470,16 @@ fn simpul(
             perubahan.push(format!("nama \"{}\" → \"{}\"", teks(a, "label"), teks(b, "label")));
         }
     }
+    // Nama kelompok yang berganti adalah perubahan uraian; sumber dana dan jenisnya bukan
+    let ganti_nama = !perubahan.is_empty();
+    if let (2, Some(a), Some(b)) = (tingkat, va, vb) {
+        if a["jenis"] != b["jenis"] {
+            perubahan.push(format!("jenis {} → {}", nama_jenis(&teks(a, "jenis")), nama_jenis(&teks(b, "jenis"))));
+        }
+    }
+    if let (0 | 2, Some(a), Some(b)) = (tingkat, va, vb) {
+        perubahan.extend(beda_dana(a, b));
+    }
     if tingkat == 0 {
         if let (Some(a), Some(b)) = (va, vb) {
             let (pa, pb) = (a["pagu"].as_f64().unwrap_or(0.0), b["pagu"].as_f64().unwrap_or(0.0));
@@ -473,6 +509,9 @@ fn simpul(
         "perubahan": perubahan,
         "anak": anak,
     });
+    if tingkat == 2 || tingkat == 3 {
+        n["ganti_nama"] = json!(ganti_nama);
+    }
     if tingkat <= 1 {
         n["kode"] = json!(teks(wakil, "kode"));
     }
@@ -519,6 +558,12 @@ pub(super) fn bandingkan_sisi(conn: &Connection, mut sa: Sisi, mut sb: Sisi) -> 
     let kamus = Kamus::muat(conn).map_err(|e| e.to_string())?;
     lengkapi_nama(&mut sa.data, &kamus);
     lengkapi_nama(&mut sb.data, &kamus);
+    let dana = conn
+        .prepare("SELECT id, kode, nama FROM sumber_dana")
+        .and_then(|mut s| s.query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?.collect())
+        .map_err(|e| e.to_string())?;
+    lengkapi_dana(&mut sa.data, &dana);
+    lengkapi_dana(&mut sb.data, &dana);
     let anggaran_sama = sa.anggaran_id == sb.anggaran_id;
     let dalam = sa.penuh && sb.penuh;
 
@@ -637,6 +682,32 @@ mod tests {
         assert_eq!(cari(s1, "Map").unwrap()["status"], "sama");
         // Sub kegiatan tanpa perubahan
         assert_eq!(h.sub_kegiatan[1]["status"], "sama");
+    }
+
+    #[test]
+    fn sumber_dana_dan_jenis_kelompok_dibandingkan() {
+        let conn = db_berisi();
+        conn.execute_batch(
+            "INSERT INTO tahun_anggaran (tahun) VALUES (2028);
+             INSERT INTO sumber_dana (tahun_anggaran_id, kode, nama) VALUES
+                (1, 'DAU', 'Dana Alokasi Umum'), (1, 'PAD', 'Pendapatan Asli Daerah'), (2, 'dau', 'DAU 2028');
+             UPDATE rincian_pengelompokan SET sumber_dana_id = 1;",
+        ).unwrap();
+        let id = ruang_kerja::rekam(&conn, 1, None).unwrap();
+        let ganti = |dana: i64, jenis: &str| {
+            conn.execute("UPDATE rincian_pengelompokan SET sumber_dana_id = ?1, jenis = ?2", params![dana, jenis]).unwrap();
+            bandingkan(&conn, Sumber::Rekam { id }, Sumber::Sekarang { anggaran_id: 1 }).unwrap()
+        };
+        let h = ganti(2, "pemaketan");
+        assert_eq!(h.sub_kegiatan[0]["status"], "ubah");
+        let kelompok = cari(&h.sub_kegiatan[0], "# ATK").unwrap();
+        assert_eq!(kelompok["perubahan"], json!([
+            "jenis pengelompokan belanja → paket pekerjaan",
+            "sumber dana Dana Alokasi Umum → Pendapatan Asli Daerah"
+        ]));
+        assert_eq!(h.ringkasan_item, Ringkasan::default());
+        // Sumber dana yang sama di tahun lain hanya berbeda id dan nama
+        assert_eq!(ganti(3, "pengelompokan").sub_kegiatan[0]["status"], "sama");
     }
 
     #[test]

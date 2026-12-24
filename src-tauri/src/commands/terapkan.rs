@@ -11,7 +11,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 use serde_json::{json, Value};
 
-use super::bandingkan::{angka, isi_item, perubahan_item};
+use super::bandingkan::{angka, isi_item, nama_jenis, perubahan_item};
 use super::ruang_kerja::{self as rk, amankan, baca_isi, dari_json, ke_json, muat, pindah};
 use crate::models::ruang_kerja::{
     HasilMuat, Isi, IsiItem, IsiKeterangan, IsiPengelompokan, IsiRekening, IsiSubKegiatan,
@@ -67,6 +67,7 @@ pub struct PerubahanSub {
     pub rincian_utama: f64,
     /// Sub kegiatan ditambah, dihapus, atau pagu dan isian lainnya berubah
     pub sub: Option<Perubahan>,
+    /// Kelompok yang nama, jenis, atau sumber dananya berganti, lalu item yang berubah
     pub item: Vec<Perubahan>,
 }
 
@@ -100,7 +101,25 @@ struct Baris<'a> {
     item: &'a IsiItem,
 }
 
+/// Pengelompokan beserta tempatnya.
+#[derive(Clone, Copy)]
+struct Kelompok<'a> {
+    sub: &'a IsiSubKegiatan,
+    rek: &'a IsiRekening,
+    pg: &'a IsiPengelompokan,
+}
+
 type Tiga<T> = [Option<T>; 3];
+
+fn semua_kelompok(isi: &Isi) -> Vec<Kelompok<'_>> {
+    let mut hasil = Vec::new();
+    for sub in &isi.sub_kegiatan {
+        for rek in &sub.rekening {
+            hasil.extend(rek.pengelompokan.iter().map(|pg| Kelompok { sub, rek, pg }));
+        }
+    }
+    hasil
+}
 
 fn semua_baris(isi: &Isi) -> Vec<Baris<'_>> {
     let mut hasil = Vec::new();
@@ -116,24 +135,30 @@ fn semua_baris(isi: &Isi) -> Vec<Baris<'_>> {
     hasil
 }
 
-fn kunci_isi(b: &Baris) -> String {
-    [
-        b.sub.kode.as_str(), &b.rek.kode, &b.pg.label, &b.ket.label, &b.item.uraian,
-        b.item.spesifikasi.as_deref().unwrap_or(""), &b.item.satuan,
-    ]
-    .map(|t| t.trim().to_lowercase())
-    .join("\u{1f}")
+fn gabung_kunci(bagian: &[&str]) -> String {
+    bagian.iter().map(|t| t.trim().to_lowercase()).collect::<Vec<_>>().join("\u{1f}")
 }
 
-/// Item yang sama di ketiga sisi, dikenali dari id-nya. Item yang id-nya berganti,
-/// misalnya karena rinciannya diimpor ulang, dikenali dari tempat dan uraiannya;
-/// tanpa itu menerapkannya akan menggandakan item.
-fn cocokkan_item<'a>(isi: [&'a Isi; 3]) -> Vec<Tiga<Baris<'a>>> {
-    let mut tiga: Vec<Tiga<Baris>> = Vec::new();
+fn kunci_isi(b: &Baris) -> String {
+    gabung_kunci(&[
+        b.sub.kode.as_str(), &b.rek.kode, &b.pg.label, &b.ket.label, &b.item.uraian,
+        b.item.spesifikasi.as_deref().unwrap_or(""), &b.item.satuan,
+    ])
+}
+
+fn kunci_kelompok(k: &Kelompok) -> String {
+    gabung_kunci(&[&k.sub.kode, &k.rek.kode, &k.pg.label])
+}
+
+/// Baris yang sama di ketiga sisi, dikenali dari id-nya. Baris yang id-nya berganti,
+/// misalnya karena rinciannya diimpor ulang, dikenali dari tempat dan
+/// uraiannya (`kunci`); tanpa itu menerapkannya akan menggandakan item.
+fn cocokkan<T: Copy>(sisi_isi: [Vec<T>; 3], id: impl Fn(&T) -> i64, kunci: impl Fn(&T) -> String) -> Vec<Tiga<T>> {
+    let mut tiga: Vec<Tiga<T>> = Vec::new();
     let mut menurut_id: HashMap<i64, usize> = HashMap::new();
     for sisi in [UTAMA, UJI, DASAR] {
-        for b in semua_baris(isi[sisi]) {
-            let i = *menurut_id.entry(b.item.id).or_insert_with(|| {
+        for b in sisi_isi[sisi].iter().copied() {
+            let i = *menurut_id.entry(id(&b)).or_insert_with(|| {
                 tiga.push([None; 3]);
                 tiga.len() - 1
             });
@@ -141,10 +166,10 @@ fn cocokkan_item<'a>(isi: [&'a Isi; 3]) -> Vec<Tiga<Baris<'a>>> {
         }
     }
 
-    let belum_lengkap = |t: &Tiga<Baris>| t.iter().any(Option::is_none);
+    let belum_lengkap = |t: &Tiga<T>| t.iter().any(Option::is_none);
     let mut menurut_isi: HashMap<String, Vec<usize>> = HashMap::new();
     for (i, t) in tiga.iter().enumerate().filter(|(_, t)| belum_lengkap(t)) {
-        for k in t.iter().flatten().map(kunci_isi).collect::<HashSet<_>>() {
+        for k in t.iter().flatten().map(&kunci).collect::<HashSet<_>>() {
             menurut_isi.entry(k).or_default().push(i);
         }
     }
@@ -154,7 +179,7 @@ fn cocokkan_item<'a>(isi: [&'a Isi; 3]) -> Vec<Tiga<Baris<'a>>> {
             if !belum_lengkap(&tiga[i]) {
                 break;
             }
-            for &j in menurut_isi.get(&kunci_isi(&b)).into_iter().flatten().filter(|j| **j > i) {
+            for &j in menurut_isi.get(&kunci(&b)).into_iter().flatten().filter(|j| **j > i) {
                 let terpisah = (0..3).all(|s| tiga[i][s].is_none() || tiga[j][s].is_none());
                 if terpisah {
                     let lain = std::mem::take(&mut tiga[j]);
@@ -225,6 +250,24 @@ fn beda_sub(a: &IsiSubKegiatan, b: &IsiSubKegiatan, sumber_dana: &HashMap<i64, S
     beda
 }
 
+fn beda_kelompok(a: &IsiPengelompokan, b: &IsiPengelompokan, sumber_dana: &HashMap<i64, String>) -> Vec<String> {
+    let mut beda = Vec::new();
+    if a.label.trim() != b.label.trim() {
+        beda.push(format!("nama \"{}\" → \"{}\"", a.label, b.label));
+    }
+    if a.jenis != b.jenis {
+        beda.push(format!("jenis {} → {}", nama_jenis(&a.jenis), nama_jenis(&b.jenis)));
+    }
+    if a.sumber_dana_id != b.sumber_dana_id {
+        let nama = |id: Option<i64>| match id {
+            Some(i) => sumber_dana.get(&i).map_or("(sudah dihapus)", String::as_str),
+            None => "(belum diisi)",
+        };
+        beda.push(format!("sumber dana {} → {}", nama(a.sumber_dana_id), nama(b.sumber_dana_id)));
+    }
+    beda
+}
+
 /// None kalau uji coba dan anggaran utama sudah sama.
 fn asal<T: Copy>(t: &Tiga<T>, dasar_diketahui: bool, sama: impl Fn(T, T) -> bool) -> Option<Asal> {
     let sama = |a: Option<T>, b: Option<T>| match (a, b) {
@@ -274,7 +317,16 @@ struct Banding<'a, T> {
 
 struct Perbandingan<'a> {
     sub: Vec<Banding<'a, &'a IsiSubKegiatan>>,
+    kelompok: Vec<Banding<'a, Kelompok<'a>>>,
     item: Vec<Banding<'a, Baris<'a>>>,
+}
+
+impl Perbandingan<'_> {
+    fn semua_perubahan(&self) -> impl Iterator<Item = &Perubahan> {
+        (self.sub.iter().filter_map(|s| s.perubahan.as_ref()))
+            .chain(self.kelompok.iter().filter_map(|k| k.perubahan.as_ref()))
+            .chain(self.item.iter().filter_map(|i| i.perubahan.as_ref()))
+    }
 }
 
 fn banding_sub<'a>(t: Tiga<&'a IsiSubKegiatan>, diketahui: bool, dana: &HashMap<i64, String>) -> Banding<'a, &'a IsiSubKegiatan> {
@@ -336,9 +388,39 @@ fn banding_item<'a>(t: Tiga<Baris<'a>>, diketahui: bool) -> Banding<'a, Baris<'a
     Banding { tiga: t, kode_sub: &wakil.sub.kode, perubahan }
 }
 
+/// Hanya untuk kelompok yang ada di uji coba dan anggaran utama. Kelompok yang baru atau
+/// dihapus mengikuti itemnya.
+fn banding_kelompok<'a>(t: Tiga<Kelompok<'a>>, diketahui: bool, dana: &HashMap<i64, String>) -> Option<Banding<'a, Kelompok<'a>>> {
+    let (utama, uji) = (t[UTAMA]?, t[UJI]?);
+    let beda = |a: Kelompok, b: Kelompok| beda_kelompok(a.pg, b.pg, dana);
+    let perubahan = asal(&t, diketahui, |a, b| beda(a, b).is_empty()).map(|asal| {
+        let total = utama.pg.keterangan.iter().flat_map(|k| &k.item).map(IsiItem::total).sum();
+        Perubahan {
+            kunci: format!("kelompok:{}", utama.pg.id),
+            label: utama.pg.label.clone(),
+            jenis: "ubah",
+            asal,
+            disarankan: asal == Asal::Uji,
+            // Jumlahnya berubah lewat item, bukan lewat kelompoknya
+            nilai_utama: total,
+            nilai_uji: total,
+            perubahan: beda(utama, uji),
+            di_utama: di_utama(&t, asal, diketahui, beda),
+            realisasi: 0.0,
+            rekening: utama.rek.kode.clone(),
+            kelompok: "pengelompokan".into(),
+        }
+    });
+    Some(Banding { tiga: t, kode_sub: &utama.sub.kode, perubahan })
+}
+
 fn bandingkan<'a>(isi: [&'a Isi; 3], diketahui: bool, dana: &HashMap<i64, String>) -> Perbandingan<'a> {
     let mut sub: Vec<_> = cocokkan_sub(isi).into_iter().map(|t| banding_sub(t, diketahui, dana)).collect();
-    let mut item: Vec<_> = cocokkan_item(isi).into_iter().map(|t| banding_item(t, diketahui)).collect();
+    let kelompok = cocokkan(isi.map(semua_kelompok), |k| k.pg.id, kunci_kelompok)
+        .into_iter()
+        .filter_map(|t| banding_kelompok(t, diketahui, dana))
+        .collect();
+    let mut item: Vec<_> = cocokkan(isi.map(semua_baris), |b| b.item.id, kunci_isi).into_iter().map(|t| banding_item(t, diketahui)).collect();
 
     // Saran di satu sub kegiatan harus masuk akal bersama-sama: sub kegiatan yang
     // dihapus tidak menyisakan item, dan item tidak masuk tanpa sub kegiatannya.
@@ -356,7 +438,7 @@ fn bandingkan<'a>(isi: [&'a Isi; 3], diketahui: bool, dana: &HashMap<i64, String
             miliknya.iter_mut().filter_map(|i| i.perubahan.as_mut()).for_each(|p| p.disarankan = false);
         }
     }
-    Perbandingan { sub, item }
+    Perbandingan { sub, kelompok, item }
 }
 
 // ── Menulis perubahan ke satu sisi ───────────────────────────────────────────
@@ -402,6 +484,18 @@ fn samakan(isi: &mut Isi, sisi: usize, uji: &Isi, p: &Perbandingan, pilih: impl 
                 rekening: std::mem::take(&mut sub.rekening),
                 ..uji.clone()
             };
+        }
+    }
+
+    let ganti_kelompok: HashMap<i64, &IsiPengelompokan> = (p.kelompok.iter())
+        .filter(|k| pilih(&k.perubahan))
+        .filter_map(|k| Some((k.tiga[sisi]?.pg.id, k.tiga[UJI]?.pg)))
+        .collect();
+    for pg in isi.sub_kegiatan.iter_mut().flat_map(|s| &mut s.rekening).flat_map(|r| &mut r.pengelompokan) {
+        if let Some(uji) = ganti_kelompok.get(&pg.id) {
+            pg.label.clone_from(&uji.label);
+            pg.jenis.clone_from(&uji.jenis);
+            pg.sumber_dana_id = uji.sumber_dana_id;
         }
     }
 
@@ -538,6 +632,9 @@ pub fn get_perubahan(conn: &Connection, id: i64) -> Hasil<DaftarPerubahan> {
     let kosong = Isi::default();
     let p = bahan.bandingkan(&kosong);
     let mut item: HashMap<&str, Vec<Perubahan>> = HashMap::new();
+    for k in p.kelompok {
+        item.entry(k.kode_sub).or_default().extend(k.perubahan);
+    }
     for i in p.item {
         item.entry(i.kode_sub).or_default().extend(i.perubahan);
     }
@@ -581,10 +678,7 @@ pub fn terapkan(conn: &Connection, id: i64, pilihan: &[String]) -> Hasil<HasilMu
 
     let pilihan: HashSet<&str> = pilihan.iter().map(String::as_str).collect();
     let dipilih = |x: &Option<Perubahan>| x.as_ref().is_some_and(|x| pilihan.contains(x.kunci.as_str()));
-    let ada: HashSet<&str> = (p.sub.iter().filter_map(|s| s.perubahan.as_ref()))
-        .chain(p.item.iter().filter_map(|i| i.perubahan.as_ref()))
-        .map(|x| x.kunci.as_str())
-        .collect();
+    let ada: HashSet<&str> = p.semua_perubahan().map(|x| x.kunci.as_str()).collect();
     if pilihan.is_empty() {
         return Err("Belum ada perubahan yang dipilih".into());
     }
@@ -608,8 +702,8 @@ pub fn terapkan(conn: &Connection, id: i64, pilihan: &[String]) -> Hasil<HasilMu
     samakan(&mut hasil, UTAMA, &bahan.uji, &p, &dipilih);
     let hasil = muat(&tx, bahan.anggaran_id, hasil, &bahan.utama)?;
     // Yang hanya berubah di anggaran utama bukan perubahan uji coba, kecuali ikut dipilih
-    let total = (p.sub.iter().filter_map(|s| s.perubahan.as_ref()))
-        .chain(p.item.iter().filter_map(|i| i.perubahan.as_ref()))
+    let total = p
+        .semua_perubahan()
         .filter(|x| x.asal != Asal::Utama || pilihan.contains(x.kunci.as_str()))
         .count();
     let pesan = if pilihan.len() == total {

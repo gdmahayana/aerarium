@@ -330,7 +330,7 @@
         <div class="ringkas-judul">Perubahan</div>
         {#if hasil.sampai_item}
           <div class="ringkas-nilai" style="font-size:15px;">
-            {teksRingkasan(hasil.ringkasan_item) || "Tidak ada item yang berubah"}
+            {teksRingkasan(hasil.ringkasan_item) || (jumlahSubBerubah ? "Hanya data di luar item" : "Tidak ada item yang berubah")}
           </div>
           <div style="font-size:12px; color:var(--text-3);">{jumlahSubBerubah ? `di ${jumlahSubBerubah} sub kegiatan` : "kedua sisi sama"}</div>
         {:else}
