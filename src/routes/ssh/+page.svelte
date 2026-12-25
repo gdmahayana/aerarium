@@ -228,7 +228,7 @@
         filters: [{ name: "Excel", extensions: ["xlsx", "xls"] }],
       });
       if (!filePath) return;
-      const result = await invoke<{inserted:number, updated:number, skipped:number, kode_barang_inserted:number, rekening_inserted:number, item_tertaut:number, rusak_dibersihkan:number, tidak_di_file:number[], tahun_file:number|null}>("import_shs", {
+      const result = await invoke<{inserted:number, updated:number, skipped:number, kode_barang_inserted:number, rekening_inserted:number, item_tertaut:number, rusak_dibersihkan:number, tidak_di_file:number[], tahun_file:number|null, usulan:{disetujui:number, harga_berbeda:number, menunggu:number}}>("import_shs", {
         filePath: filePath as string,
         tahunAnggaranId: tahunAktif.id,
         jenis: importJenis,
@@ -244,6 +244,10 @@
         result.item_tertaut + " item rincian baru terhubung ke SHS" +
         (result.rusak_dibersihkan > 0 ? " | " + result.rusak_dibersihkan + " baris salah dari impor lama diganti" : ""),
         8000
+      );
+      const u = result.usulan;
+      if (u.disetujui + u.harga_berbeda + u.menunggu > 0) toast.success(
+        `Usulan SHS Anda: ${u.disetujui} disetujui, ${u.harga_berbeda} terbit dengan harga berbeda, ${u.menunggu} masih menunggu. Rinciannya di Usulan SHS.`, 12000,
       );
       if (result.tahun_file && result.tahun_file !== tahunAktif.tahun) {
         toast.warning(`File ini untuk tahun ${result.tahun_file}, tetapi masuk ke tahun ${tahunAktif.tahun}.`, 12000);
@@ -333,8 +337,8 @@
   <!-- Deskripsi tab -->
   <div style="font-size:12px; color:var(--text-3); margin-bottom:16px; padding:10px 14px; background:var(--surface-2); border-radius:6px;">
     {#if tabAktif === 'rencana'}
-      <strong style="color:var(--text-2);">SHS Rencana</strong> — estimasi harga OPD sebelum SHS resmi terbit.
-      Input manual kebutuhan belanja, lalu ekspor untuk dikirim ke BPKAD sebagai usulan survei harga.
+      <strong style="color:var(--text-2);">SHS Rencana</strong> — harga yang belum terbit di SHS resmi. Bisa dipakai di semua tahap, termasuk pergeseran DPA dan DPPA.
+      Usulan yang sudah diajukan masuk ke sini dari <a href="/alat/usulan-shs" style="color:var(--accent);">Usulan SHS</a>, dan pindah ke SHS Resmi setelah terbit di impor SIPD. Perkiraan harga lain bisa ditambah manual.
     {:else}
       <strong style="color:var(--text-2);">SHS Resmi</strong> — harga yang telah ditetapkan BPKAD setelah survei.
       Input manual mengikuti dokumen resmi, atau impor dari file Excel SIPD.
@@ -431,7 +435,7 @@
           Belum ada SHS {tabAktif === 'rencana' ? 'Rencana' : 'Resmi'}.
         </p>
         {#if tabAktif === 'rencana'}
-          <p style="font-size:12px; color:var(--text-3);">Input manual barang/jasa yang dibutuhkan OPD.</p>
+          <p style="font-size:12px; color:var(--text-3);">Ajukan harga baru di Usulan SHS, atau tambah perkiraan harga secara manual.</p>
         {:else}
           <p style="font-size:12px; color:var(--text-3);">Input manual atau impor dari Excel setelah SHS resmi terbit.</p>
         {/if}

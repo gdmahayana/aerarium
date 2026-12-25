@@ -412,6 +412,8 @@ pub fn terapkan_pemetaan_shs(
     anggaran_id: i64,
     pemetaan: Vec<(i64, i64)>, // (shs_rencana_id, shs_resmi_id)
 ) -> Result<usize, String> {
+    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    let conn: &Connection = &tx;
     let mut total_updated = 0;
 
     for (rencana_id, resmi_id) in &pemetaan {
@@ -437,7 +439,13 @@ pub fn terapkan_pemetaan_shs(
         .map_err(|e| e.to_string())?;
 
         total_updated += n;
+        super::usulan_shs::pasangkan(conn, *rencana_id, *resmi_id).map_err(|e| e.to_string())?;
     }
+    let tahun = conn
+        .query_row("SELECT tahun_anggaran_id FROM anggaran WHERE id = ?1", [anggaran_id], |r| r.get(0))
+        .map_err(|e| e.to_string())?;
+    super::usulan_shs::sinkron(conn, tahun).map_err(|e| e.to_string())?;
+    tx.commit().map_err(|e| e.to_string())?;
 
     Ok(total_updated)
 }

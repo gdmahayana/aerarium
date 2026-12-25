@@ -16,7 +16,7 @@ export interface Langkah {
 /** Garis penyusunan anggaran, berurutan. Menyatukan kolom `tahap` dan tag resmi. */
 export const LANGKAH: Langkah[] = [
   { kunci: "bebas", label: "Bebas", warna: "#6b7280", tahap: "bebas", tag: null,
-    arti: "Menyusun bebas sebelum ada angka acuan. Harga boleh memakai SHS rencana atau resmi." },
+    arti: "Menyusun bebas sebelum ada angka acuan." },
   { kunci: "ppas", label: "PPAS", warna: "#2563eb", tahap: "ppas", tag: null,
     arti: "Prioritas dan Plafon Anggaran Sementara. Pagu tiap sub kegiatan mulai mengikuti plafon ini." },
   { kunci: "rka", label: "RKA", warna: "#7c3aed", tahap: "rka", tag: "RKA",

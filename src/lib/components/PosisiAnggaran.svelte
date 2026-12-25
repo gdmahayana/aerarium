@@ -153,7 +153,8 @@
         {/if}
       {/if}
 
-      {#if dilihat.kunci === "rka"}
+      {#if LANGKAH.indexOf(dilihat) >= 2}
+        <p class="kecil bagian">Ada harga yang belum ada di SHS resmi? <a href="/alat/usulan-shs">Buat usulan SHS</a>. Setelah diajukan, harganya bisa dipakai lewat SHS Rencana, juga untuk pergeseran dan DPPA.</p>
         <p class="kecil bagian">SHS resmi sudah terbit? <a href="/anggaran/petakan">Ganti harga SHS rencana ke SHS resmi</a></p>
       {/if}
     {/if}

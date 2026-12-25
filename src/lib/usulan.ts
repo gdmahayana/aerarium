@@ -10,13 +10,19 @@ export interface KertasKerja {
   realisasi: number | null; realisasi_tahun: string; kenaikan: number | null; penjelasan: string;
 }
 /** Satu harga di SHS resmi, dengan kode kelompok asetnya (kosong bila tidak tercatat). */
-export interface HargaResmi { harga: number; kelompok: string; }
+export interface HargaResmi {
+  id: number; kode: string; harga: number; kelompok: string;
+  /** Belum ada saat usulannya diajukan */
+  baru: boolean;
+}
 export interface BarisUsulan {
   /** Penanda tetap baris ini, juga dipakai SHS rencananya */
   unik: string;
   kode: string; uraian: string; spesifikasi: string; satuan: string; harga: number | null;
   rekening: string; rekening2: string; kelompok: string; kertas_kerja: KertasKerja;
   harga_resmi: HargaResmi[];
+  /** SHS resmi yang dipilih sendiri sebagai jawaban usulan ini */
+  pasangan: { id: number; kode: string; kelompok: string; uraian: string; harga: number } | null;
 }
 export interface Usulan {
   id: number; nomor: string; judul: string; nama: string; jabatan: string; opd: string; singkatan: string;
@@ -35,7 +41,7 @@ export function barisKosong(): BarisUsulan {
       dasar: "", tkdn: "", survei: [1, 2, 3].map(() => ({ harga: null, sumber: "" })), ketentuan: "", cara: "", faktor: [],
       realisasi: null, realisasi_tahun: "", kenaikan: null, penjelasan: "",
     },
-    harga_resmi: [],
+    harga_resmi: [], pasangan: null,
   };
 }
 
@@ -45,11 +51,29 @@ export function pisahKelompok(kode: string, resmi: HargaResmi[]) {
   return { sama: resmi.filter(sama), lain: resmi.filter((h) => !sama(h)) };
 }
 
-/** Apakah harga usulan ini sudah ada di SHS resmi, dan bila di kelompok lain, kelompok apa. */
-export function statusResmi(b: BarisUsulan): { ada: boolean; kelompokLain: string[] } {
-  const { sama, lain } = pisahKelompok(b.kode, b.harga_resmi.filter((h) => b.harga !== null && Math.abs(h.harga - b.harga) < 0.005));
-  return { ada: sama.length > 0, kelompokLain: sama.length ? [] : [...new Set(lain.map((h) => h.kelompok))] };
+/**
+ * Keadaan satu item terhadap SHS resmi:
+ * - "ada": isi, harga, dan kelompoknya sama
+ * - "dipilih": dipasangkan sendiri dengan SHS resmi tertentu
+ * - "berbeda": baru terbit di kelompok yang sama dengan harga lain
+ * - "kelompok": harganya ada, tetapi di kelompok lain
+ * - "lama": di SHS resmi masih harga sebelum diajukan
+ * - "belum": belum ada
+ */
+export function statusResmi(b: BarisUsulan): { apa: "ada" | "dipilih" | "berbeda" | "kelompok" | "lama" | "belum"; resmi: HargaResmi[] } {
+  if (b.pasangan) return { apa: "dipilih", resmi: [] };
+  const seharga = (h: HargaResmi) => b.harga !== null && Math.abs(h.harga - b.harga) < 0.005;
+  const { sama, lain } = pisahKelompok(b.kode, b.harga_resmi);
+  const pilihan = [
+    ["ada", sama.filter(seharga)], ["berbeda", sama.filter((h) => h.baru)],
+    ["kelompok", lain.filter((h) => h.baru || seharga(h))], ["lama", sama],
+  ] as const;
+  const [apa, resmi] = pilihan.find(([, daftar]) => daftar.length > 0) ?? ["belum", []];
+  return { apa, resmi };
 }
+
+/** Item yang sudah diajukan dan sudah dijawab SHS resmi. */
+export const sudahTerbit = (b: BarisUsulan) => ["ada", "dipilih", "berbeda"].includes(statusResmi(b).apa);
 
 export const NAMA_DASAR: Record<Dasar, string> = {
   "": "Belum ditentukan", survei: "Survei 3 penyedia", tarif: "Tarif dari peraturan", gelondongan: "Gelondongan",
