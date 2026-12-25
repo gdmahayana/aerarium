@@ -191,7 +191,7 @@
     sibuk = true;
     try {
       const bulan = isiRealisasiGaji(isi, await invoke<DaftarKredit>("get_kredit", { anggaranId }));
-      if (!bulan.length) throw "Belum ada laporan yang memuat rekening gaji. Unggah dulu di Penjagaan Kredit.";
+      if (!bulan.length) throw "Belum ada laporan yang memuat rekening gaji. Unggah dulu di Realisasi Keuangan.";
       await simpan();
       toast.success(`Realisasi ${bulan.map(namaBulanKe).join(", ")} diisi dari laporan SIPD.`);
     } catch (e) { toast.error(String(e)); }

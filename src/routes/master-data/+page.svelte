@@ -4,6 +4,8 @@
   import { toast } from "$lib/stores/toast";
   import { bacaRekening, indukRekening } from "$lib/rekening";
   import { onMount } from "svelte";
+  import { page } from "$app/stores";
+  import Bidang from "./Bidang.svelte";
 
   interface MasterProgram {
     id: number;
@@ -46,6 +48,8 @@
   }
 
   let tahunAktifId = $state(0);
+  let tahunAktif = $state(0);
+  let tahunDimuat = $state(false);
   let rekeningList = $state<Rekening[]>([]);
   let showFormRekening = $state(false);
   let formRekening = $state({ kode: "", uraian: "" });
@@ -63,7 +67,7 @@
     nama: string;
   }
 
-  let activeTab = $state<"program"|"sumber_dana"|"rekening">("program");
+  let activeTab = $state<"program"|"bidang"|"sumber_dana"|"rekening">($page.url.searchParams.get("tab") === "bidang" ? "bidang" : "program");
 
   let programs = $state<MasterProgram[]>([]);
   let sumberDanaList = $state<SumberDana[]>([]);
@@ -151,12 +155,13 @@
   onMount(async () => {
     try {
       const tahunList = await invoke<any[]>("get_tahun_anggaran");
-      const tahunAktif = tahunList.find((t: any) => t.aktif);
-      if (tahunAktif) {
-        tahunAktifId = tahunAktif.id;
-        sumberDanaList = await invoke<SumberDana[]>("get_sumber_dana", { tahunAnggaranId: tahunAktif.id });
+      const aktif = tahunList.find((t: any) => t.aktif);
+      if (aktif) {
+        [tahunAktifId, tahunAktif] = [aktif.id, aktif.tahun];
+        sumberDanaList = await invoke<SumberDana[]>("get_sumber_dana", { tahunAnggaranId: aktif.id });
       }
     } catch(e) { toast.error(String(e)); }
+    tahunDimuat = true;
     await loadPrograms();
     await loadRekening();
   });
@@ -337,7 +342,7 @@
 
 <div class="page-header">
   <h2>Master Data</h2>
-  <p>Program, kegiatan, sub kegiatan, sumber dana, dan rekening yang dipakai saat menyusun anggaran</p>
+  <p>Program, kegiatan, sub kegiatan, bidang, sumber dana, dan rekening yang dipakai saat menyusun anggaran</p>
 </div>
 
 
@@ -347,6 +352,10 @@
     style="padding:8px 20px; font-size:12px; font-weight:600; border:none; cursor:pointer; font-family:inherit; background:{activeTab === 'program' ? 'var(--accent)' : 'transparent'}; color:{activeTab === 'program' ? 'var(--on-accent)' : 'var(--text-2)'}; "
     onclick={() => activeTab = 'program'}
   >Program & Kegiatan</button>
+  <button
+    style="padding:8px 20px; font-size:12px; font-weight:600; border:none; cursor:pointer; font-family:inherit; background:{activeTab === 'bidang' ? 'var(--accent)' : 'transparent'}; color:{activeTab === 'bidang' ? 'var(--on-accent)' : 'var(--text-2)'}; border-left:1px solid var(--border);"
+    onclick={() => activeTab = 'bidang'}
+  >Bidang</button>
   <button
     style="padding:8px 20px; font-size:12px; font-weight:600; border:none; cursor:pointer; font-family:inherit; background:{activeTab === 'sumber_dana' ? 'var(--accent)' : 'transparent'}; color:{activeTab === 'sumber_dana' ? 'var(--on-accent)' : 'var(--text-2)'}; border-left:1px solid var(--border);"
     onclick={() => activeTab = 'sumber_dana'}
@@ -541,6 +550,10 @@
   </div>
 {/if}
 
+{/if}
+
+{#if activeTab === 'bidang' && tahunDimuat}
+  <Bidang tahunId={tahunAktifId} tahun={tahunAktif} />
 {/if}
 
 {#if activeTab === 'sumber_dana'}

@@ -3,6 +3,7 @@ use rusqlite::{Connection, Result};
 /// Skema versi terbaru. Tidak mencatat versi migrasi: itu tugas `db::siapkan`,
 /// supaya migrasi untuk database lama tidak terlewat.
 pub fn create_tables(conn: &Connection) -> Result<()> {
+    conn.execute_batch(TABEL_BIDANG)?;
     conn.execute_batch(r#"
         PRAGMA foreign_keys = ON;
 
@@ -409,8 +410,8 @@ pub fn create_tables(conn: &Connection) -> Result<()> {
             FOREIGN KEY (anggaran_id) REFERENCES anggaran(id) ON DELETE CASCADE
         );
 
-        -- Volume per item yang terpakai di satu bulan, dari lembar isian bidang. nilai NULL berarti
-        -- volume x harga. item_id tanpa foreign key dan letaknya ikut disimpan, supaya realisasi
+        -- Realisasi fisik per item di satu bulan, dari lembar isian bidang. volume dan harga menurut
+        -- satuan metodenya, dan target saat itu ikut disimpan. nilai NULL berarti volume x harga. item_id tanpa foreign key dan letaknya ikut disimpan, supaya realisasi
         -- tidak hilang bila itemnya dihapus dari anggaran.
         CREATE TABLE IF NOT EXISTS realisasi_volume (
             anggaran_id INTEGER NOT NULL,
@@ -424,17 +425,24 @@ pub fn create_tables(conn: &Connection) -> Result<()> {
             nilai REAL,
             harga REAL NOT NULL,
             created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            target REAL,
+            bukti TEXT NOT NULL DEFAULT '',
             PRIMARY KEY (anggaran_id, item_id, bulan),
             FOREIGN KEY (anggaran_id) REFERENCES anggaran(id) ON DELETE CASCADE
         );
 
-        -- Bidang pelaksana sub kegiatan. Tanpa baris berarti mengikuti bawaan: program penunjang
-        -- dipegang sekretariat, dan yang lain belum ditentukan.
-        CREATE TABLE IF NOT EXISTS bidang_sub_kegiatan (
+        -- Cara menghitung realisasi fisik yang diganti dari bawaannya: A volume, B layanan per bulan,
+        -- C persen selesai, E nilai yang diterima. target dan satuan diisi bila bukan menurut
+        -- volume anggaran. selesai adalah bulan sejak item dinyatakan selesai di bawah pagu.
+        CREATE TABLE IF NOT EXISTS cara_fisik (
             anggaran_id INTEGER NOT NULL,
-            kode_sub_kegiatan TEXT NOT NULL,
-            bidang TEXT NOT NULL,
-            PRIMARY KEY (anggaran_id, kode_sub_kegiatan),
+            item_id INTEGER NOT NULL,
+            metode TEXT NOT NULL CHECK(metode IN ('A', 'B', 'C', 'E')),
+            target REAL,
+            satuan TEXT,
+            selesai INTEGER,
+            alasan TEXT NOT NULL DEFAULT '',
+            PRIMARY KEY (anggaran_id, item_id),
             FOREIGN KEY (anggaran_id) REFERENCES anggaran(id) ON DELETE CASCADE
         );
 
@@ -570,3 +578,19 @@ pub fn create_tables(conn: &Connection) -> Result<()> {
 
     Ok(())
 }
+
+/// Tag bidang beserta sub kegiatannya. bidang_id NULL berarti sengaja dikosongkan, dan tanpa
+/// baris berarti mengikuti bawaan: program penunjang dipegang bidang yang bertanda penunjang.
+pub const TABEL_BIDANG: &str = "
+    CREATE TABLE IF NOT EXISTS bidang (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        nama TEXT NOT NULL UNIQUE COLLATE NOCASE,
+        penunjang INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS sub_kegiatan_bidang (
+        kode_sub_kegiatan TEXT PRIMARY KEY,
+        bidang_id INTEGER REFERENCES bidang(id) ON DELETE SET NULL
+    );";
+
+/// Hanya sekali, supaya tag yang dihapus tidak muncul lagi.
+pub const BIDANG_AWAL: &str = "INSERT OR IGNORE INTO bidang (nama, penunjang) VALUES ('Sekretariat', 1);";

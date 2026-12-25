@@ -47,6 +47,7 @@ pub(crate) fn siapkan(conn: &Connection, db_path: Option<&Path>) -> Result<()> {
     if !tabel_ada(conn, "migrasi")? {
         let tx = conn.unchecked_transaction()?;
         schema::create_tables(&tx)?;
+        tx.execute_batch(schema::BIDANG_AWAL)?;
         tx.execute("INSERT INTO migrasi (versi, deskripsi) VALUES (1, 'Initial schema')", [])?;
         for m in migrasi::DAFTAR {
             catat(&tx, m)?;

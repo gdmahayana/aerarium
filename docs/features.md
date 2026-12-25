@@ -284,24 +284,36 @@ Status: ✅
 - Isi sekarang disalin ke `aerarium.db.sebelum-pulih-...` sebelum diganti, jadi pemulihan
   bisa dibatalkan dari daftar salinan otomatis
 
-### Penjagaan Kredit
+### Realisasi Keuangan
 Status: ✅
 
 - Unggah LPJ Administratif (SPJ Fungsional) bulanan dari SIPD, satu berkas Excel per bulan
 - Realisasi dan sisa pagu tiap rekening di semua sub kegiatan
-- Rekening yang akan kurang: gaji dari rencana di Gaji & TPP, belanja rutin dari rata-ratanya,
+- Penjagaan kredit, yaitu rekening yang akan kurang: gaji dari rencana di Gaji & TPP, belanja rutin dari rata-ratanya,
   dan yang lain dari kebutuhan setahun yang ditulis sendiri
 - Pagu bisa dibaca dari laporan SIPD atau dari rincian yang sedang dibuka, termasuk uji coba
 - Hanya nominal, karena laporan SIPD tidak memuat volume
 
-### Realisasi Volume
+### Realisasi Fisik
 Status: ✅
 
-- Satu lembar Excel per bidang per bulan, berisi item dari sub kegiatan yang dipegangnya
-- Bidang mengisi volume yang terpakai, dan nilai dibayar bila berbeda dari volume x harga
-- Lembar yang dimasukkan kembali memperlihatkan sisa volume tiap item dan item yang melebihinya
+- Persentase barang dan jasa yang sudah diterima, per item apa adanya. Tidak digabung ke sub
+  kegiatan atau OPD, dan tidak dibobot
+- Metode ditebak dari satuan dan bisa diganti per item beserta alasannya: volume, layanan per
+  bulan, persen selesai, atau nilai yang diterima. Gaji dihitung dari kali pembayarannya di LPJ
+- Volume item "1 Tahun" bisa dirinci sendiri, dan item yang terpenuhi di bawah pagu bisa
+  dinyatakan selesai
+- Tiap sub kegiatan menampilkan jumlah item yang selesai, berjalan, dan belum mulai
+- Satu lembar Excel per bidang per bulan, berisi item dari sub kegiatan yang dipegangnya.
+  Bidang mengisi yang diterima, nilai dibayar bila berbeda, dan buktinya
 - Nilainya dicocokkan per rekening dengan LPJ bulan yang sama
-- Rekening gaji tidak ikut
+
+### Bidang
+Status: ✅
+
+- Tag di Master Data > Bidang, dipasang ke sub kegiatan dari program mana saja
+- Program penunjang otomatis dipegang Sekretariat selama belum diatur
+- Berlaku untuk semua tahun anggaran
 
 ### Validasi Kesesuaian Barang dan Rekening
 Status: 🔮 v0.3.x

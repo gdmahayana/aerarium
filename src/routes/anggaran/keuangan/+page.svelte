@@ -80,7 +80,6 @@
       gaji = h.isi && bacaIsian(h.isi, t.tahun);
       anggaranId = id;
       await muat();
-      if (kurang.length) saringan = "kurang";
     } catch (e) { toast.error(String(e)); }
     finally { memuat = false; }
   });
@@ -125,8 +124,8 @@
 
 <div class="page-header kepala">
   <div>
-    <h2>Penjagaan Kredit</h2>
-    <p>Sisa pagu semua belanja dan rekening yang diperkirakan kurang sebelum akhir tahun, dari LPJ bulanan SIPD.</p>
+    <h2>Realisasi Keuangan</h2>
+    <p>Belanja yang sudah dibayar menurut LPJ bulanan SIPD, beserta penjagaan kredit untuk rekening yang akan kurang sebelum akhir tahun.</p>
   </div>
   {#if data?.laporan.length}
     <div class="aksi">
@@ -165,7 +164,7 @@
   </div>
 
   <div class="cara">
-    {#each [["kurang", `Akan kurang (${kurang.length})`], ["belum", `Belum diperkirakan (${belum.length})`], ["semua", `Semua (${semua.length})`]] as [id, label]}
+    {#each [["semua", `Semua rekening (${semua.length})`], ["kurang", `Akan kurang (${kurang.length})`], ["belum", `Belum diperkirakan (${belum.length})`]] as [id, label]}
       <button class="btn btn-ghost" class:dipilih={saringan === id} aria-pressed={saringan === id} onclick={() => { saringan = id as Saringan; buka = {}; }}>{label}</button>
     {/each}
     <input class="input cari" type="search" placeholder="Cari sub kegiatan atau rekening" aria-label="Cari sub kegiatan atau rekening" bind:value={cari} />
