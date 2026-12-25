@@ -134,6 +134,7 @@
           <button class="pilihan-menu" onclick={() => hapus(l.bulan)}>Hapus {namaBulan(l.bulan)}<br /><span class="kecil">Diunggah {formatWaktu(l.diunggah)}</span></button>
         {/each}
       </MenuTombol>
+      <a class="btn btn-ghost" href="/anggaran/fisik">Laporan per sub kegiatan</a>
       <button class="btn btn-primary" disabled={sibuk} onclick={unggah}>{sibuk ? "Membaca..." : "Unggah laporan"}</button>
     </div>
   {/if}
