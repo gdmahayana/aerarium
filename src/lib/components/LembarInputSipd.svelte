@@ -48,12 +48,14 @@
       labelRencana = hasil.label_rencana;
       labelDasar = data.pilihan.find(p => p.kunci === dasar)?.label ?? "";
       berekspor = hasil.sub_kegiatan.filter(s => s.unggahan).length;
-      const jumlah = (item: ItemSipd[]) => item.reduce((n, i) => n + pengaruh(i), 0);
+      const jumlah = (item: ItemSipd[]) => item.filter(i => !i.terlihat).reduce((n, i) => n + pengaruh(i), 0);
       // Yang mengurangi didahulukan, supaya total rincian tidak sempat melewati batasan pagu
       daftar = hasil.sub_kegiatan
         .map(sub => ({
           sub,
-          item: sub.item.filter(i => i.status !== "selesai").sort((a, b) => pengaruh(a) - pengaruh(b)),
+          // Yang sudah terlihat di ekspor tetap ditampilkan, tercentang, di bawah yang belum
+          item: [...sub.item.filter(i => i.status !== "selesai" || i.terlihat), ...sub.terhapus]
+            .sort((a, b) => Number(a.terlihat) - Number(b.terlihat) || pengaruh(a) - pengaruh(b)),
         }))
         .filter(d => d.item.length)
         .sort((a, b) => jumlah(a.item) - jumlah(b.item));
@@ -65,7 +67,9 @@
   });
 
   let semua = $derived(daftar.flatMap(d => d.item));
-  let sisa = $derived(semua.filter(i => !i.diketik));
+  const beres = (i: ItemSipd) => i.diketik || i.terlihat;
+  let sisa = $derived(semua.filter(i => !beres(i)));
+  let jumlahTerlihat = $derived(semua.filter(i => i.terlihat).length);
   let kurang = $derived(sisa.map(pengaruh).filter(n => n < 0).reduce((a, b) => a + b, 0));
   let tambah = $derived(sisa.map(pengaruh).filter(n => n > 0).reduce((a, b) => a + b, 0));
 
@@ -148,6 +152,7 @@
     <div>
       <div class="kecil">Sudah diketik</div>
       <div class="besar">{semua.length - sisa.length} dari {semua.length} item</div>
+      {#if jumlahTerlihat}<div class="kecil">{jumlahTerlihat} terlihat di ekspor SIPD</div>{/if}
     </div>
     <div><div class="kecil">Pengurangan tersisa</div><div class="besar">{kurang ? tulisSelisih(kurang) : "—"}</div></div>
     <div><div class="kecil">Penambahan tersisa</div><div class="besar">{tambah ? tulisSelisih(tambah) : "—"}</div></div>
@@ -155,12 +160,13 @@
   </div>
   <p class="kecil" style="margin-bottom:12px;">
     {@render asal()} Yang mengurangi belanja didahulukan supaya batasan pagu tidak terlewati.
-    {#if sisa.length === 0}<strong style="color:var(--success);">Semua sudah diketik. <a href="/anggaran/bandingkan/sipd?rencana={rencana}&dasar={dasar}">Unggah ekspor SIPD yang baru</a> untuk memastikannya.</strong>{/if}
+    {#if jumlahTerlihat === semua.length}<strong style="color:var(--success);">Semua sudah terlihat di ekspor SIPD.</strong>
+    {:else if sisa.length === 0}<strong style="color:var(--success);">Semua sudah diketik. <a href="/anggaran/bandingkan/sipd?rencana={rencana}&dasar={dasar}">Unggah ekspor SIPD yang baru</a> untuk memastikannya.</strong>{/if}
   </p>
 
   <div style="display:flex; flex-direction:column; gap:12px;">
     {#each daftar as d (d.sub.kode)}
-      {@const tampil = sembunyikan ? d.item.filter(i => !i.diketik) : d.item}
+      {@const tampil = sembunyikan ? d.item.filter(i => !beres(i)) : d.item}
       {#if tampil.length}
         <div class="card" style="overflow:hidden;">
           <div class="kepala-sub">
@@ -169,19 +175,20 @@
             {#if d.sub.unggahan}<div class="kecil">Isi SIPD menurut ekspor {tulisWaktu(d.sub.unggahan.waktu_ekspor)}</div>{/if}
           </div>
           {#each tampil as i (i.kunci)}
-            <div class="item" class:selesai={i.diketik}>
+            <div class="item" class:selesai={beres(i)}>
               <div class="kepala-item">
                 <div style="min-width:0;">
                   <span class="tindakan">{TINDAKAN[i.status]}</span>
                   <span class="nama">{i.gaji ? i.uraian_rekening : i.uraian}</span>
                 </div>
-                <div class="pengaruh">{formatRp(i.sipd?.total ?? 0)} → {formatRp(i.rencana?.total ?? 0)} <strong>({tulisSelisih(pengaruh(i))})</strong></div>
+                <div class="pengaruh">{#if i.terlihat}{i.rencana ? formatRp(i.rencana.total) : `${formatRp(i.sipd?.total ?? 0)} dihapus`}{:else}{formatRp(i.sipd?.total ?? 0)} → {formatRp(i.rencana?.total ?? 0)} <strong>({tulisSelisih(pengaruh(i))})</strong>{/if}</div>
                 <label class="pilih">
-                  <input type="checkbox" checked={i.diketik} disabled={menyimpan === i.kunci}
-                    onchange={(e) => tandai(i, e.currentTarget.checked)} /> Sudah diketik
+                  <input type="checkbox" checked={beres(i)} disabled={i.terlihat || menyimpan === i.kunci}
+                    onchange={(e) => tandai(i, e.currentTarget.checked)} /> {i.terlihat ? "Terlihat di SIPD" : "Sudah diketik"}
                 </label>
               </div>
-              {#if !i.diketik}
+              {#if !beres(i)}
+                {#if i.tanda_gugur}<div class="catatan">Pernah ditandai sudah diketik, tetapi ekspor sesudahnya belum menunjukkannya. Periksa lagi di SIPD.</div>{/if}
                 {#if i.dugaan}<div class="catatan">Dipasangkan karena mirip. Periksa apakah memang item yang sama di SIPD.</div>{/if}
                 {#if i.rencana}
                   <dl>
