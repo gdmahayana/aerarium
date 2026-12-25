@@ -37,9 +37,10 @@ pub const DAFTAR: &[Migrasi] = &[
     Migrasi { versi: 29, deskripsi: "Realisasi per rekening dari LPJ SIPD", jalankan: |_| Ok(()) },
     Migrasi { versi: 30, deskripsi: "Realisasi volume per item dari lembar bidang", jalankan: |_| Ok(()) },
     Migrasi { versi: 31, deskripsi: "Volume anggaran kas per item", jalankan: |_| Ok(()) },
+    Migrasi { versi: 32, deskripsi: "Bidang menjadi tag, dan metode realisasi fisik per item", jalankan: v32 },
 ];
 
-pub const VERSI_TERBARU: i64 = 31;
+pub const VERSI_TERBARU: i64 = 32;
 
 pub fn kolom_ada(conn: &Connection, tabel: &str, kolom: &str) -> Result<bool> {
     conn.query_row(
@@ -571,6 +572,28 @@ fn v22(conn: &Connection) -> Result<()> {
             "UPDATE ancer_ancer SET pagu = pagu_awal WHERE anggaran_id IN (
                 SELECT anggaran_id FROM ancer_ancer GROUP BY anggaran_id HAVING ABS(SUM(pagu) - SUM(pagu_awal)) < 0.5);
              ALTER TABLE ancer_ancer DROP COLUMN pagu_awal;",
+        )?;
+    }
+    Ok(())
+}
+
+fn v32(conn: &Connection) -> Result<()> {
+    conn.execute_batch(super::schema::TABEL_BIDANG)?;
+    conn.execute_batch(super::schema::BIDANG_AWAL)?;
+    if kolom_ada(conn, "bidang_sub_kegiatan", "bidang")? {
+        // Tag berlaku untuk semua tahun; kalau berbeda, yang dipakai dari anggaran terbaru
+        conn.execute_batch(
+            "INSERT OR IGNORE INTO bidang (nama) SELECT bidang FROM bidang_sub_kegiatan ORDER BY anggaran_id;
+             INSERT OR REPLACE INTO sub_kegiatan_bidang (kode_sub_kegiatan, bidang_id)
+                SELECT l.kode_sub_kegiatan, b.id FROM bidang_sub_kegiatan l JOIN bidang b ON b.nama = l.bidang ORDER BY l.anggaran_id;
+             DROP TABLE bidang_sub_kegiatan;",
+        )?;
+    }
+    if kolom_ada(conn, "realisasi_volume", "volume")? && !kolom_ada(conn, "realisasi_volume", "metode")? {
+        conn.execute_batch(
+            "ALTER TABLE realisasi_volume ADD COLUMN metode TEXT NOT NULL DEFAULT 'A';
+             ALTER TABLE realisasi_volume ADD COLUMN target REAL;
+             ALTER TABLE realisasi_volume ADD COLUMN bukti TEXT NOT NULL DEFAULT '';",
         )?;
     }
     Ok(())

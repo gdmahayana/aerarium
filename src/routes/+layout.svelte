@@ -101,8 +101,8 @@
       label: "Pelaksanaan",
       items: [
         { href: "/anggaran/kas", label: "Anggaran Kas", ikon: "M4 5h16v15H4zM4 10h16M8 3v4M16 3v4M8 15h8" },
-        { href: "/anggaran/kredit", label: "Penjagaan Kredit", ikon: "M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6zM9 12l2 2 4-4" },
-        { href: "/anggaran/volume", label: "Realisasi Volume", ikon: "M3 8l9-5 9 5v8l-9 5-9-5zM3 8l9 5 9-5M12 13v8" },
+        { href: "/anggaran/keuangan", label: "Realisasi Keuangan", ikon: "M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6zM9 12l2 2 4-4" },
+        { href: "/anggaran/fisik", label: "Realisasi Fisik", ikon: "M3 8l9-5 9 5v8l-9 5-9-5zM3 8l9 5 9-5M12 13v8" },
       ],
     },
     {

@@ -1,10 +1,12 @@
-//! Realisasi volume per item. LPJ SIPD hanya memuat nominal, jadi volumenya dikumpulkan lewat
-//! lembar Excel: Aerarium membuat satu lembar per bidang per bulan, bidang mengisi yang
-//! terpakai, lalu lembarnya dimasukkan kembali.
+//! Realisasi fisik per item: barang dan jasa yang benar-benar diterima, bukan yang dibayar.
+//! LPJ SIPD hanya memuat nominal, jadi fisiknya dikumpulkan lewat lembar Excel: Aerarium membuat
+//! satu lembar per bidang per bulan, bidang mengisi yang diterima, lalu lembarnya dimasukkan
+//! kembali. Persentasenya ditampilkan per item apa adanya, tanpa digabung atau dibobot.
 //!
-//! Item dikenali dari id-nya, yang tetap walaupun rinciannya digeser. Daftar itemnya menurut
-//! DPA atau pergeseran terakhir, atau anggaran utama sebelum ada DPA, bukan menurut uji coba.
-//! Rekening gaji tidak ikut, karena sudah dijaga lewat LPJ dan alat Gaji & TPP.
+//! Metodenya A (volume), B (bulan layanan), dan C (persen selesai), ditebak dari satuan dan bisa
+//! diganti. Item dikenali dari id-nya, yang tetap walaupun rinciannya digeser. Daftar itemnya
+//! menurut DPA atau pergeseran terakhir, atau anggaran utama sebelum ada DPA, bukan uji coba.
+//! Rekening gaji tidak ikut, karena dihitung dari kali pembayarannya di LPJ.
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
@@ -12,14 +14,15 @@ use std::path::Path;
 use calamine::{open_workbook, Data, Range, Reader, Xlsx};
 use rusqlite::{params, Connection};
 use rust_xlsxwriter::*;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 
 use super::ancer_ancer::baca_nominal;
+use super::bandingkan::angka;
 use super::nomenklatur::{kunci_kode, rapikan};
 use super::realisasi::BULAN;
 use super::rekening::uraian_tampil;
 use super::tautan_shs::rekening_gaji;
-use super::anggaran_kas;
+use super::{anggaran_kas, bidang};
 use crate::models::ruang_kerja::IsiItem;
 
 type Hasil<T> = Result<T, String>;
@@ -29,6 +32,15 @@ fn e(x: impl std::fmt::Display) -> String {
 }
 
 // ── Baca ─────────────────────────────────────────────────────────────────────
+
+#[derive(Debug, Serialize, Deserialize, Clone)]
+pub struct Cara {
+    pub metode: String,
+    /// Jumlah bulan layanan setahun, hanya untuk metode B
+    pub target: Option<f64>,
+    #[serde(default)]
+    pub alasan: String,
+}
 
 #[derive(Debug, Serialize, Clone)]
 pub struct Item {
@@ -41,9 +53,17 @@ pub struct Item {
     pub volume: f64,
     /// Sudah termasuk PPN
     pub harga: f64,
+    pub cara: Cara,
+    /// Metode menurut satuannya, sebelum diganti
+    pub bawaan: &'static str,
+    /// Satuan dan jumlah penuhnya menurut metode; realisasi di bawah ini memakai satuan yang sama
+    pub ukuran: String,
+    pub target: f64,
     pub sd_lalu: f64,
     /// None bila belum diisi bulan ini
     pub bulan_ini: Option<f64>,
+    /// Bukti tiap bulan, misalnya nomor BAST
+    pub bukti: Vec<(usize, String)>,
     /// Nilai dibayar bulan ini kalau ditulis sendiri
     pub nilai_ditulis: Option<f64>,
     /// Sampai bulan ini
@@ -51,7 +71,7 @@ pub struct Item {
 }
 
 #[derive(Debug, Serialize, Clone)]
-pub struct RekeningVolume {
+pub struct RekeningFisik {
     pub kode: String,
     pub uraian: String,
     pub nilai: f64,
@@ -61,12 +81,12 @@ pub struct RekeningVolume {
 }
 
 #[derive(Debug, Serialize, Clone)]
-pub struct SubVolume {
+pub struct SubFisik {
     pub kode: String,
     pub uraian: String,
     pub program: String,
     pub bidang: Option<String>,
-    pub rekening: Vec<RekeningVolume>,
+    pub rekening: Vec<RekeningFisik>,
 }
 
 #[derive(Debug, Serialize)]
@@ -79,11 +99,11 @@ pub struct Bidang {
 }
 
 #[derive(Debug, Serialize)]
-pub struct DaftarVolume {
+pub struct DaftarFisik {
     pub tahun: i64,
     pub dasar: String,
     pub bidang: Vec<Bidang>,
-    pub sub: Vec<SubVolume>,
+    pub sub: Vec<SubFisik>,
 }
 
 /// Volume seluruhnya dan satuannya, misalnya 3 Orang / Hari x 10 Kali menjadi 30.
@@ -100,9 +120,35 @@ fn volume_dan_satuan(i: &IsiItem) -> (f64, String) {
     (volume, satuan)
 }
 
-/// Program penunjang (xx.xx.01) biasanya dipegang sekretariat, selama belum diatur lain.
-fn bidang_bawaan(kode_sub: &str) -> Option<String> {
-    (kode_sub.split('.').nth(2) == Some("01")).then(|| "Sekretariat".to_string())
+/// Metode menurut satuan: B untuk layanan yang berjalan tiap bulan, C untuk pekerjaan yang
+/// hasilnya satu, dan A untuk yang bisa dihitung satu per satu. Satuan Tahun baru berarti layanan
+/// bulanan kalau namanya tagihan atau iuran; BBM, pemeliharaan, dan perjalanan dinas setahun
+/// diterima tidak merata, jadi kemajuannya ditulis sendiri.
+fn metode_bawaan(satuan: &str, nama: &str) -> &'static str {
+    let kata = |teks: &str, daftar: &[&str]| {
+        teks.to_lowercase().split(|c: char| !c.is_alphanumeric()).any(|k| daftar.contains(&k))
+    };
+    let ada = |daftar: &[&str]| kata(satuan, daftar);
+    if ada(&["bulan", "ob", "layanan"]) || (ada(&["tahun"]) && kata(nama, &["tagihan", "langganan", "iuran", "internet"])) {
+        "B"
+    } else if ada(&["tahun", "paket", "ls", "dokumen", "laporan", "kajian"]) {
+        "C"
+    } else {
+        "A"
+    }
+}
+
+/// Metode bawaan satu item, beserta jumlah bulan layanannya. 24 Orang / Bulan dibaca 2 orang
+/// selama 12 bulan. Kalau tidak habis dibagi 12, jumlah orang dan bulannya tidak bisa
+/// dipastikan, jadi dihitung per orang bulan.
+fn cara_bawaan(i: &IsiItem, volume: f64, satuan: &str, nama: &str) -> (&'static str, f64) {
+    let bagian = [(Some(i.volume), Some(&i.satuan)), (i.koef2, i.satuan2.as_ref()), (i.koef3, i.satuan3.as_ref()), (i.koef4, i.satuan4.as_ref())];
+    let bulan = bagian.iter().find_map(|(n, s)| n.filter(|_| s.is_some_and(|s| s.trim().eq_ignore_ascii_case("bulan"))));
+    match (metode_bawaan(satuan, nama), bulan) {
+        ("B", Some(n)) if n.fract() == 0.0 && (1.0..=12.0).contains(&n) => ("B", n),
+        ("B", None) if satuan.to_lowercase().contains("orang") && (i.koef2.is_some() || volume % 12.0 != 0.0) => ("A", 12.0),
+        (metode, _) => (metode, 12.0),
+    }
 }
 
 struct Catatan {
@@ -116,17 +162,27 @@ struct Catatan {
     nilai: Option<f64>,
     harga: f64,
     waktu: String,
+    metode: String,
+    target: Option<f64>,
+    bukti: String,
 }
 
 impl Catatan {
     fn nilai(&self) -> f64 {
         self.nilai.unwrap_or(self.volume * self.harga)
     }
+
+    /// Realisasi menurut satuan metode yang berlaku sekarang. Yang dicatat dengan metode lain
+    /// dipindahkan menurut persentasenya, supaya mengganti metode tidak mengubah kemajuannya.
+    fn terukur(&self, i: &Item) -> f64 {
+        let asal = self.target.unwrap_or(i.volume);
+        if self.metode == i.cara.metode || asal <= 0.0 { self.volume } else { self.volume / asal * i.target }
+    }
 }
 
 fn baca_catatan(conn: &Connection, anggaran_id: i64) -> Hasil<Vec<Catatan>> {
     conn.prepare(
-        "SELECT item_id, kode_sub_kegiatan, kode_rekening, uraian, satuan, bulan, volume, nilai, harga, created_at
+        "SELECT item_id, kode_sub_kegiatan, kode_rekening, uraian, satuan, bulan, volume, nilai, harga, created_at, metode, target, bukti
          FROM realisasi_volume WHERE anggaran_id = ?1 ORDER BY bulan, item_id",
     )
     .and_then(|mut s| {
@@ -134,6 +190,7 @@ fn baca_catatan(conn: &Connection, anggaran_id: i64) -> Hasil<Vec<Catatan>> {
             Ok(Catatan {
                 item_id: r.get(0)?, sub: r.get(1)?, rekening: r.get(2)?, uraian: r.get(3)?, satuan: r.get(4)?,
                 bulan: r.get(5)?, volume: r.get(6)?, nilai: r.get(7)?, harga: r.get(8)?, waktu: r.get(9)?,
+                metode: r.get(10)?, target: r.get(11)?, bukti: r.get(12)?,
             })
         })?
         .collect()
@@ -145,7 +202,7 @@ fn periksa_bulan(bulan: usize) -> Hasil<()> {
     if (1..=12).contains(&bulan) { Ok(()) } else { Err("Bulan tidak dikenal".into()) }
 }
 
-pub fn daftar(conn: &Connection, anggaran_id: i64, bulan: usize) -> Hasil<DaftarVolume> {
+pub fn daftar(conn: &Connection, anggaran_id: i64, bulan: usize) -> Hasil<DaftarFisik> {
     periksa_bulan(bulan)?;
     let tahun = conn
         .query_row(
@@ -160,21 +217,24 @@ pub fn daftar(conn: &Connection, anggaran_id: i64, bulan: usize) -> Hasil<Daftar
     };
     let program = peta("SELECT kode, uraian FROM master_program ORDER BY aktif")?;
     let nama_sub = peta("SELECT kode, uraian FROM master_sub_kegiatan ORDER BY aktif")?;
-    let diatur: HashMap<String, String> = conn
-        .prepare("SELECT kode_sub_kegiatan, bidang FROM bidang_sub_kegiatan WHERE anggaran_id = ?1")
-        .and_then(|mut s| s.query_map([anggaran_id], |r| Ok((r.get(0)?, r.get(1)?)))?.collect())
+    let bidang = bidang::peta(conn)?;
+    let cara: HashMap<i64, Cara> = conn
+        .prepare("SELECT item_id, metode, target, alasan FROM cara_fisik WHERE anggaran_id = ?1")
+        .and_then(|mut s| {
+            s.query_map([anggaran_id], |r| Ok((r.get(0)?, Cara { metode: r.get(1)?, target: r.get(2)?, alasan: r.get(3)? })))?.collect()
+        })
         .map_err(e)?;
     let sub_baru = |kode: &str, uraian: String| {
         let kode_program = kode.split('.').take(3).collect::<Vec<_>>().join(".");
-        SubVolume {
+        SubFisik {
             program: program.get(&kunci_kode(&kode_program)).cloned().unwrap_or(kode_program),
-            bidang: diatur.get(kode).cloned().or_else(|| bidang_bawaan(kode)),
+            bidang: bidang.cari(kode).map(|b| b.nama.clone()),
             kode: kode.to_string(), uraian, rekening: Vec::new(),
         }
     };
 
     let (dasar, isi) = anggaran_kas::isi_dasar(conn, anggaran_id)?;
-    let mut sub: Vec<SubVolume> = Vec::new();
+    let mut sub: Vec<SubFisik> = Vec::new();
     for s in &isi.sub_kegiatan {
         let mut baru = sub_baru(&s.kode, s.uraian.clone());
         for r in s.rekening.iter().filter(|r| !rekening_gaji(&r.kode)) {
@@ -184,10 +244,19 @@ pub fn daftar(conn: &Connection, anggaran_id: i64, bulan: usize) -> Hasil<Daftar
                     let kelompok = if p.label == k.label { p.label.clone() } else { format!("{} / {}", p.label, k.label) };
                     rek.item.extend(k.item.iter().map(|i| {
                         let (volume, satuan) = volume_dan_satuan(i);
+                        let (bawaan, bulan_setahun) = cara_bawaan(i, volume, &satuan, &format!("{} {}", r.uraian, i.uraian));
+                        let mut cara = cara.get(&i.id).cloned()
+                            .unwrap_or_else(|| Cara { metode: bawaan.to_string(), target: None, alasan: String::new() });
+                        let (ukuran, target) = match cara.metode.as_str() {
+                            "B" => ("Bulan".to_string(), *cara.target.get_or_insert(bulan_setahun)),
+                            "C" => ("%".to_string(), 100.0),
+                            _ => (satuan.clone(), volume),
+                        };
                         Item {
                             id: i.id, uraian: i.uraian.clone(), spesifikasi: i.spesifikasi.clone().unwrap_or_default(),
                             kelompok: kelompok.clone(), satuan, volume, harga: i.harga * (1.0 + i.ppn / 100.0),
-                            sd_lalu: 0.0, bulan_ini: None, nilai_ditulis: None, nilai: 0.0,
+                            cara, bawaan, ukuran, target,
+                            sd_lalu: 0.0, bulan_ini: None, bukti: Vec::new(), nilai_ditulis: None, nilai: 0.0,
                         }
                     }));
                 }
@@ -218,17 +287,23 @@ pub fn daftar(conn: &Connection, anggaran_id: i64, bulan: usize) -> Hasil<Daftar
         if ada.is_none() {
             rek.item.push(Item {
                 id: c.item_id, uraian: c.uraian.clone(), spesifikasi: String::new(), kelompok: String::new(),
-                satuan: c.satuan.clone(), volume: 0.0, harga: c.harga, sd_lalu: 0.0, bulan_ini: None, nilai_ditulis: None,
-                nilai: 0.0,
+                satuan: c.satuan.clone(), volume: 0.0, harga: c.harga,
+                cara: Cara { metode: c.metode.clone(), target: None, alasan: String::new() }, bawaan: "A",
+                ukuran: c.satuan.clone(), target: 0.0,
+                sd_lalu: 0.0, bulan_ini: None, bukti: Vec::new(), nilai_ditulis: None, nilai: 0.0,
             });
         }
         let item = rek.item.iter_mut().find(|x| x.id == c.item_id).ok_or("Item tidak ditemukan")?;
         item.nilai += c.nilai();
         rek.nilai += c.nilai();
+        if !c.bukti.is_empty() {
+            item.bukti.push((c.bulan, c.bukti.clone()));
+        }
+        let terukur = c.terukur(item);
         if c.bulan == bulan {
-            (item.bulan_ini, item.nilai_ditulis) = (Some(c.volume), c.nilai);
+            (item.bulan_ini, item.nilai_ditulis) = (Some(terukur), c.nilai);
         } else {
-            item.sd_lalu += c.volume;
+            item.sd_lalu += terukur;
         }
     }
 
@@ -257,16 +332,16 @@ pub fn daftar(conn: &Connection, anggaran_id: i64, bulan: usize) -> Hasil<Daftar
             n.1 += s.rekening.iter().map(|r| r.item.len()).sum::<usize>();
         }
     }
-    let bidang = ringkas
+    let ringkas = ringkas
         .into_iter()
         .map(|(nama, (sub, item))| Bidang { masuk: masuk.remove(&nama).unwrap_or_default(), nama, sub, item })
         .collect();
-    Ok(DaftarVolume { tahun, dasar: dasar.nama, bidang, sub })
+    Ok(DaftarFisik { tahun, dasar: dasar.nama, bidang: ringkas, sub })
 }
 
-fn cari_rekening<'a>(sub: &'a mut SubVolume, kode: &str, uraian: &str) -> &'a mut RekeningVolume {
+fn cari_rekening<'a>(sub: &'a mut SubFisik, kode: &str, uraian: &str) -> &'a mut RekeningFisik {
     let i = sub.rekening.iter().position(|r| r.kode == kode).unwrap_or_else(|| {
-        sub.rekening.push(RekeningVolume {
+        sub.rekening.push(RekeningFisik {
             kode: kode.to_string(), uraian: uraian_tampil(kode, uraian.to_string()), nilai: 0.0, lpj: None, item: Vec::new(),
         });
         sub.rekening.len() - 1
@@ -274,47 +349,54 @@ fn cari_rekening<'a>(sub: &'a mut SubVolume, kode: &str, uraian: &str) -> &'a mu
     &mut sub.rekening[i]
 }
 
-/// Bidang pelaksana beberapa sub kegiatan sekaligus. Nama kosong mengembalikan ke bawaan.
-pub fn atur_bidang(conn: &Connection, anggaran_id: i64, kode_sub: &[String], bidang: &str) -> Hasil<()> {
-    let bidang = rapikan(bidang);
-    let tx = conn.unchecked_transaction().map_err(e)?;
-    for kode in kode_sub {
-        tx.execute("DELETE FROM bidang_sub_kegiatan WHERE anggaran_id = ?1 AND kode_sub_kegiatan = ?2", params![anggaran_id, kode])
-            .map_err(e)?;
-        if !bidang.is_empty() {
-            tx.execute("INSERT INTO bidang_sub_kegiatan (anggaran_id, kode_sub_kegiatan, bidang) VALUES (?1, ?2, ?3)",
-                params![anggaran_id, kode, bidang]).map_err(e)?;
-        }
+/// Ganti cara menghitung satu item. None mengembalikan ke bawaan menurut satuannya.
+pub fn atur_cara(conn: &Connection, anggaran_id: i64, item_id: i64, cara: Option<Cara>) -> Hasil<()> {
+    let Some(cara) = cara else {
+        return conn.execute("DELETE FROM cara_fisik WHERE anggaran_id = ?1 AND item_id = ?2", params![anggaran_id, item_id])
+            .map(|_| ()).map_err(e);
+    };
+    if !["A", "B", "C"].contains(&cara.metode.as_str()) {
+        return Err("Cara menghitung tidak dikenal".into());
     }
-    tx.commit().map_err(e)
+    let target = cara.target.filter(|_| cara.metode == "B");
+    if target.is_some_and(|n| n.fract() != 0.0 || !(1.0..=12.0).contains(&n)) {
+        return Err("Jumlah bulan layanan antara 1 dan 12".into());
+    }
+    conn.execute(
+        "INSERT OR REPLACE INTO cara_fisik (anggaran_id, item_id, metode, target, alasan) VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![anggaran_id, item_id, cara.metode, target, rapikan(&cara.alasan)],
+    ).map(|_| ()).map_err(e)
 }
 
 // ── Lembar isian ─────────────────────────────────────────────────────────────
 
 /// Penanda di sel A1 yang tersembunyi. Di bawahnya tahun, bulan, dan nama bidang.
-const PENANDA: &str = "aerarium-realisasi-volume";
+const PENANDA: &str = "aerarium-realisasi-fisik";
+const PENANDA_LAMA: &str = "aerarium-realisasi-volume";
 const BARIS_KEPALA: u32 = 5;
-const KEPALA: [(&str, f64); 11] = [
-    ("id", 8.0), ("Uraian", 44.0), ("Spesifikasi", 30.0), ("Kelompok", 26.0), ("Satuan", 15.0), ("Harga satuan", 15.0),
-    ("Volume anggaran", 11.0), ("Terpakai sebelumnya", 11.0), ("Volume bulan ini", 12.0), ("Nilai dibayar (Rp)", 17.0),
-    ("Sisa volume", 11.0),
+const KEPALA: [(&str, f64); 13] = [
+    ("id", 8.0), ("Uraian", 40.0), ("Spesifikasi", 26.0), ("Kelompok", 24.0), ("Anggaran", 26.0), ("Diisi dalam", 14.0),
+    ("Target setahun", 10.0), ("Sampai bulan lalu", 10.0), ("Bulan ini", 11.0), ("Nilai dibayar (Rp)", 16.0), ("Bukti", 26.0),
+    ("Sisa", 10.0), ("Realisasi fisik", 10.0),
 ];
-const VOLUME: u16 = 8;
+const UKURAN: u16 = 5;
+const BULAN_INI: u16 = 8;
 const NILAI: u16 = 9;
+const BUKTI: u16 = 10;
 
 /// Satu lembar per bidang di `folder`. Berkas yang sudah ada tidak ditimpa, karena mungkin
 /// sudah berisi. Mengembalikan nama berkasnya.
 pub fn buat_lembar(conn: &Connection, anggaran_id: i64, bulan: usize, folder: &str) -> Hasil<Vec<String>> {
     let d = daftar(conn, anggaran_id, bulan)?;
     if d.bidang.is_empty() {
-        return Err("Belum ada sub kegiatan yang diberi bidang".into());
+        return Err("Belum ada sub kegiatan yang diberi bidang. Pasang dulu di Master Data, tab Bidang".into());
     }
     let mut nama_berkas = Vec::new();
     for b in &d.bidang {
-        let sub: Vec<&SubVolume> = d.sub.iter().filter(|s| s.bidang.as_ref() == Some(&b.nama)).collect();
+        let sub: Vec<&SubFisik> = d.sub.iter().filter(|s| s.bidang.as_ref() == Some(&b.nama)).collect();
         let mut buku = susun_lembar(&b.nama, d.tahun, bulan, &sub).map_err(e)?;
         let aman: String = b.nama.chars().map(|c| if c.is_alphanumeric() || " .-_()".contains(c) { c } else { ' ' }).collect();
-        let dasar = format!("Volume {} {} - {}", BULAN[bulan - 1], d.tahun, rapikan(&aman));
+        let dasar = format!("Realisasi Fisik {} {} - {}", BULAN[bulan - 1], d.tahun, rapikan(&aman));
         let mut nama = format!("{dasar}.xlsx");
         let mut ke = 2;
         while Path::new(folder).join(&nama).exists() {
@@ -327,7 +409,7 @@ pub fn buat_lembar(conn: &Connection, anggaran_id: i64, bulan: usize, folder: &s
     Ok(nama_berkas)
 }
 
-fn susun_lembar(bidang: &str, tahun: i64, bulan: usize, sub: &[&SubVolume]) -> Result<Workbook, XlsxError> {
+fn susun_lembar(bidang: &str, tahun: i64, bulan: usize, sub: &[&SubFisik]) -> Result<Workbook, XlsxError> {
     let mut buku = Workbook::new();
     let l = buku.add_worksheet().set_name("Isian")?;
     let garis = Format::new().set_border(FormatBorder::Thin).set_border_color(Color::RGB(0xBFBFBF)).set_align(FormatAlign::Top);
@@ -335,7 +417,8 @@ fn susun_lembar(bidang: &str, tahun: i64, bulan: usize, sub: &[&SubVolume]) -> R
     let volume = garis.clone().set_num_format("#,##0.##");
     let rupiah = garis.clone().set_num_format("#,##0");
     let isian = |f: &Format| f.clone().set_background_color(Color::RGB(0xFFF8DC)).set_unlocked();
-    let (isi_volume, isi_nilai) = (isian(&volume), isian(&rupiah));
+    let (isi_volume, isi_nilai, isi_teks) = (isian(&volume), isian(&rupiah), isian(&teks));
+    let persen = garis.clone().set_num_format("0.00%");
     let kepala = garis.clone().set_bold().set_text_wrap().set_align(FormatAlign::Center).set_background_color(Color::RGB(0xD9E2EC));
     let judul_sub = garis.clone().set_bold().set_background_color(Color::RGB(0xE8EEF4));
     let judul_rek = garis.clone().set_italic();
@@ -344,10 +427,10 @@ fn susun_lembar(bidang: &str, tahun: i64, bulan: usize, sub: &[&SubVolume]) -> R
     l.write(1, 0, tahun)?;
     l.write(2, 0, bulan as u32)?;
     l.write(3, 0, bidang)?;
-    l.write_with_format(0, 1, format!("Realisasi volume {} {tahun}", BULAN[bulan - 1]), &Format::new().set_bold().set_font_size(14))?;
+    l.write_with_format(0, 1, format!("Realisasi fisik {} {tahun}", BULAN[bulan - 1]), &Format::new().set_bold().set_font_size(14))?;
     l.write_with_format(1, 1, bidang, &Format::new().set_bold())?;
-    l.write(2, 1, "Isi kolom kuning untuk yang terpakai atau diterima bulan ini saja. Tulis 0 kalau tidak ada.")?;
-    l.write(3, 1, "Nilai dibayar diisi kalau berbeda dari volume dikali harga satuan. Untuk satuan Tahun, cukup isi nilainya.")?;
+    l.write(2, 1, "Isi kolom kuning untuk barang atau jasa yang sudah diterima bulan ini saja, walaupun belum dibayar. Tulis 0 kalau tidak ada.")?;
+    l.write(3, 1, "Diisi dalam Bulan: tulis 1 kalau layanan sebulan ini diterima penuh. Diisi dalam %: tulis tambahan kemajuannya bulan ini. Bukti: nomor BAST, absensi, atau laporan.")?;
     for (k, (nama, lebar)) in KEPALA.iter().enumerate() {
         l.write_with_format(BARIS_KEPALA, k as u16, *nama, &kepala)?;
         l.set_column_width(k as u16, *lebar)?;
@@ -367,20 +450,26 @@ fn susun_lembar(bidang: &str, tahun: i64, bulan: usize, sub: &[&SubVolume]) -> R
             b += 1;
             for i in &r.item {
                 l.write(b, 0, i.id as f64)?;
-                for (k, t) in [(1, &i.uraian), (2, &i.spesifikasi), (3, &i.kelompok), (4, &i.satuan)] {
+                let anggaran = format!("{} {} x Rp{}", angka(i.volume), i.satuan, angka(i.harga.round()));
+                for (k, t) in [(1, &i.uraian), (2, &i.spesifikasi), (3, &i.kelompok), (4, &anggaran), (UKURAN, &i.ukuran)] {
                     l.write_with_format(b, k, t.as_str(), &teks)?;
                 }
-                l.write_with_format(b, 5, i.harga, &rupiah)?;
-                l.write_with_format(b, 6, i.volume, &volume)?;
+                l.write_with_format(b, 6, i.target, &volume)?;
                 l.write_with_format(b, 7, i.sd_lalu, &volume)?;
-                for (k, n, f) in [(VOLUME, i.bulan_ini, &isi_volume), (NILAI, i.nilai_ditulis, &isi_nilai)] {
+                for (k, n, f) in [(BULAN_INI, i.bulan_ini, &isi_volume), (NILAI, i.nilai_ditulis, &isi_nilai)] {
                     match n {
                         Some(n) => l.write_with_format(b, k, n, f)?,
                         None => l.write_blank(b, k, f)?,
                     };
                 }
-                let sisa = i.volume - i.sd_lalu - i.bulan_ini.unwrap_or(0.0);
-                l.write_with_format(b, 10, Formula::new(format!("=G{0}-H{0}-I{0}", b + 1)).set_result(sisa.to_string()), &volume)?;
+                match i.bukti.iter().find(|(n, _)| *n == bulan) {
+                    Some((_, t)) => l.write_with_format(b, BUKTI, t.as_str(), &isi_teks)?,
+                    None => l.write_blank(b, BUKTI, &isi_teks)?,
+                };
+                let sampai = i.sd_lalu + i.bulan_ini.unwrap_or(0.0);
+                let fisik = if i.target > 0.0 { (sampai / i.target).min(1.0) } else { 0.0 };
+                l.write_with_format(b, 11, Formula::new(format!("=G{0}-H{0}-I{0}", b + 1)).set_result((i.target - sampai).to_string()), &volume)?;
+                l.write_with_format(b, 12, Formula::new(format!("=IF(G{0}>0,MIN(1,(H{0}+I{0})/G{0}),0)", b + 1)).set_result(fisik.to_string()), &persen)?;
                 b += 1;
             }
         }
@@ -390,7 +479,7 @@ fn susun_lembar(bidang: &str, tahun: i64, bulan: usize, sub: &[&SubVolume]) -> R
             .allow_decimal_number(DataValidationRule::GreaterThanOrEqualTo(0.0))
             .set_error_title("Isian tidak dikenali")?
             .set_error_message("Isi dengan angka, 0 atau lebih.")?;
-        l.add_data_validation(BARIS_KEPALA + 1, VOLUME, b - 1, NILAI, &aturan)?;
+        l.add_data_validation(BARIS_KEPALA + 1, BULAN_INI, b - 1, NILAI, &aturan)?;
     }
     l.set_freeze_panes(BARIS_KEPALA + 1, 2)?;
     l.set_landscape().set_paper_size(9).set_print_fit_to_pages(1, 0).set_repeat_rows(BARIS_KEPALA, BARIS_KEPALA)?;
@@ -415,15 +504,20 @@ struct Isian {
     baris: u32,
     id: i64,
     uraian: String,
-    volume: Option<f64>,
+    ukuran: String,
+    bulan_ini: Option<f64>,
     nilai: Option<f64>,
+    bukti: String,
 }
 
 fn baca_lembar(path: &str) -> Hasil<(i64, usize, String, Vec<Isian>)> {
     let mut buku: Xlsx<_> = open_workbook(path).map_err(|g| format!("Berkas tidak bisa dibuka: {g}"))?;
     let lembar: Vec<Range<Data>> = buku.worksheets().into_iter().map(|(_, r)| r).collect();
+    if lembar.iter().any(|r| r.get_value((0, 0)).is_some_and(|c| c.to_string() == PENANDA_LAMA)) {
+        return Err("Lembar ini dari versi sebelumnya. Buat lembar baru, lalu pindahkan isinya".into());
+    }
     let r = lembar.iter().find(|r| r.get_value((0, 0)).is_some_and(|c| c.to_string() == PENANDA))
-        .ok_or("Bukan lembar realisasi volume yang dibuat Aerarium")?;
+        .ok_or("Bukan lembar realisasi fisik yang dibuat Aerarium")?;
     let sel = |b: u32, k: u16| r.get_value((b, k as u32)).map(|c| rapikan(&c.to_string())).unwrap_or_default();
     if KEPALA.iter().enumerate().any(|(k, (nama, _))| sel(BARIS_KEPALA, k as u16) != *nama) {
         return Err("Susunan kolomnya sudah berubah dari lembar aslinya".into());
@@ -445,10 +539,10 @@ fn baca_lembar(path: &str) -> Hasil<(i64, usize, String, Vec<Isian>)> {
     };
     let mut isian = Vec::new();
     for b in BARIS_KEPALA + 1..=r.end().map_or(0, |a| a.0) {
-        let (volume, nilai) = (angka(b, VOLUME)?, angka(b, NILAI)?);
+        let (bulan_ini, nilai, bukti) = (angka(b, BULAN_INI)?, angka(b, NILAI)?, sel(b, BUKTI));
         match sel(b, 0).parse::<f64>() {
-            Ok(id) => isian.push(Isian { baris: b + 1, id: id as i64, uraian: sel(b, 1), volume, nilai }),
-            Err(_) if volume.is_some() || nilai.is_some() => {
+            Ok(id) => isian.push(Isian { baris: b + 1, id: id as i64, uraian: sel(b, 1), ukuran: sel(b, UKURAN), bulan_ini, nilai, bukti }),
+            Err(_) if bulan_ini.is_some() || nilai.is_some() => {
                 return Err(format!("Baris {} ditambahkan sendiri, jadi itemnya tidak dikenali", b + 1));
             }
             Err(_) => {}
@@ -486,34 +580,43 @@ fn masukkan_satu(conn: &Connection, anggaran_id: i64, path: &str) -> Hasil<Lemba
     let mut m = LembarMasuk { bidang, bulan, terisi: 0, kosong: 0, tidak_dikenali: Vec::new() };
     for x in &isian {
         let Some((sub, rekening, i)) = item.get(&x.id).filter(|(_, _, i)| rapikan(&i.uraian) == x.uraian) else {
-            if x.volume.is_some() || x.nilai.is_some() {
+            if x.bulan_ini.is_some() || x.nilai.is_some() {
                 m.tidak_dikenali.push(x.uraian.clone());
             }
             continue;
         };
+        if rapikan(&i.ukuran) != x.ukuran {
+            return Err(format!("Cara menghitung {} sudah diganti sejak lembar ini dibuat. Buat lembar baru, lalu pindahkan isinya", i.uraian));
+        }
         conn.execute("DELETE FROM realisasi_volume WHERE anggaran_id = ?1 AND item_id = ?2 AND bulan = ?3", params![anggaran_id, x.id, bulan])
             .map_err(e)?;
-        let volume = match (x.volume, x.nilai) {
-            (None, None) => {
+        let fisik = match (x.bulan_ini, x.nilai) {
+            (Some(n), _) => n,
+            (None, None) if x.bukti.is_empty() => {
                 m.kosong += 1;
                 continue;
             }
-            (Some(v), _) => v,
-            (None, Some(0.0)) => 0.0,
-            // Belanja setahun yang dibayar bertahap: volumenya bagian dari setahun
-            (None, Some(n)) if i.satuan == "Tahun" && i.harga > 0.0 => n / i.harga,
-            _ => return Err(format!("Volume di baris {} belum diisi, padahal nilainya ada", x.baris)),
+            _ => return Err(format!("Kolom Bulan ini di baris {} belum diisi. Tulis 0 kalau hanya ada pembayaran", x.baris)),
+        };
+        if i.cara.metode == "C" && i.sd_lalu + fisik > 100.005 {
+            return Err(format!("Kemajuan di baris {} menjadi lebih dari 100%. Isi tambahannya bulan ini saja", x.baris));
+        }
+        // Harga menurut satuan metodenya. Kemajuan pekerjaan tidak menunjukkan yang sudah dibayar.
+        let harga = match i.cara.metode.as_str() {
+            "B" if i.target > 0.0 => i.volume * i.harga / i.target,
+            "C" => 0.0,
+            _ => i.harga,
         };
         conn.execute(
             "INSERT INTO realisasi_volume
-                (anggaran_id, item_id, bulan, kode_sub_kegiatan, kode_rekening, uraian, satuan, volume, nilai, harga)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-            params![anggaran_id, x.id, bulan, sub, rekening, i.uraian, i.satuan, volume, x.nilai, i.harga],
+                (anggaran_id, item_id, bulan, kode_sub_kegiatan, kode_rekening, uraian, satuan, volume, nilai, harga, metode, target, bukti)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+            params![anggaran_id, x.id, bulan, sub, rekening, i.uraian, i.ukuran, fisik, x.nilai, harga, i.cara.metode, i.target, x.bukti],
         ).map_err(e)?;
         m.terisi += 1;
     }
     if m.terisi == 0 && m.tidak_dikenali.is_empty() {
-        return Err("belum ada yang diisi. Tulis 0 kalau memang tidak ada yang terpakai".into());
+        return Err("belum ada yang diisi. Tulis 0 kalau memang tidak ada yang diterima".into());
     }
     Ok(m)
 }
@@ -543,7 +646,7 @@ mod tests {
             INSERT INTO rincian_keterangan (id, rincian_pengelompokan_id, label) VALUES (1, 1, 'x'), (2, 2, 'y'), (3, 3, 'x'), (4, 4, 'x');
             INSERT INTO rincian_item (id, rincian_keterangan_id, uraian, satuan, volume, koef2, satuan2, harga, ppn) VALUES
                 (1, 1, 'Kertas', 'Rim', 10, NULL, NULL, 100, 10), (2, 1, 'Snack', 'Orang', 3, 10, 'Kali', 20, 0),
-                (3, 2, 'Listrik', 'Tahun', 1, NULL, NULL, 12000, 0), (4, 3, 'Pena', 'Buah', 5, NULL, NULL, 10, 0),
+                (3, 2, 'Tagihan Listrik', 'Tahun', 1, NULL, NULL, 12000, 0), (4, 3, 'Pena', 'Buah', 5, NULL, NULL, 10, 0),
                 (5, 4, 'Gaji', 'Tahun', 1, NULL, NULL, 999, 0);
         ")).unwrap();
         conn
@@ -571,7 +674,7 @@ mod tests {
             }
             if let (0, Data::Float(id)) = (k, c) {
                 if let Some((_, volume, nilai)) = isian.iter().find(|x| x.0 == *id && b > BARIS_KEPALA) {
-                    if let Some(n) = volume { l.write(b, VOLUME, *n).unwrap(); }
+                    if let Some(n) = volume { l.write(b, BULAN_INI, *n).unwrap(); }
                     if let Some(n) = nilai { l.write(b, NILAI, *n).unwrap(); }
                 }
             }
@@ -581,7 +684,7 @@ mod tests {
         path.to_string_lossy().into_owned()
     }
 
-    fn item(d: &DaftarVolume, id: i64) -> Item {
+    fn item(d: &DaftarFisik, id: i64) -> Item {
         d.sub.iter().flat_map(|s| &s.rekening).flat_map(|r| &r.item).find(|i| i.id == id).unwrap().clone()
     }
 
@@ -590,15 +693,16 @@ mod tests {
         let conn = db();
         let f = folder("bolakbalik");
         // Program penunjang bawaannya sekretariat; yang lain menunggu diatur
-        assert_eq!(buat_lembar(&conn, 1, 1, &f).unwrap(), ["Volume Januari 2030 - Sekretariat.xlsx"]);
-        atur_bidang(&conn, 1, &[LAIN.into()], " Bidang  Pemdes/Aset ").unwrap();
+        assert_eq!(buat_lembar(&conn, 1, 1, &f).unwrap(), ["Realisasi Fisik Januari 2030 - Sekretariat.xlsx"]);
+        let pemdes = bidang::simpan(&conn, None, "Bidang Pemdes/Aset").unwrap();
+        bidang::pasang(&conn, &[LAIN.into()], Some(pemdes)).unwrap();
         // Lembar lama tidak ditimpa
         let nama = buat_lembar(&conn, 1, 1, &f).unwrap();
-        assert_eq!(nama, ["Volume Januari 2030 - Bidang Pemdes Aset.xlsx", "Volume Januari 2030 - Sekretariat (2).xlsx"]);
+        assert_eq!(nama, ["Realisasi Fisik Januari 2030 - Bidang Pemdes Aset.xlsx", "Realisasi Fisik Januari 2030 - Sekretariat (2).xlsx"]);
         let sekre = format!("{f}/{}", nama[1]);
         assert!(masukkan(&conn, 1, &[sekre.clone()]).unwrap_err().contains("belum ada yang diisi"));
 
-        let jan = isi(&sekre, "jan.xlsx", &[(1.0, Some(4.0), None), (2.0, Some(12.0), Some(200.0)), (3.0, None, Some(1000.0))]);
+        let jan = isi(&sekre, "jan.xlsx", &[(1.0, Some(4.0), None), (2.0, Some(12.0), Some(200.0)), (3.0, Some(1.0), Some(900.0))]);
         let m = masukkan(&conn, 1, &[jan]).unwrap();
         assert_eq!((m[0].bidang.as_str(), m[0].bulan, m[0].terisi, m[0].kosong), ("Sekretariat", 1, 3, 0));
 
@@ -615,7 +719,8 @@ mod tests {
         assert_eq!((kertas.volume, kertas.sd_lalu, kertas.bulan_ini), (10.0, 4.0, Some(7.0)));
         assert!((kertas.nilai - 1210.0).abs() < 0.001);
         assert_eq!((item(&d, 2).volume, item(&d, 2).satuan.as_str(), item(&d, 2).nilai), (30.0, "Orang x Kali", 200.0));
-        assert!((item(&d, 3).sd_lalu - 1000.0 / 12000.0).abs() < 1e-9);
+        let listrik = item(&d, 3);
+        assert_eq!((listrik.cara.metode.as_str(), listrik.target, listrik.sd_lalu, listrik.nilai), ("B", 12.0, 1.0, 900.0));
         let atk = &d.sub[0].rekening[0];
         assert_eq!((atk.lpj, atk.nilai.round()), (Some(1600.0), 1410.0));
         // Gaji tidak ikut
@@ -632,7 +737,7 @@ mod tests {
         let f = folder("salah");
         let asal = format!("{f}/{}", buat_lembar(&conn, 1, 3, &f).unwrap()[0]);
         let tanpa_volume = isi(&asal, "a.xlsx", &[(1.0, None, Some(500.0))]);
-        assert!(masukkan(&conn, 1, &[tanpa_volume]).unwrap_err().contains("Volume di baris"));
+        assert!(masukkan(&conn, 1, &[tanpa_volume]).unwrap_err().contains("Bulan ini di baris"));
         let benar = isi(&asal, "b.xlsx", &[(1.0, Some(1.0), None), (2.0, Some(2.0), None)]);
         assert!(masukkan(&conn, 1, &[benar.clone(), benar.clone()]).unwrap_err().contains("dua lembar"));
         assert_eq!(item(&daftar(&conn, 1, 3).unwrap(), 1).bulan_ini, None);
@@ -645,5 +750,56 @@ mod tests {
         assert_eq!(masukkan(&conn, 1, &[benar.clone()]).unwrap()[0].tidak_dikenali, ["Kertas"]);
         conn.execute("UPDATE tahun_anggaran SET tahun = 2031", []).unwrap();
         assert!(masukkan(&conn, 1, &[benar]).unwrap_err().contains("2030"));
+    }
+
+    #[test]
+    fn metode_dan_bulan_layanan_ditebak_dari_satuan() {
+        let tebak = |volume: f64, satuan: &str, lain: Option<(f64, &str)>| {
+            let i: IsiItem = serde_json::from_value(serde_json::json!({
+                "id": 1, "uraian": "x", "volume": volume, "satuan": satuan, "koef2": lain.map(|l| l.0), "satuan2": lain.map(|l| l.1),
+                "harga": 1.0, "ppn": 0.0, "realisasi": 0.0,
+            })).unwrap();
+            let (volume, satuan) = volume_dan_satuan(&i);
+            cara_bawaan(&i, volume, &satuan, "Belanja Bahan Bakar")
+        };
+        assert_eq!(tebak(50.0, "Rim", None).0, "A");
+        assert_eq!(tebak(3.0, "Orang / Hari", Some((10.0, "Kali"))).0, "A");
+        assert_eq!(tebak(1.0, "Paket", None).0, "C");
+        assert_eq!(tebak(1.0, "Tahun", None), ("C", 12.0));
+        assert_eq!(metode_bawaan("Tahun", "Belanja Tagihan Listrik"), "B");
+        assert_eq!(tebak(10.0, "Bulan", None), ("B", 10.0));
+        assert_eq!(tebak(24.0, "Orang / Bulan", None), ("B", 12.0));
+        assert_eq!(tebak(2.0, "Orang", Some((6.0, "Bulan"))), ("B", 6.0));
+        // 3 orang sebulan, atau seorang tiga bulan
+        assert_eq!(tebak(3.0, "Orang / Bulan", None).0, "A");
+        assert_eq!(tebak(6.0, "Kali", Some((2.0, "Orang / Bulan"))).0, "A");
+    }
+
+    #[test]
+    fn metode_yang_diganti_tidak_mengubah_persentasenya() {
+        let conn = db();
+        let f = folder("metode");
+        let cara = |metode: &str, target| Some(Cara { metode: metode.into(), target, alasan: "x".into() });
+        atur_cara(&conn, 1, 1, cara("C", None)).unwrap();
+        assert!(atur_cara(&conn, 1, 3, cara("B", Some(13.0))).is_err());
+        let asal = format!("{f}/{}", buat_lembar(&conn, 1, 1, &f).unwrap()[0]);
+        let lebih = isi(&asal, "a.xlsx", &[(1.0, Some(101.0), None)]);
+        assert!(masukkan(&conn, 1, &[lebih]).unwrap_err().contains("lebih dari 100%"));
+        let benar = isi(&asal, "b.xlsx", &[(1.0, Some(40.0), Some(500.0))]);
+        masukkan(&conn, 1, &[benar.clone()]).unwrap();
+        let kertas = item(&daftar(&conn, 1, 1).unwrap(), 1);
+        assert_eq!((kertas.target, kertas.bulan_ini, kertas.nilai), (100.0, Some(40.0), 500.0));
+
+        // Kembali ke volume: 40% dari 10 rim. Lembar yang dibuat sebelumnya tidak bisa dipakai lagi
+        atur_cara(&conn, 1, 1, None).unwrap();
+        let kertas = item(&daftar(&conn, 1, 1).unwrap(), 1);
+        assert_eq!((kertas.ukuran.as_str(), kertas.target, kertas.bulan_ini), ("Rim", 10.0, Some(4.0)));
+        assert!(masukkan(&conn, 1, &[benar]).unwrap_err().contains("sudah diganti"));
+
+        // Volume yang dicatat sebelum ada metode dibaca sebagai bagian dari volume anggarannya
+        conn.execute("INSERT INTO realisasi_volume (anggaran_id, item_id, bulan, kode_sub_kegiatan, kode_rekening, uraian, satuan, volume, harga)
+             VALUES (1, 3, 1, ?1, ?2, 'Listrik', 'Tahun', 0.25, 12000)", [SUB, JASA]).unwrap();
+        let listrik = item(&daftar(&conn, 1, 1).unwrap(), 3);
+        assert_eq!((listrik.bulan_ini, listrik.nilai), (Some(3.0), 3000.0));
     }
 }
