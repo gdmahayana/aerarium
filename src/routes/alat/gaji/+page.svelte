@@ -7,7 +7,7 @@
   import { tulisPersen } from "$lib/ancer";
   import { tulisAngka } from "$lib/angka";
   import {
-    adalahTpp, bacaIsian, daftarPeriode, hitungGaji, hitunganPeriode, ISIAN_BAWAAN, jagaKredit, PILIHAN_BULAN,
+    adaIsian, adalahTpp, bacaIsian, daftarPeriode, hitungGaji, hitunganPeriode, ISIAN_BAWAAN, jagaKredit, PILIHAN_BULAN,
     rencanaPeriode, teruskan, usulanThr, type IsianGaji,
   } from "$lib/gaji";
   import { isiRealisasiGaji, namaBulan as namaBulanKe, type DaftarKredit } from "$lib/kredit";
@@ -48,7 +48,10 @@
   let tab = $state<(typeof TAB)[number][0]>("rencana");
   let memuat = $state(true);
   let anggaranId = $state<number | null>(null);
-  let rekening = $state<{ kode: string; uraian: string }[]>([]);
+  /** Semua rekening gaji di Master Data, termasuk yang tidak dipakai di anggaran ini */
+  let semuaRekening: { kode: string; uraian: string; dipakai: boolean }[] = [];
+  /** Yang ditampilkan: rekening di rincian, dan rekening lain yang sudah punya isian */
+  let rekening = $state<typeof semuaRekening>([]);
   let daftarSub = $state<Sub[]>([]);
   let subId = $state<number | null>(null);
   /** Sub kegiatan yang membuka halaman ini, untuk tautan kembali */
@@ -126,9 +129,10 @@
       const tahun = (await invoke<{ id: number; tahun: number; aktif: boolean }[]>("get_tahun_anggaran")).find(t => t.aktif);
       if (!tahun) return;
       const { id } = await invoke<{ id: number }>("get_anggaran", { tahunAnggaranId: tahun.id });
-      const h = await invoke<{ rekening: typeof rekening; sub: Sub[]; isi: Record<string, unknown> | null }>("get_hitungan_gaji", { anggaranId: id });
+      const h = await invoke<{ rekening: typeof semuaRekening; sub: Sub[]; isi: Record<string, unknown> | null }>("get_hitungan_gaji", { anggaranId: id });
       isi = bacaIsian(h.isi, tahun.tahun);
-      rekening = h.rekening;
+      semuaRekening = h.rekening;
+      tampilkanTerisi();
       daftarSub = h.sub;
       const asal = Number($page.url.searchParams.get("sub"));
       dariSub = h.sub.find(s => s.id === asal) ?? null;
@@ -143,8 +147,15 @@
     terisi = subId === null ? null : await invoke<HasilGaji>("periksa_nominal_gaji", { anggaranSubKegiatanId: subId, nominal: [] });
   }
 
+  /** Hanya menambah baris, supaya baris yang isinya sedang dihapus tidak hilang saat diketik */
+  function tampilkanTerisi() {
+    const tampil = new Set(rekening.map(r => r.kode));
+    rekening = semuaRekening.filter(r => r.dipakai || tampil.has(r.kode) || adaIsian(r.kode, isi));
+  }
+
   async function simpan() {
     if (anggaranId === null) return;
+    tampilkanTerisi();
     try { await invoke("simpan_hitungan_gaji", { anggaranId, isi }); }
     catch (e) { toast.error(String(e)); }
   }
@@ -210,7 +221,7 @@
   }
 
   async function pakaiTempelan() {
-    const dikenal = new Set(rekening.map(r => r.kode));
+    const dikenal = new Set(semuaRekening.map(r => r.kode));
     let masuk = 0;
     tempelan!.baris.forEach((b, i) => {
       const n = tempelan!.kolom[pilihan].nilai[i];
@@ -342,7 +353,7 @@
           </tbody>
         </table>
       </div>
-      <p class="info catatan">Sekali bayar dipakai untuk tiap bulan, THR, dan gaji ke-13. Bulan yang berbeda diubah di Rencana per bulan. Rencana setahun dibulatkan ke atas ke ribuan bila memakai cadangan. Rekening yang dibiarkan kosong tidak diubah.</p>
+      <p class="info catatan">Sekali bayar dipakai untuk tiap bulan, THR, dan gaji ke-13. Bulan yang berbeda diubah di Rencana per bulan. Rencana setahun dibulatkan ke atas ke ribuan bila memakai cadangan. Rekening yang dibiarkan kosong tidak diubah. Yang tampil hanya rekening di rincian belanja, ditambah rekening lain yang sudah Anda isi.</p>
     {:else if tab === "bulan" || tab === "realisasi"}
       {@const jenis = tab}
       <p class="info jarak">

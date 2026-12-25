@@ -157,9 +157,19 @@ pub struct SubGaji {
 }
 
 #[derive(Debug, Serialize)]
+pub struct RekeningGaji {
+    pub kode: String,
+    pub uraian: String,
+    /// Ada di rincian belanja anggaran ini. Selama rincian gajinya masih kosong, yang ditandai
+    /// adalah rekening di katalog bawaan, supaya tahun baru tetap bisa dihitung.
+    pub dipakai: bool,
+}
+
+#[derive(Debug, Serialize)]
 pub struct HitunganGaji {
-    /// Semua rekening gaji sampai sub rincian objek di Master Data
-    pub rekening: Vec<BarisTempelan>,
+    /// Semua rekening gaji sampai sub rincian objek di Master Data. Impor SHS ikut mengisi Master
+    /// Data, jadi isinya bisa memuat rekening yang tidak dipakai di anggaran ini.
+    pub rekening: Vec<RekeningGaji>,
     /// Sub kegiatan yang memuat rekening gaji, atau namanya menyebut gaji
     pub sub: Vec<SubGaji>,
     pub isi: Option<serde_json::Value>,
@@ -168,12 +178,24 @@ pub struct HitunganGaji {
 /// Hitungan berlaku untuk satu anggaran, jadi kode sub kegiatannya kosong. Isian lama yang
 /// tersimpan per sub kegiatan tetap terbaca sampai hitungannya disimpan lagi.
 pub fn get_hitungan(conn: &Connection, anggaran_id: i64) -> Hasil<HitunganGaji> {
-    let rekening = conn
-        .prepare(&format!("SELECT kode, uraian FROM rekening r WHERE {REKENING_GAJI} ORDER BY kode"))
+    let mut rekening = conn
+        .prepare(&format!(
+            "SELECT r.kode, r.uraian,
+                EXISTS (SELECT 1 FROM rincian_rekening rr JOIN anggaran_sub_kegiatan ask ON ask.id = rr.anggaran_sub_kegiatan_id
+                        WHERE rr.rekening_id = r.id AND ask.anggaran_id = ?1)
+             FROM rekening r WHERE {REKENING_GAJI} ORDER BY r.kode"
+        ))
         .and_then(|mut s| {
-            s.query_map([], |r| Ok(BarisTempelan { kode: r.get(0)?, uraian: r.get(1)? }))?.collect::<rusqlite::Result<Vec<_>>>()
+            s.query_map([anggaran_id], |r| Ok(RekeningGaji { kode: r.get(0)?, uraian: r.get(1)?, dipakai: r.get(2)? }))?
+                .collect::<rusqlite::Result<Vec<_>>>()
         })
         .map_err(e)?;
+    rekening.retain(|r| r.kode.split('.').count() == 6);
+    if !rekening.iter().any(|r| r.dipakai) {
+        for r in &mut rekening {
+            r.dipakai = nama_bawaan(&r.kode).is_some();
+        }
+    }
     let sub = conn
         .prepare(&format!(
             "SELECT * FROM (
@@ -198,7 +220,7 @@ pub fn get_hitungan(conn: &Connection, anggaran_id: i64) -> Hasil<HitunganGaji> 
         .optional()
         .map_err(e)?;
     Ok(HitunganGaji {
-        rekening: rekening.into_iter().filter(|r| r.kode.split('.').count() == 6).collect(),
+        rekening,
         sub,
         isi: isi.map(|j| serde_json::from_str(&j)).transpose().map_err(e)?,
     })
@@ -462,6 +484,25 @@ mod tests {
     }
 
     #[test]
+    fn rekening_yang_dipakai_mengikuti_rincian() {
+        let conn = db();
+        // Terisi dari impor SHS, tidak dipakai di rincian mana pun
+        const ASING: &str = "5.1.01.02.006.00022";
+        conn.execute(
+            "INSERT INTO rekening (kode, uraian, level) VALUES (?1, ?1, 6), (?2, 'TPP', 6), ('5.1.01.01.001', 'Induk', 5)",
+            [ASING, C],
+        ).unwrap();
+        let baca = |anggaran_id| -> Vec<(String, bool)> {
+            get_hitungan(&conn, anggaran_id).unwrap().rekening.into_iter().map(|r| (r.kode, r.dipakai)).collect()
+        };
+        let harap = |dipakai: [bool; 4]| [A, B, C, ASING].map(String::from).into_iter().zip(dipakai).collect::<Vec<_>>();
+        assert_eq!(baca(1), harap([true, true, false, false]));
+        // Anggaran yang rincian gajinya masih kosong tetap bisa dihitung
+        conn.execute_batch("INSERT INTO tahun_anggaran (id, tahun) VALUES (2, 2031); INSERT INTO anggaran (id, tahun_anggaran_id) VALUES (2, 2);").unwrap();
+        assert_eq!(baca(2), harap([true, true, true, false]));
+    }
+
+    #[test]
     fn isian_hitungan_tersimpan_per_anggaran() {
         let conn = db();
         conn.execute("INSERT INTO rekening (kode, uraian, level) VALUES ('5.1.01.01.001', 'Induk', 5)", []).unwrap();
@@ -471,7 +512,6 @@ mod tests {
         // Isian lama per sub kegiatan terbaca sampai hitungannya disimpan lagi
         conn.execute("INSERT INTO hitungan_gaji VALUES (1, 'S', '{\"kali\": 12}')", []).unwrap();
         assert_eq!(get_hitungan(&conn, 1).unwrap().isi.unwrap()["kali"], 12);
-        assert_eq!(awal.rekening.iter().map(|r| r.kode.as_str()).collect::<Vec<_>>(), [A, B]);
         simpan_hitungan(&conn, 1, &serde_json::json!({"kali": 13})).unwrap();
         simpan_hitungan(&conn, 1, &serde_json::json!({"kali": 14})).unwrap();
         assert_eq!(get_hitungan(&conn, 1).unwrap().isi.unwrap()["kali"], 14);

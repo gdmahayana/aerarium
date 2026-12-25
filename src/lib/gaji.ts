@@ -180,6 +180,12 @@ export function hitungGaji(kode: string, isi: IsianGaji): BarisHitungan {
   return { otomatis, kebutuhan, hitungan, rencana: angka(isi.rencana[kode]) ?? hitungan };
 }
 
+/** Ikut menentukan rencana atau penjagaan kredit, walaupun rekeningnya tidak ada di rincian */
+export function adaIsian(kode: string, isi: IsianGaji): boolean {
+  const { kebutuhan, rencana } = hitungGaji(kode, isi);
+  return !!kebutuhan || !!rencana || Object.values(isi.realisasi[kode] ?? {}).some(n => Number(n) > 0);
+}
+
 export interface Penjagaan {
   realisasi: number;
   /** Rencana periode yang realisasinya belum diisi */

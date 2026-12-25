@@ -257,6 +257,7 @@ Sudah ada (menu Penyusunan → Cocokkan SIPD):
 
 Alat bantu gaji dan TPP (menu Alat Bantu → Gaji & TPP), terpisah dari rincian:
 - Rencana per bulan, THR, dan gaji ketiga belas per rekening. Iuran jaminan dan cadangan dihitung sendiri
+- Yang tampil hanya rekening gaji di rincian belanja, ditambah rekening lain yang sudah punya isian. Selama rincian gajinya masih kosong, yang tampil rekening gaji dari katalog bawaan
 - Bulan THR diusulkan dari tanggal Idul Fitri tahun anggaran itu dan bisa diganti
 - Realisasi per bulan diketik atau ditempel dari tabel Excel yang memuat kode rekening
 - Penjagaan kredit: realisasi ditambah rencana yang belum dibayar dibandingkan dengan pagu tiap rekening, beserta bulan saat kreditnya habis
