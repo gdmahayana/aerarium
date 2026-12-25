@@ -486,6 +486,11 @@ pub fn create_tables(conn: &Connection) -> Result<()> {
             unik TEXT NOT NULL DEFAULT '',
             rekening2 TEXT NOT NULL DEFAULT '',
             kertas_kerja TEXT NOT NULL DEFAULT '{}',
+            -- Harga di SHS resmi saat diajukan (JSON). Harga lain yang muncul sesudahnya
+            -- berarti usulannya terbit. NULL bila belum diajukan.
+            harga_awal TEXT,
+            -- SHS resmi yang dipasangkan sendiri, karena uraiannya berubah saat terbit
+            resmi_id INTEGER,
             FOREIGN KEY (usulan_id) REFERENCES usulan_shs(id) ON DELETE CASCADE
         );
 

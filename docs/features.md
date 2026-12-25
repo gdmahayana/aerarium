@@ -271,7 +271,10 @@ Usulan SHS (menu Alat Bantu → Usulan SHS), satu usulan menjadi satu berkas Exc
 - Item diambil dari rincian yang harganya tidak ada di SHS resmi, atau ditambah sendiri. Gaji dan sub kegiatan bebas SHS tidak ikut
 - Kode kelompok aset terisi otomatis hanya bila daftar kodefikasi (`src-tauri/src/data/kelompok-aset.csv`) memasangkannya dengan rekening itu. Selain itu dipilih sendiri, dengan saran dari SHS resmi dan usulan lain
 - Ekspor mengikuti format usulan DPMD: Kode, Uraian, Spesifikasi, Satuan, Harga, Rekening 1, Rekening 2 (bila dipakai), Kelompok (1 SSH, 2 HSPK, 3 ASB, 4 SBU)
-- Usulan yang ditandai sudah diajukan masuk SHS rencana dan mengikuti perubahannya. Setelah harga yang sama terbit di SHS resmi, SHS rencananya dikeluarkan
+- Usulan yang ditandai sudah diajukan masuk SHS rencana dan mengikuti perubahannya. SHS rencana bisa dipakai di semua tahap, termasuk pergeseran DPA dan DPPA
+- Hasil usulan diketahui dari impor SHS resmi: isi, kelompok, dan harganya sama berarti disetujui; harga lain yang baru muncul berarti terbit dengan harga berbeda; selain itu menunggu. Harga yang sudah ada saat diajukan tidak dianggap hasil usulan
+- Setelah terbit, item di rincian memakai SHS resminya beserta kode SHS dan ID Standar Harga. Harga di rincian baru berubah setelah diterapkan dari selisih harga
+- Bila terbit di kelompok aset lain atau dengan uraian lain, operator memilih sendiri SHS resminya
 - Dasar harga tiap item: survei 3 penyedia, tarif dari peraturan, atau gelondongan. Tiga pertanyaan singkat membantu memilihnya
 - Hasil survei = rata-rata x pengali justifikasi x inflasi. Survei diekspor ke lembar Kertas Kerja, tarif dan gelondongan ke lembar Dasar Harga
 - Usulan yang sudah pernah dibuat bisa diimpor dari Excel berformat sama

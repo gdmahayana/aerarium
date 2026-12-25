@@ -218,9 +218,10 @@ fn terapkan_harga_shs(anggaran_id: i64, item_ids: Vec<i64>) -> Result<usize, Str
 async fn import_shs(file_path: String, tahun_anggaran_id: i64, jenis: String) -> Result<ImportResult, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let conn = db::init_db().map_err(|e| e.to_string())?;
-        let hasil = import_shs_from_excel(&conn, &file_path, tahun_anggaran_id, &jenis)?;
+        let mut hasil = import_shs_from_excel(&conn, &file_path, tahun_anggaran_id, &jenis)?;
         // Usulan yang harganya sudah terbit tidak perlu lagi ada di SHS rencana
         commands::usulan_shs::sinkron(&conn, tahun_anggaran_id).map_err(|e| e.to_string())?;
+        hasil.usulan = commands::usulan_shs::ringkas(&conn, tahun_anggaran_id).map_err(|e| e.to_string())?;
         Ok(hasil)
     }).await.map_err(|e| e.to_string())?
 }
@@ -328,6 +329,12 @@ fn simpan_usulan_shs(usulan: commands::usulan_shs::Usulan) -> Result<(), String>
 fn get_harga_resmi(tahun_anggaran_id: i64, uraian: String, spesifikasi: String, satuan: String) -> Result<Vec<commands::usulan_shs::HargaResmi>, String> {
     let conn = db::init_db().map_err(|e| e.to_string())?;
     commands::usulan_shs::cari_harga_resmi(&conn, tahun_anggaran_id, &uraian, &spesifikasi, &satuan).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn pilih_shs_terbit(tahun_anggaran_id: i64, unik: String, resmi_id: Option<i64>) -> Result<(), String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::usulan_shs::pilih_terbit(&conn, tahun_anggaran_id, &unik, resmi_id).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -1199,6 +1206,7 @@ pub fn run() {
             impor_usulan_shs,
             simpan_usulan_shs,
             get_harga_resmi,
+            pilih_shs_terbit,
             hapus_usulan_shs,
             get_calon_usulan_shs,
             get_saran_kelompok_aset,

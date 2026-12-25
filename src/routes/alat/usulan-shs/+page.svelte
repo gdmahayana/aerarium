@@ -6,7 +6,7 @@
   import { tanya } from "$lib/stores/confirm";
   import { toast } from "$lib/stores/toast";
   import {
-    barisKosong, isiKelompok, kekurangan, kurangKertas, namaBerkas, NOMOR_KELOMPOK, REKENING_SIPD, RujukanKelompok, statusResmi,
+    barisKosong, isiKelompok, kekurangan, kurangKertas, namaBerkas, NOMOR_KELOMPOK, REKENING_SIPD, RujukanKelompok, statusResmi, sudahTerbit,
     type BarisUsulan, type Calon, type KelompokAset, type Saran, type Usulan,
   } from "$lib/usulan";
   import DaftarSatuan from "$lib/components/DaftarSatuan.svelte";
@@ -25,6 +25,7 @@
   let ubahPengusul = $state(false);
 
   const usulan = $derived(daftar.find(u => u.id === dipilih) ?? null);
+  const terbit = $derived(usulan?.diajukan ? usulan.baris.filter(sudahTerbit).length : 0);
   const belumLengkap = $derived(usulan?.baris.filter(b => kekurangan(b).length > 0).length ?? 0);
   const kertasKurang = $derived(usulan?.baris.filter(b => kurangKertas(b, usulan).length > 0).length ?? 0);
   const pengusulKosong = $derived(!!usulan && !(usulan.nama.trim() && usulan.jabatan.trim() && usulan.opd.trim()));
@@ -118,9 +119,20 @@
     const u = usulan!;
     ubah();
     if (!(await simpan())) return;
+    await muatUsulan();
     toast.success(u.diajukan
       ? "Item yang lengkap kini ada di SHS Rencana dan bisa dipilih di rincian"
       : "Item usulan ini dikeluarkan dari SHS Rencana");
+  }
+
+  /** Pakai SHS resmi di kelompok lain sebagai jawaban item ini, atau batalkan. */
+  async function pilihTerbit(b: BarisUsulan, resmiId: number | null) {
+    try {
+      if (!(await simpan())) return;
+      await invoke("pilih_shs_terbit", { tahunAnggaranId: tahun!.id, unik: b.unik, resmiId });
+      await muatUsulan();
+      toast.success(resmiId ? "Item di rincian sekarang memakai SHS resmi itu. Harganya tidak berubah." : "Item ini kembali menunggu di SHS Rencana");
+    } catch (e) { toast.error(String(e)); }
   }
 
   async function hapus(u: Usulan) {
@@ -309,7 +321,7 @@
 
   <div class="baris-atas" style="margin-top:20px;">
     <strong>{usulan.baris.length} item</strong>
-    {#if usulan.diajukan}<span class="kecil redup">Sudah masuk <a href="/ssh?sumber=rencana" style="color:var(--accent);">SHS Rencana</a>, mengikuti isi di bawah</span>{/if}
+    {#if usulan.diajukan}<span class="kecil redup">{terbit} sudah terbit, {usulan.baris.length - terbit} menunggu di <a href="/ssh?sumber=rencana" style="color:var(--accent);">SHS Rencana</a></span>{/if}
     {#if belumLengkap > 0}<span class="kurang kecil">{belumLengkap} belum lengkap</span>{/if}
     <span style="flex:1;"></span>
     <button class="btn btn-ghost" onclick={tambahKosong}>Tambah sendiri</button>
@@ -370,9 +382,28 @@
         </label>
         <button type="button" class="btn btn-ghost hapus" aria-label="Hapus item {i + 1}" onclick={() => { usulan.baris.splice(i, 1); ubah(); }}>Hapus</button>
       </div>
-      {#if resmi.ada}<div class="kecil status resmi">Harga ini sudah ada di SHS resmi dengan kelompok yang sama, jadi tidak perlu diajukan lagi.</div>
-      {:else if resmi.kelompokLain.length}<div class="kecil status kurang">Harga ini sudah ada di SHS resmi, tetapi di kelompok lain: {resmi.kelompokLain.map(namaKelompok).join(", ")}. Usulan ini tetap diperlukan kalau kelompok itu salah.</div>{/if}
-      {#if !resmi.ada && kurang.length > 0}<div class="kecil status kurang">Belum lengkap: {kurang.join(", ")}{#if b.rekening && !REKENING_SIPD.test(b.rekening)} (rekening harus berformat SIPD){/if}</div>{/if}
+      {#if resmi.apa === "ada"}
+        <div class="kecil status resmi">{usulan.diajukan ? "Disetujui, sudah terbit di SHS resmi" : "Harga ini sudah ada di SHS resmi dengan kelompok yang sama, jadi tidak perlu diajukan lagi"}. Kode SHS: {resmi.resmi.map(h => h.kode).join(", ")}</div>
+      {:else if resmi.apa === "dipilih" && b.pasangan}
+        <div class="kecil status resmi">Disetujui, memakai SHS resmi {b.pasangan.uraian}, {formatRp(b.pasangan.harga)}. Kode SHS: {b.pasangan.kode}
+          <button type="button" class="tautan" onclick={() => pilihTerbit(b, null)}>Batalkan</button></div>
+      {:else if resmi.apa === "berbeda"}
+        <div class="kecil status kurang">Sudah terbit dengan harga berbeda: {resmi.resmi.map(h => `${formatRp(h.harga)}, kode SHS ${h.kode}`).join("; ")}. Anda mengusulkan {b.harga === null ? "tanpa harga" : formatRp(b.harga)}.
+          <a class="tautan" href="/ssh">Lihat pengaruhnya ke rincian</a></div>
+      {:else if resmi.apa === "kelompok"}
+        <div class="kecil status kurang">
+          {#each resmi.resmi as h (h.id)}
+            <div>{h.baru && usulan.diajukan ? "Baru terbit di kelompok lain" : "Sudah ada di SHS resmi, tetapi di kelompok lain"}: {namaKelompok(h.kelompok)}, {formatRp(h.harga)}, kode SHS {h.kode}.
+              {#if usulan.diajukan}<button type="button" class="tautan" onclick={() => pilihTerbit(b, h.id)}>Pakai yang ini</button>{/if}</div>
+          {/each}
+          {usulan.diajukan ? "Kalau kelompok itu salah, biarkan saja. Usulan ini tetap menunggu." : "Usulan ini tetap diperlukan kalau kelompok itu salah."}
+        </div>
+      {:else if resmi.apa === "lama"}
+        <div class="kecil status redup">{usulan.diajukan ? "Menunggu. " : ""}Harga di SHS resmi masih {[...new Set(resmi.resmi.map(h => h.harga))].map(formatRp).join(", ")}.</div>
+      {:else if usulan.diajukan}
+        <div class="kecil status redup">Menunggu terbit di SHS resmi. Kalau terbit dengan uraian lain, <a class="tautan" style="margin:0;" href="/anggaran/petakan">pasangkan sendiri</a>.</div>
+      {/if}
+      {#if resmi.apa !== "ada" && resmi.apa !== "dipilih" && kurang.length > 0}<div class="kecil status kurang">Belum lengkap: {kurang.join(", ")}{#if b.rekening && !REKENING_SIPD.test(b.rekening)} (rekening harus berformat SIPD){/if}</div>{/if}
       <KertasKerja bind:baris={usulan.baris[i]} bind:usulan={daftar[daftar.indexOf(usulan)]} tahunId={tahun.id} {namaKelompok} onubah={ubah} />
     </div>
   {/each}

@@ -40,9 +40,10 @@ pub const DAFTAR: &[Migrasi] = &[
     Migrasi { versi: 32, deskripsi: "Bidang menjadi tag, dan metode realisasi fisik per item", jalankan: v32 },
     Migrasi { versi: 33, deskripsi: "Pengaturan aplikasi", jalankan: |_| Ok(()) },
     Migrasi { versi: 34, deskripsi: "Kertas kerja usulan SHS, dan SHS rencana dari usulan", jalankan: v34 },
+    Migrasi { versi: 35, deskripsi: "Usulan SHS yang terbit dikenali dari impor SHS resmi", jalankan: v35 },
 ];
 
-pub const VERSI_TERBARU: i64 = 34;
+pub const VERSI_TERBARU: i64 = 35;
 
 pub fn kolom_ada(conn: &Connection, tabel: &str, kolom: &str) -> Result<bool> {
     conn.query_row(
@@ -618,6 +619,19 @@ fn v34(conn: &Connection) -> Result<()> {
         conn.execute_batch("UPDATE usulan_shs_item SET unik = 'lama-' || id WHERE unik = '';")?;
     }
     Ok(())
+}
+
+fn v35(conn: &Connection) -> Result<()> {
+    if !kolom_ada(conn, "usulan_shs_item", "id")? {
+        return Ok(());
+    }
+    if !kolom_ada(conn, "usulan_shs_item", "resmi_id")? {
+        conn.execute_batch(
+            "ALTER TABLE usulan_shs_item ADD COLUMN harga_awal TEXT;
+             ALTER TABLE usulan_shs_item ADD COLUMN resmi_id INTEGER;",
+        )?;
+    }
+    crate::commands::usulan_shs::catat_harga_awal(conn)
 }
 
 fn arsipkan_dokumen(conn: &Connection) -> Result<()> {

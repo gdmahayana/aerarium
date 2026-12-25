@@ -38,6 +38,8 @@ struct Shs {
     resmi: bool,
     rekening: Vec<String>,
     kelompok: String,
+    /// SHS rencana dari usulan yang sudah diajukan
+    usulan: bool,
 }
 
 /// SHS setahun, dicari dari uraian, spesifikasi, dan satuan.
@@ -60,14 +62,15 @@ struct KelompokUsulan(HashMap<(Kunci, String), Vec<String>>);
 impl KelompokUsulan {
     fn muat(conn: &Connection, tahun_id: i64) -> rusqlite::Result<Self> {
         // Migrasi lama ikut mencocokkan SHS, sebelum tabel usulan ada
-        if !kolom_ada(conn, "usulan_shs_item", "rekening2")? {
+        if !kolom_ada(conn, "usulan_shs_item", "resmi_id")? {
             return Ok(Self(HashMap::new()));
         }
         let mut peta: HashMap<_, Vec<String>> = HashMap::new();
         let mut stmt = conn.prepare(
             "SELECT i.uraian, i.spesifikasi, i.satuan, i.kode, i.rekening, i.rekening2
              FROM usulan_shs_item i JOIN usulan_shs u ON u.id = i.usulan_id
-             WHERE u.tahun_anggaran_id = ?1 AND u.diajukan = 1 AND TRIM(i.kode) <> ''",
+             WHERE u.tahun_anggaran_id = ?1 AND u.diajukan = 1 AND TRIM(i.kode) <> ''
+               AND NOT EXISTS (SELECT 1 FROM shs WHERE shs.id = i.resmi_id)",
         )?;
         let mut baris = stmt.query([tahun_id])?;
         while let Some(r) = baris.next()? {
@@ -103,6 +106,11 @@ pub(super) fn harga_sama(a: f64, b: f64) -> bool {
     (a - b).abs() < 0.005
 }
 
+/// Syarat SQL: SHS `s` berasal dari usulan. Kolomnya belum ada saat migrasi lama berjalan.
+fn dari_usulan(conn: &Connection) -> rusqlite::Result<&'static str> {
+    Ok(if kolom_ada(conn, "shs", "usulan_item")? { "s.usulan_item IS NOT NULL" } else { "0" })
+}
+
 /// Sisakan yang memenuhi syarat, kecuali kalau tidak ada satu pun.
 fn utamakan<'a>(calon: Vec<&'a Shs>, syarat: impl Fn(&Shs) -> bool) -> Vec<&'a Shs> {
     let cocok: Vec<&Shs> = calon.iter().copied().filter(|s| syarat(s)).collect();
@@ -113,13 +121,14 @@ impl DaftarShs {
     pub fn muat(conn: &Connection, tahun_id: i64) -> rusqlite::Result<Self> {
         let mut peta: HashMap<_, Vec<Shs>> = HashMap::new();
         // Harga 0 berarti harganya tidak terbaca saat diimpor
-        let mut stmt = conn.prepare(
+        let mut stmt = conn.prepare(&format!(
             "SELECT s.id, s.uraian, COALESCE(s.spesifikasi, ''), s.satuan, s.harga, s.sumber = 'resmi',
                     COALESCE((SELECT GROUP_CONCAT(sr.kode_rekening) FROM shs_rekening sr WHERE sr.shs_id = s.id),
                              s.kode_rekening, ''),
-                    COALESCE(s.kode_kelompok, '')
+                    COALESCE(s.kode_kelompok, ''), {}
              FROM shs s WHERE s.tahun_anggaran_id = ?1 AND s.harga > 0 ORDER BY s.id",
-        )?;
+            dari_usulan(conn)?
+        ))?;
         let mut baris = stmt.query([tahun_id])?;
         while let Some(r) = baris.next()? {
             let rekening: String = r.get(6)?;
@@ -131,6 +140,7 @@ impl DaftarShs {
                     resmi: r.get(5)?,
                     rekening: rekening.split(',').map(|k| k.trim().to_string()).collect(),
                     kelompok: r.get(7)?,
+                    usulan: r.get(8)?,
                 });
         }
         Ok(Self { isi: peta, usulan: KelompokUsulan::muat(conn, tahun_id)? })
@@ -139,7 +149,7 @@ impl DaftarShs {
     /// SHS untuk sebuah item. SHS resmi didahulukan, lalu yang harganya sama, lalu yang
     /// rekeningnya sama. None bila yang tersisa masih berbeda-beda harganya: lebih baik
     /// dipilih sendiri daripada ditebak. Kalau itemnya sudah diusulkan, SHS di kelompok
-    /// lain tidak dipakai.
+    /// lain tidak dipakai, dan harga baru yang diajukan tidak ditarik ke harga resmi lama.
     pub fn cari(
         &self, uraian: &str, spesifikasi: &str, satuan: &[&str], harga: f64, rekening: &str, hanya_resmi: bool,
     ) -> Option<i64> {
@@ -153,6 +163,8 @@ impl DaftarShs {
             .flat_map(|(k, daftar)| daftar.iter().filter(move |s| self.usulan.cocok(k, rekening, &s.kelompok)))
             .filter(|s| s.resmi || !hanya_resmi)
             .collect();
+        let terbit = calon.iter().any(|s| s.resmi && harga_sama(s.harga, harga));
+        let calon = utamakan(calon, |s| !terbit && s.usulan && harga_sama(s.harga, harga));
         let calon = utamakan(calon, |s| s.resmi);
         let calon = utamakan(calon, |s| harga_sama(s.harga, harga));
         let calon = utamakan(calon, |s| s.rekening.iter().any(|k| k == rekening));
@@ -163,7 +175,9 @@ impl DaftarShs {
 
 /// Hubungkan item yang belum memakai SHS resmi dengan SHS yang uraian, spesifikasi, dan
 /// satuannya sama. Tautan ke SHS resmi yang sudah ada tidak diubah, kecuali item itu sudah
-/// diajukan di kelompok aset lain. Mengembalikan jumlah item yang baru terhubung.
+/// diajukan di kelompok aset lain. Tautan ke SHS rencana dari usulan juga tetap, sampai
+/// `usulan_shs::sinkron` mengeluarkannya karena harganya terbit. Mengembalikan jumlah item
+/// yang baru terhubung.
 pub fn cocokkan(conn: &Connection, anggaran_id: i64) -> rusqlite::Result<usize> {
     struct Calon {
         id: i64,
@@ -185,7 +199,8 @@ pub fn cocokkan(conn: &Connection, anggaran_id: i64) -> rusqlite::Result<usize> 
                     COALESCE(s.kode_kelompok, '')
              FROM {ITEM_SAMPAI_SUB} LEFT JOIN shs s ON s.id = ri.shs_id
              WHERE ask.anggaran_id = ?1 AND ask.bebas_shs = 0 AND NOT ({REKENING_GAJI})
-               AND (s.id IS NULL OR s.sumber <> 'resmi' OR ?2)"
+               AND (s.id IS NULL OR (s.sumber <> 'resmi' AND NOT ({})) OR (s.sumber = 'resmi' AND ?2))",
+            dari_usulan(conn)?
         ))?
         .query_map(params![anggaran_id, !usulan.0.is_empty()], |r| {
             Ok(Calon {

@@ -39,6 +39,8 @@ pub struct ImportResult {
     pub tidak_di_file: Vec<i64>,
     /// Tahun yang tertulis di judul file
     pub tahun_file: Option<i64>,
+    /// Hasil usulan SHS yang sudah diajukan, menurut SHS resmi setelah impor ini
+    pub usulan: super::usulan_shs::RingkasUsulan,
 }
 
 /// Kode bertingkat seperti `8.1.02.02.01.0006.00005`.
@@ -232,6 +234,7 @@ pub fn import_shs_from_excel(
         item_tertaut: 0,
         rusak_dibersihkan: 0,
         tidak_di_file: Vec::new(),
+        usulan: Default::default(),
         tahun_file: judul.tahun,
     };
 
