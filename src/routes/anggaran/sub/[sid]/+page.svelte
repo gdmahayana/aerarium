@@ -12,6 +12,7 @@
   import InputRupiah from "$lib/components/InputRupiah.svelte";
   import { daftarSub } from "$lib/stores/daftar-sub.svelte";
   import { page } from "$app/stores";
+  import { afterNavigate } from "$app/navigation";
   import { melebihi, terpakai, tulisPersen, type DaftarAncer } from "$lib/ancer";
 
   interface RincianItem {
@@ -64,6 +65,19 @@
   }
 
   const subId = $derived(Number($page.params.sid));
+
+  // Yang datang dari halaman lain dikembalikan ke sana, juga setelah menekan Sebelumnya atau Berikutnya
+  const PEMBUKA: Record<string, string> = {
+    "/anggaran/kas": "Anggaran Kas",
+    "/anggaran/sub/ancer-ancer": "Ancer-ancer pagu",
+    "/alat/prakiraan-maju": "Prakiraan Maju",
+    "/kode": "Rujukan Kode",
+  };
+  let pembuka = $state({ href: "/anggaran/sub", label: "Daftar sub kegiatan" });
+  afterNavigate(({ from }) => {
+    const label = from?.url && PEMBUKA[from.url.pathname];
+    if (label) pembuka = { href: from.url.pathname + from.url.search, label };
+  });
 
   let rekeningList = $state<RincianRekening[]>([]);
   let kodeShs = $state<Record<number, Kode>>({});
@@ -692,7 +706,7 @@
 <!-- Header -->
 <div class="page-header">
   <div style="display:flex; justify-content:space-between; align-items:center; gap:12px;">
-    <a href="/anggaran/sub" style="font-size:12px; color:var(--text-2); text-decoration:none;">← Daftar sub kegiatan</a>
+    <a href={pembuka.href} style="font-size:12px; color:var(--text-2); text-decoration:none;">← {pembuka.label}</a>
     {#if posisiSub >= 0}
       {@const sebelum = urutanTampil[posisiSub - 1]}
       {@const sesudah = urutanTampil[posisiSub + 1]}
@@ -739,6 +753,7 @@
   {#if rekeningList.some(r => r.gaji) || /\bgaji\b/i.test(namaSub?.uraian ?? "")}
     <a href="/alat/gaji?sub={subId}" class="btn btn-ghost" style="font-size:12px;">Hitung gaji</a>
   {/if}
+  {#if namaSub}<a href="/anggaran/kas?sub={namaSub.kode}" class="btn btn-ghost" style="font-size:12px;">Anggaran kas</a>{/if}
   <a href="/anggaran/sub/{subId}/sipd" class="btn btn-ghost" style="font-size:12px;">Lihat untuk SIPD</a>
   <button onclick={() => { showFormRekening = !showFormRekening; }} class="btn btn-primary" style="font-size:12px;">+ Rekening</button>
 </div>

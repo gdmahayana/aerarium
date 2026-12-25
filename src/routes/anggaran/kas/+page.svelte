@@ -22,6 +22,8 @@
   let memuat = $state(true);
   let anggaranId = $state<number | null>(null);
   let kas = $state<AnggaranKas | null>(null);
+  /** Id sub kegiatan di Rincian Belanja menurut kodenya */
+  let idSub = $state<Record<string, number>>({});
   let perBulan = $state(false);
   let sibuk = $state(false);
 
@@ -65,6 +67,8 @@
       const kini = new Date();
       mulai = kini.getFullYear() === tahun.tahun ? kini.getMonth() + 1 : 1;
       await muat();
+      const daftar = await invoke<{ anggaran_sub_kegiatan_id: number; kode: string }[]>("get_ringkasan_sub_kegiatan", { anggaranId });
+      idSub = Object.fromEntries(daftar.map(s => [s.kode, s.anggaran_sub_kegiatan_id]));
     } catch (e) { toast.error(String(e)); }
     finally { memuat = false; }
   });
@@ -183,6 +187,7 @@
     <button class="btn btn-primary" disabled={sibuk} onclick={() => bukaBagi(null)}>Bagi semua rekening</button>
     <span class="info">Atau ketik volume tiap item di bulannya. Tersimpan otomatis.</span>
     <span class="kanan-alat">
+      {#if idSub[sub.kode]}<a class="btn btn-ghost" href="/anggaran/sub/{idSub[sub.kode]}">Buka rincian belanja</a>{/if}
       <button class="btn btn-ghost" disabled={urutan <= 0} onclick={() => goto(`?sub=${kas!.sub[urutan - 1].kode}`)}>Sebelumnya</button>
       <button class="btn btn-ghost" disabled={urutan >= kas.sub.length - 1} onclick={() => goto(`?sub=${kas!.sub[urutan + 1].kode}`)}>Berikutnya</button>
     </span>

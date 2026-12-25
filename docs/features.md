@@ -123,6 +123,8 @@ Status: ✅
   merekam, berganti atau membuat uji coba, dan membuka penerapannya tanpa pindah halaman (`BilahKerja.svelte`)
 - Sebelumnya dan Berikutnya di halaman rincian mengikuti pencarian dan saringan di daftar sub kegiatan
 - Tahun anggaran dikelola lewat pilihan tahun di kiri atas
+- Kelompok menu bisa dilipat dan pilihannya diingat; Data Referensi awalnya dilipat supaya menunya muat tanpa digulir
+- Realisasi satu menu dengan tab Keuangan, Fisik, serta Rekap dan laporan (`TabRealisasi.svelte`)
 
 ### Tag Resmi (tag)
 Status: ✅
