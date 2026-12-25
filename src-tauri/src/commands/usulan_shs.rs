@@ -1,5 +1,6 @@
 //! Usulan item SHS baru: pilih item yang harganya belum ada di SHS resmi, lengkapi kode
-//! kelompok asetnya, lalu ekspor ke format Excel usulan.
+//! kelompok asetnya dan kertas kerja dasar harganya, lalu ekspor ke format Excel usulan
+//! (`berkas_usulan`). Usulan yang sudah diajukan masuk ke SHS rencana.
 //!
 //! Kode kelompok tidak ditebak dari pola angkanya. Yang diisi otomatis hanya pasangan
 //! kelompok dan rekening yang tertulis di daftar kodefikasi (`data/kelompok-aset.csv`);
@@ -9,18 +10,17 @@ use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
 use rusqlite::{params, Connection, OptionalExtension};
-use rust_xlsxwriter::{Format, FormatAlign, FormatBorder, Workbook, XlsxError};
 use serde::{Deserialize, Serialize};
 
 use super::nomenklatur::kunci_kode;
-use super::tautan_shs::{harga_sama, kunci, ITEM_SAMPAI_SUB, REKENING_GAJI};
+use super::tautan_shs::{cocokkan_tahun, harga_sama, kunci, ITEM_SAMPAI_SUB, REKENING_GAJI};
 
 type Hasil<T> = rusqlite::Result<T>;
 
 const DAFTAR: &str = include_str!("../data/kelompok-aset.csv");
 
 /// Urutan jenis standar harga di kolom Kelompok: 1 SSH, 2 HSPK, 3 ASB, 4 SBU.
-const JENIS: [&str; 4] = ["SSH", "HSPK", "ASB", "SBU"];
+pub(super) const JENIS: [&str; 4] = ["SSH", "HSPK", "ASB", "SBU"];
 
 // ── Daftar kelompok aset ─────────────────────────────────────────────────────
 
@@ -91,19 +91,94 @@ pub fn saran(conn: &Connection, tahun_id: i64) -> Hasil<Vec<Saran>> {
 
 // ── Usulan ───────────────────────────────────────────────────────────────────
 
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+/// Harga di satu penyedia.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Survei {
+    pub harga: Option<f64>,
+    /// Nama penyedia atau tautan katalog
+    pub sumber: String,
+}
+
+/// Satu pengali dalam perhitungan tarif, mis. "Iuran" 4% atau "Jumlah orang" 25.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Faktor {
+    pub uraian: String,
+    pub nilai: Option<f64>,
+    pub persen: bool,
+}
+
+/// Dasar harga satu item, dipilih per item:
+/// - "survei": survei harga ke 3 penyedia (Perbup Karangasem 18/2025 Pasal 4 ayat 1)
+/// - "tarif": tarifnya sudah ditetapkan peraturan
+/// - "gelondongan": harga utuh yang sulit dirinci (Lampiran I dan IV huruf B perbup yang sama)
+///
+/// Perbup tidak menyebut tarif dan gelondongan bebas survei; itu tafsiran, jadi hanya saran.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct KertasKerja {
+    /// Kosong berarti belum ditentukan
+    pub dasar: String,
+    pub tkdn: String,
+    pub survei: Vec<Survei>,
+    /// Peraturan yang menetapkan tarif, atau alasan harganya gelondongan
+    pub ketentuan: String,
+    /// Asal angka gelondongan: "hitungan", "realisasi", atau "penjelasan"
+    pub cara: String,
+    pub faktor: Vec<Faktor>,
+    pub realisasi: Option<f64>,
+    pub realisasi_tahun: String,
+    /// Perkiraan kenaikan dari realisasi, dalam persen
+    pub kenaikan: Option<f64>,
+    pub penjelasan: String,
+}
+
+pub const JUMLAH_SURVEI: usize = 3;
+
+impl KertasKerja {
+    pub fn rata_rata(&self) -> Option<f64> {
+        let harga: Vec<f64> = self.survei.iter().filter_map(|s| s.harga).filter(|h| *h > 0.0).collect();
+        (!harga.is_empty()).then(|| harga.iter().sum::<f64>() / harga.len() as f64)
+    }
+
+    /// Pengali yang dipakai cara ini, dan hasil kalinya. Kosong bila angkanya tidak dihitung.
+    pub fn hitungan(&self) -> Vec<Faktor> {
+        let faktor = |uraian: String, nilai, persen| Faktor { uraian, nilai, persen };
+        match (self.dasar.as_str(), self.cara.as_str()) {
+            ("tarif", _) | ("gelondongan", "" | "hitungan") => {
+                self.faktor.iter().filter(|f| f.nilai.is_some()).cloned().collect()
+            }
+            ("gelondongan", "realisasi") if self.realisasi.is_some() => {
+                let kenaikan = self.kenaikan.unwrap_or(0.0);
+                vec![
+                    faktor(format!("Realisasi {}", self.realisasi_tahun.trim()), self.realisasi, false),
+                    faktor(format!("Dengan perkiraan kenaikan {}%", kenaikan.to_string().replace('.', ",")), Some(100.0 + kenaikan), true),
+                ]
+            }
+            _ => Vec::new(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Baris {
+    /// Penanda tetap, dibuat oleh yang menambahkan barisnya
+    pub unik: String,
     pub kode: String,
     pub uraian: String,
     pub spesifikasi: String,
     pub satuan: String,
     pub harga: Option<f64>,
     pub rekening: String,
+    pub rekening2: String,
     /// SSH, HSPK, ASB, SBU, atau kosong
     pub kelompok: String,
+    pub kertas_kerja: KertasKerja,
     /// Item dengan isi dan harga ini sudah ada di SHS resmi
     #[serde(default)]
     pub sudah_resmi: bool,
+    /// Harga di SHS resmi untuk uraian, spesifikasi, dan satuan yang sama
+    #[serde(default)]
+    pub harga_resmi: Vec<f64>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -117,6 +192,9 @@ pub struct Usulan {
     /// Awalan nama berkas, mis. DPMD
     pub singkatan: String,
     pub diajukan: bool,
+    /// Pengali justifikasi harga dan inflasi untuk harga hasil survei
+    pub justifikasi: f64,
+    pub inflasi: f64,
     pub baris: Vec<Baris>,
 }
 
@@ -139,10 +217,12 @@ fn harga_resmi(conn: &Connection, tahun_id: i64) -> Hasil<HashMap<Kunci, Vec<f64
 
 fn baca_baris(conn: &Connection, usulan_id: i64) -> Hasil<Vec<Baris>> {
     conn.prepare(
-        "SELECT kode, uraian, spesifikasi, satuan, harga, rekening, kelompok
+        "SELECT kode, uraian, spesifikasi, satuan, harga, rekening, kelompok, unik, rekening2, kertas_kerja
          FROM usulan_shs_item WHERE usulan_id = ?1 ORDER BY urutan",
     )?
     .query_map([usulan_id], |r| {
+        let mut kertas_kerja: KertasKerja = serde_json::from_str(&r.get::<_, String>(9)?).unwrap_or_default();
+        kertas_kerja.survei.resize(JUMLAH_SURVEI.max(kertas_kerja.survei.len()), Survei::default());
         Ok(Baris {
             kode: r.get(0)?,
             uraian: r.get(1)?,
@@ -151,16 +231,20 @@ fn baca_baris(conn: &Connection, usulan_id: i64) -> Hasil<Vec<Baris>> {
             harga: r.get(4)?,
             rekening: r.get(5)?,
             kelompok: r.get(6)?,
+            unik: r.get(7)?,
+            rekening2: r.get(8)?,
+            kertas_kerja,
             sudah_resmi: false,
+            harga_resmi: Vec::new(),
         })
     })?
     .collect()
 }
 
-fn baca(conn: &Connection, id: i64) -> Hasil<Option<Usulan>> {
+pub(super) fn baca(conn: &Connection, id: i64) -> Hasil<Option<Usulan>> {
     let usulan = conn
         .query_row(
-            "SELECT nomor, judul, nama, jabatan, opd, singkatan, diajukan FROM usulan_shs WHERE id = ?1",
+            "SELECT nomor, judul, nama, jabatan, opd, singkatan, diajukan, justifikasi, inflasi FROM usulan_shs WHERE id = ?1",
             [id],
             |r| {
                 Ok(Usulan {
@@ -172,6 +256,8 @@ fn baca(conn: &Connection, id: i64) -> Hasil<Option<Usulan>> {
                     opd: r.get(4)?,
                     singkatan: r.get(5)?,
                     diajukan: r.get(6)?,
+                    justifikasi: r.get(7)?,
+                    inflasi: r.get(8)?,
                     baris: Vec::new(),
                 })
             },
@@ -191,42 +277,46 @@ pub fn semua(conn: &Connection, tahun_id: i64) -> Hasil<Vec<Usulan>> {
     for id in ids {
         let Some(mut u) = baca(conn, id)? else { continue };
         for b in &mut u.baris {
-            b.sudah_resmi = b.harga.is_some_and(|h| {
-                resmi
-                    .get(&kunci(&b.uraian, &b.spesifikasi, &b.satuan))
-                    .is_some_and(|harga| harga.iter().any(|x| harga_sama(*x, h)))
-            });
+            b.harga_resmi = resmi.get(&kunci(&b.uraian, &b.spesifikasi, &b.satuan)).cloned().unwrap_or_default();
+            b.sudah_resmi = b.harga.is_some_and(|h| b.harga_resmi.iter().any(|x| harga_sama(*x, h)));
         }
         hasil.push(u);
     }
     Ok(hasil)
 }
 
-/// Usulan kosong. Pengusulnya mengikuti usulan terakhir, dari tahun mana pun.
+/// Usulan kosong. Pengusul dan pengalinya mengikuti usulan terakhir, dari tahun mana pun.
 pub fn buat(conn: &Connection, tahun_id: i64) -> Hasil<i64> {
-    let terakhir: Option<[String; 4]> = conn
-        .query_row("SELECT nama, jabatan, opd, singkatan FROM usulan_shs ORDER BY id DESC LIMIT 1", [], |r| {
-            Ok([r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?])
-        })
-        .optional()?;
-    let [nama, jabatan, opd, singkatan] = terakhir.unwrap_or_else(|| {
-        ["", "", "Dinas Pemberdayaan Masyarakat dan Desa", "DPMD"].map(String::from)
-    });
-    conn.execute(
-        "INSERT INTO usulan_shs (tahun_anggaran_id, nama, jabatan, opd, singkatan) VALUES (?1, ?2, ?3, ?4, ?5)",
-        params![tahun_id, nama, jabatan, opd, singkatan],
+    let n = conn.execute(
+        "INSERT INTO usulan_shs (tahun_anggaran_id, nama, jabatan, opd, singkatan, justifikasi, inflasi)
+         SELECT ?1, nama, jabatan, opd, singkatan, justifikasi, inflasi FROM usulan_shs ORDER BY id DESC LIMIT 1",
+        [tahun_id],
     )?;
+    if n == 0 {
+        conn.execute(
+            "INSERT INTO usulan_shs (tahun_anggaran_id, opd, singkatan)
+             VALUES (?1, 'Dinas Pemberdayaan Masyarakat dan Desa', 'DPMD')",
+            [tahun_id],
+        )?;
+    }
     Ok(conn.last_insert_rowid())
 }
 
-/// Simpan seluruh isi usulan, menggantikan yang lama.
+/// Simpan seluruh isi usulan, menggantikan yang lama, lalu samakan SHS rencananya.
 pub fn simpan(conn: &Connection, u: &Usulan) -> Result<(), String> {
+    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    simpan_dalam(&tx, u)?;
+    tx.commit().map_err(|e| e.to_string())
+}
+
+/// Seperti `simpan`, di dalam transaksi pemanggilnya.
+pub(super) fn simpan_dalam(tx: &Connection, u: &Usulan) -> Result<(), String> {
     let jalankan = || -> Hasil<usize> {
-        let tx = conn.unchecked_transaction()?;
         let n = tx.execute(
-            "UPDATE usulan_shs SET nomor = ?2, judul = ?3, nama = ?4, jabatan = ?5, opd = ?6, singkatan = ?7, diajukan = ?8
+            "UPDATE usulan_shs SET nomor = ?2, judul = ?3, nama = ?4, jabatan = ?5, opd = ?6, singkatan = ?7, diajukan = ?8,
+                    justifikasi = ?9, inflasi = ?10
              WHERE id = ?1",
-            params![u.id, u.nomor, u.judul, u.nama, u.jabatan, u.opd, u.singkatan, u.diajukan],
+            params![u.id, u.nomor, u.judul, u.nama, u.jabatan, u.opd, u.singkatan, u.diajukan, u.justifikasi, u.inflasi],
         )?;
         if n == 0 {
             return Ok(0);
@@ -234,12 +324,16 @@ pub fn simpan(conn: &Connection, u: &Usulan) -> Result<(), String> {
         tx.execute("DELETE FROM usulan_shs_item WHERE usulan_id = ?1", [u.id])?;
         for (i, b) in u.baris.iter().enumerate() {
             tx.execute(
-                "INSERT INTO usulan_shs_item (usulan_id, urutan, kode, uraian, spesifikasi, satuan, harga, rekening, kelompok)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-                params![u.id, i as i64, b.kode, b.uraian, b.spesifikasi, b.satuan, b.harga, b.rekening, b.kelompok],
+                "INSERT INTO usulan_shs_item (usulan_id, urutan, kode, uraian, spesifikasi, satuan, harga, rekening, kelompok,
+                    unik, rekening2, kertas_kerja)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+                params![
+                    u.id, i as i64, b.kode, b.uraian, b.spesifikasi, b.satuan, b.harga, b.rekening, b.kelompok,
+                    b.unik, b.rekening2, serde_json::to_string(&b.kertas_kerja).unwrap_or_default()
+                ],
             )?;
         }
-        tx.commit()?;
+        sinkron(tx, tx.query_row("SELECT tahun_anggaran_id FROM usulan_shs WHERE id = ?1", [u.id], |r| r.get(0))?)?;
         Ok(n)
     };
     match jalankan().map_err(|e| e.to_string())? {
@@ -248,8 +342,92 @@ pub fn simpan(conn: &Connection, u: &Usulan) -> Result<(), String> {
     }
 }
 
+/// Harga di SHS resmi untuk item yang sedang diisi, yang mungkin belum tersimpan.
+pub fn cari_harga_resmi(conn: &Connection, tahun_id: i64, uraian: &str, spesifikasi: &str, satuan: &str) -> Hasil<Vec<f64>> {
+    Ok(harga_resmi(conn, tahun_id)?.remove(&kunci(uraian, spesifikasi, satuan)).unwrap_or_default())
+}
+
 pub fn hapus(conn: &Connection, id: i64) -> Hasil<()> {
-    conn.execute("DELETE FROM usulan_shs WHERE id = ?1", [id]).map(|_| ())
+    let tx = conn.unchecked_transaction()?;
+    let tahun: Option<i64> =
+        tx.query_row("SELECT tahun_anggaran_id FROM usulan_shs WHERE id = ?1", [id], |r| r.get(0)).optional()?;
+    tx.execute("DELETE FROM usulan_shs WHERE id = ?1", [id])?;
+    if let Some(tahun) = tahun {
+        sinkron(&tx, tahun)?;
+    }
+    tx.commit()
+}
+
+// ── SHS rencana dari usulan ──────────────────────────────────────────────────
+
+/// Samakan SHS rencana dengan usulan yang sudah diajukan. Item usulan yang harganya sudah
+/// terbit di SHS resmi, atau yang usulannya batal diajukan, dikeluarkan dari SHS rencana.
+/// SHS rencana yang ditambah sendiri tidak disentuh, begitu juga harga di rincian.
+pub fn sinkron(conn: &Connection, tahun_id: i64) -> Hasil<()> {
+    type Isi = (String, String, String, String, String, f64, String);
+    let mut lama = HashMap::<String, (i64, Isi)>::new();
+    let mut stmt = conn.prepare(
+        "SELECT s.id, s.usulan_item, s.jenis, s.kode, s.uraian, COALESCE(s.spesifikasi, ''), s.satuan, s.harga,
+                COALESCE((SELECT GROUP_CONCAT(kode_rekening) FROM
+                    (SELECT kode_rekening FROM shs_rekening WHERE shs_id = s.id ORDER BY id)), '')
+         FROM shs s WHERE s.tahun_anggaran_id = ?1 AND s.sumber = 'rencana' AND s.usulan_item IS NOT NULL",
+    )?;
+    let mut baris = stmt.query([tahun_id])?;
+    while let Some(r) = baris.next()? {
+        let isi = (r.get(2)?, r.get(3)?, r.get(4)?, r.get(5)?, r.get(6)?, r.get(7)?, r.get(8)?);
+        lama.insert(r.get(1)?, (r.get(0)?, isi));
+    }
+    let ada_diajukan: bool = conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM usulan_shs WHERE tahun_anggaran_id = ?1 AND diajukan = 1)", [tahun_id], |r| r.get(0),
+    )?;
+    if lama.is_empty() && !ada_diajukan {
+        return Ok(());
+    }
+
+    let mut berubah = false;
+    for b in semua(conn, tahun_id)?.into_iter().filter(|u| u.diajukan).flat_map(|u| u.baris) {
+        let Some(harga) = b.harga.filter(|h| *h > 0.0) else { continue };
+        let (uraian, satuan) = (b.uraian.trim(), b.satuan.trim());
+        if b.sudah_resmi || uraian.is_empty() || satuan.is_empty() {
+            continue;
+        }
+        let rekening: Vec<&str> = [b.rekening.trim(), b.rekening2.trim()].into_iter().filter(|r| !r.is_empty()).collect();
+        let jenis = if b.kelompok.is_empty() { "SSH" } else { &b.kelompok };
+        let isi: Isi = (
+            jenis.into(), b.kode.trim().into(), uraian.into(), b.spesifikasi.trim().into(), satuan.into(), harga, rekening.join(","),
+        );
+        let id = match lama.remove(&b.unik) {
+            Some((_, sama)) if sama == isi => continue,
+            Some((id, _)) => id,
+            None => {
+                conn.execute(
+                    "INSERT INTO shs (tahun_anggaran_id, sumber, kode, uraian, satuan, usulan_item) VALUES (?1, 'rencana', '', '', '', ?2)",
+                    params![tahun_id, b.unik],
+                )?;
+                conn.last_insert_rowid()
+            }
+        };
+        berubah = true;
+        let nama_kelompok = daftar_kelompok().iter().find(|d| d.kode == isi.1).map(|d| d.uraian.as_str());
+        conn.execute(
+            "UPDATE shs SET jenis = ?2, kode = ?3, kode_kelompok = NULLIF(?3, ''), uraian_kelompok = ?4, uraian = ?5,
+                    spesifikasi = NULLIF(?6, ''), satuan = ?7, harga = ?8, kode_rekening = ?9 WHERE id = ?1",
+            params![id, isi.0, isi.1, nama_kelompok, isi.2, isi.3, isi.4, isi.5, rekening.first()],
+        )?;
+        conn.execute("DELETE FROM shs_rekening WHERE shs_id = ?1", [id])?;
+        for r in &rekening {
+            conn.execute("INSERT INTO shs_rekening (shs_id, kode_rekening) VALUES (?1, ?2)", params![id, r])?;
+        }
+    }
+    for (id, _) in lama.into_values() {
+        berubah = true;
+        conn.execute("UPDATE rincian_item SET shs_id = NULL WHERE shs_id = ?1", [id])?;
+        conn.execute("DELETE FROM shs WHERE id = ?1", [id])?;
+    }
+    if berubah {
+        cocokkan_tahun(conn, tahun_id)?;
+    }
+    Ok(())
 }
 
 // ── Item yang harganya belum ada ─────────────────────────────────────────────
@@ -339,76 +517,9 @@ pub fn calon(conn: &Connection, anggaran_id: i64) -> Hasil<DaftarCalon> {
     Ok(DaftarCalon { ada_resmi: !resmi.is_empty(), calon: hasil })
 }
 
-// ── Ekspor ───────────────────────────────────────────────────────────────────
-
-const JUDUL: [&str; 7] = ["Kode", "Uraian", "Spesifikasi", "Satuan", "Harga", "Rekening 1", "Kelompok"];
-const LEBAR: [f64; 7] = [22.57, 56.14, 24.0, 14.0, 19.71, 27.43, 10.8];
-const FORMAT_HARGA: &str = r#"_-* #,##0_-;\-* #,##0_-;_-* "-"_-;_-@_-"#;
-const FORMAT_HARGA_DESIMAL: &str = r#"_-* #,##0.00_-;\-* #,##0.00_-;_-* "-"_-;_-@_-"#;
-const TINGGI: f64 = 31.9;
-
-/// Tulis satu usulan ke format Excel DPMD. Mengembalikan jumlah itemnya.
-pub fn ekspor(conn: &Connection, id: i64, path: &str) -> Result<usize, String> {
-    let u = baca(conn, id).map_err(|e| e.to_string())?.ok_or("Usulan ini sudah dihapus")?;
-    tulis(&u, path).map_err(|e| e.to_string())?;
-    Ok(u.baris.len())
-}
-
-fn tulis(u: &Usulan, path: &str) -> Result<(), XlsxError> {
-    let huruf = Format::new().set_font_name("Times New Roman").set_font_size(11.0);
-    let sel = huruf.clone().set_border(FormatBorder::Thin).set_align(FormatAlign::Top).set_text_wrap();
-    let tengah = sel.clone().set_align(FormatAlign::Center);
-    let kiri = sel.set_align(FormatAlign::Left);
-    let bulat = tengah.clone().set_num_format(FORMAT_HARGA);
-    let desimal = tengah.clone().set_num_format(FORMAT_HARGA_DESIMAL);
-
-    let mut buku = Workbook::new();
-    let lembar = buku.add_worksheet().set_name("SHS")?;
-    lembar.set_landscape().set_paper_size(5).set_print_fit_to_pages(1, 0);
-    for (i, l) in LEBAR.iter().enumerate() {
-        lembar.set_column_width(i as u16, *l)?;
-    }
-    for (i, (label, isi)) in [("Nama", &u.nama), ("Jabatan", &u.jabatan), ("Nama OPD", &u.opd)].iter().enumerate() {
-        lembar.write_with_format(i as u32, 0, format!("{label} : {}", isi.trim()), &huruf)?;
-    }
-    for (i, j) in JUDUL.iter().enumerate() {
-        lembar.write_with_format(4, i as u16, *j, &tengah)?;
-    }
-    lembar.set_row_height(4, TINGGI)?;
-    for (i, b) in u.baris.iter().enumerate() {
-        let r = 5 + i as u32;
-        // Uraian yang lebih dari dua baris tetap terbaca utuh
-        let baris_teks = (b.uraian.chars().count().div_ceil(50)).max(b.spesifikasi.chars().count().div_ceil(20)).max(2);
-        lembar.set_row_height(r, TINGGI / 2.0 * baris_teks as f64)?;
-        for (kolom, teks, format) in [
-            (0, &b.kode, &tengah),
-            (1, &b.uraian, &kiri),
-            (2, &b.spesifikasi, &tengah),
-            (3, &b.satuan, &tengah),
-            (5, &b.rekening, &tengah),
-        ] {
-            // Tempelan bisa membawa baris baru
-            match teks.split_whitespace().collect::<Vec<_>>().join(" ").as_str() {
-                "" => lembar.write_blank(r, kolom, format)?,
-                t => lembar.write_with_format(r, kolom, t, format)?,
-            };
-        }
-        match b.harga {
-            Some(h) => lembar.write_with_format(r, 4, h, if h.fract() == 0.0 { &bulat } else { &desimal })?,
-            None => lembar.write_blank(r, 4, &bulat)?,
-        };
-        match JENIS.iter().position(|j| *j == b.kelompok) {
-            Some(n) => lembar.write_with_format(r, 6, n as u32 + 1, &tengah)?,
-            None => lembar.write_blank(r, 6, &tengah)?,
-        };
-    }
-    buku.save(path)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
-    use calamine::{open_workbook, Data, Reader, Xlsx};
 
     fn db() -> Connection {
         let conn = Connection::open_in_memory().unwrap();
@@ -450,12 +561,12 @@ mod tests {
         Baris {
             kode: kode.into(),
             uraian: uraian.into(),
-            spesifikasi: String::new(),
             satuan: satuan.into(),
             harga: Some(harga),
             rekening: rekening.into(),
             kelompok: "SBU".into(),
-            sudah_resmi: false,
+            unik: uraian.into(),
+            ..Baris::default()
         }
     }
 
@@ -524,29 +635,84 @@ mod tests {
     }
 
     #[test]
-    fn ekspor_mengikuti_format_usulan() {
+    fn usulan_yang_diajukan_masuk_shs_rencana() {
         let conn = db();
+        item(&conn, 1, None, "Rompi Posyandu", "Buah", 200_000.0);
+        let rencana = || -> Vec<(i64, f64, String)> {
+            conn.prepare(
+                "SELECT s.id, s.harga, COALESCE((SELECT GROUP_CONCAT(kode_rekening) FROM shs_rekening WHERE shs_id = s.id), '')
+                 FROM shs s WHERE s.usulan_item IS NOT NULL ORDER BY s.id",
+            )
+            .unwrap()
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap()
+            .collect::<Hasil<_>>()
+            .unwrap()
+        };
+        let tautan = || -> (Option<i64>, f64) {
+            conn.query_row("SELECT shs_id, harga FROM rincian_item", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap()
+        };
         let id = buat(&conn, 1).unwrap();
         let mut u = baca(&conn, id).unwrap().unwrap();
-        (u.nama, u.jabatan) = ("Nama Pengusul".into(), "Perencana".into());
         u.baris = vec![
-            baris("8.1.02.02.02.0001", "Iuran perangkat desa", "Tahun", 2_525_473_608.0, "5.1.02.02.002.00001"),
-            Baris { harga: None, kelompok: String::new(), ..baris("", "Belum lengkap", "Buah", 0.0, "") },
+            Baris { rekening2: "5.1.02.01.001.00064".into(), ..baris("1.1.12.01.03.0009", "Rompi Posyandu", "Buah", 235_000.0, "5.1.02.01.001.00032") },
+            Baris { harga: None, ..baris("", "Belum ada harga", "Buah", 0.0, "") },
         ];
         simpan(&conn, &u).unwrap();
-        let path = std::env::temp_dir().join(format!("aerarium-usulan-{}.xlsx", std::process::id()));
-        assert_eq!(ekspor(&conn, id, path.to_str().unwrap()).unwrap(), 2);
-        let mut buku: Xlsx<_> = open_workbook(&path).unwrap();
-        let isi = buku.worksheet_range("SHS").unwrap();
-        std::fs::remove_file(&path).ok();
-        let teks = |r, k| isi.get_value((r, k)).map(Data::to_string).unwrap_or_default();
-        assert_eq!(teks(0, 0), "Nama : Nama Pengusul");
-        assert_eq!(teks(2, 0), "Nama OPD : Dinas Pemberdayaan Masyarakat dan Desa");
-        assert_eq!((0..7).map(|k| teks(4, k)).collect::<Vec<_>>(), JUDUL);
-        assert_eq!(
-            (0..7).map(|k| teks(5, k)).collect::<Vec<_>>(),
-            ["8.1.02.02.02.0001", "Iuran perangkat desa", "", "Tahun", "2525473608", "5.1.02.02.002.00001", "4"]
-        );
-        assert_eq!((teks(6, 4), teks(6, 6)), (String::new(), String::new()));
+        assert!(rencana().is_empty());
+
+        u.diajukan = true;
+        simpan(&conn, &u).unwrap();
+        let r = rencana();
+        assert_eq!((r.len(), r[0].1, r[0].2.as_str()), (1, 235_000.0, "5.1.02.01.001.00032,5.1.02.01.001.00064"));
+        // Item tertaut, tetapi harganya tidak berubah tanpa diminta
+        assert_eq!(tautan(), (Some(r[0].0), 200_000.0));
+
+        // Uraian dan harga yang diperbaiki mengubah SHS yang sama
+        u.baris[0].uraian = "Rompi kader Posyandu".into();
+        u.baris[0].harga = Some(236_000.0);
+        simpan(&conn, &u).unwrap();
+        assert_eq!((rencana()[0].0, rencana()[0].1), (r[0].0, 236_000.0));
+        assert_eq!(tautan().0, Some(r[0].0));
+
+        // Setelah terbit resmi, SHS rencananya hilang dan item pindah ke yang resmi
+        u.baris[0].uraian = "Rompi Posyandu".into();
+        simpan(&conn, &u).unwrap();
+        conn.execute(
+            "INSERT INTO shs (id, tahun_anggaran_id, sumber, kode, uraian, satuan, harga) VALUES (99, 1, 'resmi', 'r', 'Rompi Posyandu', 'Buah', 236000)", [],
+        )
+        .unwrap();
+        sinkron(&conn, 1).unwrap();
+        assert!(rencana().is_empty());
+        assert_eq!(tautan().0, Some(99));
+
+        conn.execute("UPDATE shs SET harga = 1 WHERE id = 99", []).unwrap();
+        sinkron(&conn, 1).unwrap();
+        assert_eq!(rencana().len(), 1);
+        hapus(&conn, id).unwrap();
+        assert!(rencana().is_empty());
+        // SHS rencana yang ditambah sendiri tetap ada
+        assert_eq!(conn.query_row("SELECT COUNT(*) FROM shs WHERE id = 3", [], |r| r.get::<_, i64>(0)).unwrap(), 1);
+    }
+
+    #[test]
+    fn migrasi_usulan_lama() {
+        let conn = db();
+        let id = buat(&conn, 1).unwrap();
+        conn.execute_batch(&format!(
+            "ALTER TABLE shs DROP COLUMN usulan_item;
+             ALTER TABLE usulan_shs DROP COLUMN justifikasi; ALTER TABLE usulan_shs DROP COLUMN inflasi;
+             ALTER TABLE usulan_shs_item DROP COLUMN unik; ALTER TABLE usulan_shs_item DROP COLUMN rekening2;
+             ALTER TABLE usulan_shs_item DROP COLUMN kertas_kerja;
+             INSERT INTO usulan_shs_item (usulan_id, urutan, kode, uraian, spesifikasi, satuan, harga, rekening, kelompok)
+                VALUES ({id}, 0, '', 'JKN', '', 'Tahun', 5, '', 'SBU'), ({id}, 1, '', 'JKK', '', 'Tahun', 5, '', 'SBU');
+             DELETE FROM migrasi WHERE versi >= 34;"
+        ))
+        .unwrap();
+        crate::db::siapkan(&conn, None).unwrap();
+        let u = baca(&conn, id).unwrap().unwrap();
+        assert_eq!((u.justifikasi, u.inflasi), (1.1, 1.012));
+        assert!(u.baris[0].unik.starts_with("lama-") && u.baris[0].unik != u.baris[1].unik);
+        assert_eq!(u.baris[0].kertas_kerja.survei.len(), JUMLAH_SURVEI);
     }
 }

@@ -39,9 +39,10 @@ pub const DAFTAR: &[Migrasi] = &[
     Migrasi { versi: 31, deskripsi: "Volume anggaran kas per item", jalankan: |_| Ok(()) },
     Migrasi { versi: 32, deskripsi: "Bidang menjadi tag, dan metode realisasi fisik per item", jalankan: v32 },
     Migrasi { versi: 33, deskripsi: "Pengaturan aplikasi", jalankan: |_| Ok(()) },
+    Migrasi { versi: 34, deskripsi: "Kertas kerja usulan SHS, dan SHS rencana dari usulan", jalankan: v34 },
 ];
 
-pub const VERSI_TERBARU: i64 = 33;
+pub const VERSI_TERBARU: i64 = 34;
 
 pub fn kolom_ada(conn: &Connection, tabel: &str, kolom: &str) -> Result<bool> {
     conn.query_row(
@@ -595,6 +596,26 @@ fn v32(conn: &Connection) -> Result<()> {
             "ALTER TABLE realisasi_volume ADD COLUMN target REAL;
              ALTER TABLE realisasi_volume ADD COLUMN bukti TEXT NOT NULL DEFAULT '';",
         )?;
+    }
+    Ok(())
+}
+
+fn v34(conn: &Connection) -> Result<()> {
+    for (tabel, kolom, bentuk) in [
+        ("shs", "usulan_item", "TEXT"),
+        ("usulan_shs", "justifikasi", "REAL NOT NULL DEFAULT 1.1"),
+        ("usulan_shs", "inflasi", "REAL NOT NULL DEFAULT 1.012"),
+        ("usulan_shs_item", "unik", "TEXT NOT NULL DEFAULT ''"),
+        ("usulan_shs_item", "rekening2", "TEXT NOT NULL DEFAULT ''"),
+        ("usulan_shs_item", "kertas_kerja", "TEXT NOT NULL DEFAULT '{}'"),
+    ] {
+        // Tabel yang belum ada dibuat utuh oleh `create_tables`
+        if kolom_ada(conn, tabel, "id")? && !kolom_ada(conn, tabel, kolom)? {
+            conn.execute_batch(&format!("ALTER TABLE {tabel} ADD COLUMN {kolom} {bentuk};"))?;
+        }
+    }
+    if kolom_ada(conn, "usulan_shs_item", "unik")? {
+        conn.execute_batch("UPDATE usulan_shs_item SET unik = 'lama-' || id WHERE unik = '';")?;
     }
     Ok(())
 }

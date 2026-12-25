@@ -1,16 +1,97 @@
 export interface KelompokAset { kode: string; uraian: string; jenis: string; kunci_rekening: string; }
 export interface Saran { kunci_rekening: string; kode: string; jenis: string; sumber: "shs" | "usulan"; jumlah: number; }
+export type Dasar = "" | "survei" | "tarif" | "gelondongan";
+export interface KertasKerja {
+  dasar: Dasar; tkdn: string; survei: { harga: number | null; sumber: string }[];
+  /** Peraturan yang menetapkan tarif, atau alasan harganya gelondongan */
+  ketentuan: string;
+  cara: "" | "hitungan" | "realisasi" | "penjelasan";
+  faktor: { uraian: string; nilai: number | null; persen: boolean }[];
+  realisasi: number | null; realisasi_tahun: string; kenaikan: number | null; penjelasan: string;
+}
 export interface BarisUsulan {
+  /** Penanda tetap baris ini, juga dipakai SHS rencananya */
+  unik: string;
   kode: string; uraian: string; spesifikasi: string; satuan: string; harga: number | null;
-  rekening: string; kelompok: string; sudah_resmi: boolean;
+  rekening: string; rekening2: string; kelompok: string; kertas_kerja: KertasKerja;
+  sudah_resmi: boolean; harga_resmi: number[];
 }
 export interface Usulan {
   id: number; nomor: string; judul: string; nama: string; jabatan: string; opd: string; singkatan: string;
-  diajukan: boolean; baris: BarisUsulan[];
+  diajukan: boolean; justifikasi: number; inflasi: number; baris: BarisUsulan[];
 }
 export interface Calon {
   uraian: string; spesifikasi: string; satuan: string; harga: number; rekening: string;
   harga_resmi: number[]; sub: string[]; sudah_diusulkan: boolean;
+}
+
+export function barisKosong(): BarisUsulan {
+  return {
+    unik: `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`,
+    kode: "", uraian: "", spesifikasi: "", satuan: "", harga: null, rekening: "", rekening2: "", kelompok: "",
+    kertas_kerja: {
+      dasar: "", tkdn: "", survei: [1, 2, 3].map(() => ({ harga: null, sumber: "" })), ketentuan: "", cara: "", faktor: [],
+      realisasi: null, realisasi_tahun: "", kenaikan: null, penjelasan: "",
+    },
+    sudah_resmi: false, harga_resmi: [],
+  };
+}
+
+export const NAMA_DASAR: Record<Dasar, string> = {
+  "": "Belum ditentukan", survei: "Survei 3 penyedia", tarif: "Tarif dari peraturan", gelondongan: "Gelondongan",
+};
+
+/**
+ * Dugaan dasar harga dari rekeningnya, untuk membantu menjawab pertanyaan. Hanya saran:
+ * Perbup Karangasem 18/2025 tidak merinci belanja mana yang boleh gelondongan.
+ */
+export function saranDasar(b: BarisUsulan): { dasar: Exclude<Dasar, "">; alasan: string } | null {
+  const r = kunciKode(b.rekening);
+  const diawali = (...kode: string[]) => kode.some((k) => r === k || r.startsWith(k + "."));
+  if (diawali("5.1.2.2.2")) return { dasar: "tarif", alasan: "iuran jaminan biasanya memakai tarif dari peraturan" };
+  if (diawali("5.1.2.2.1.59", "5.1.2.2.1.60", "5.1.2.2.1.61", "5.1.2.2.1.63")) return { dasar: "gelondongan", alasan: "tagihan bulanan sulit dirinci di muka" };
+  if (diawali("5.1.2.1.1.4")) return { dasar: "gelondongan", alasan: "kebutuhan BBM setahun sulit dirinci di muka" };
+  if (diawali("5.1.2.4")) return { dasar: "gelondongan", alasan: "perjalanan dinas sulit dirinci di muka" };
+  if (diawali("5.2") || b.kelompok === "SSH") return { dasar: "survei", alasan: "barangnya bisa ditanyakan harganya ke penyedia" };
+  return null;
+}
+
+/** Harga menurut kertas kerja, sebelum dibulatkan. Null bila angkanya tidak dihitung. */
+export function hasilKertas(b: BarisUsulan, u: Usulan): number | null {
+  const k = b.kertas_kerja;
+  if (k.dasar === "survei") {
+    const harga = k.survei.flatMap((s) => s.harga ? [s.harga] : []);
+    return harga.length ? harga.reduce((a, h) => a + h, 0) / harga.length * u.justifikasi * u.inflasi : null;
+  }
+  if (k.dasar === "gelondongan" && k.cara === "realisasi") return k.realisasi ? k.realisasi * (1 + (k.kenaikan ?? 0) / 100) : null;
+  if (k.dasar === "tarif" || (k.dasar === "gelondongan" && k.cara !== "penjelasan")) {
+    const nilai = k.faktor.flatMap((f) => f.nilai === null ? [] : [f.persen ? f.nilai / 100 : f.nilai]);
+    return nilai.length ? nilai.reduce((a, n) => a * n, 1) : null;
+  }
+  return null;
+}
+
+/** Hasil survei dibulatkan ke tiga angka pertama (235.392 menjadi 235.000), lainnya ke rupiah. */
+export function hargaUsulan(b: BarisUsulan, hasil: number): number {
+  if (b.kertas_kerja.dasar !== "survei") return Math.round(hasil);
+  const langkah = 10 ** Math.max(0, Math.floor(Math.log10(hasil)) - 2);
+  return Math.round(hasil / langkah) * langkah;
+}
+
+/** Yang masih kurang di kertas kerja. Kosong berarti lengkap. */
+export function kurangKertas(b: BarisUsulan, u: Usulan): string[] {
+  const k = b.kertas_kerja, kurang: string[] = [];
+  if (!k.dasar) return ["dasar harga belum ditentukan"];
+  if (k.dasar === "survei") {
+    const n = k.survei.filter((s) => s.harga && s.sumber.trim()).length;
+    if (n < 3) kurang.push(`survei baru ${n} dari 3 penyedia`);
+  } else {
+    if (!k.ketentuan.trim()) kurang.push(k.dasar === "tarif" ? "peraturannya belum ditulis" : "alasannya belum ditulis");
+    if (k.dasar === "gelondongan" && k.cara === "penjelasan" ? !k.penjelasan.trim() : hasilKertas(b, u) === null) kurang.push("dasar angkanya belum diisi");
+  }
+  const hasil = hasilKertas(b, u);
+  if (hasil !== null && b.harga && b.harga > Math.max(hasil, hargaUsulan(b, hasil)) + 0.5) kurang.push("harga usulan di atas hasil hitungan");
+  return kurang;
 }
 
 /** Nomor di kolom Kelompok pada berkas usulan. */

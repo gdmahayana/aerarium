@@ -26,6 +26,7 @@ pub mod tempel_gaji;
 pub mod salin;
 pub mod tautan_shs;
 pub mod usulan_shs;
+pub mod berkas_usulan;
 pub mod terapkan;
 pub mod pergeseran;
 pub mod prakiraan_maju;
