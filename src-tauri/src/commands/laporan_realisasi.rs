@@ -23,15 +23,17 @@ pub struct Laporan {
     pub nama: String,
     /// Lampiran fisik per item
     pub rincian: bool,
-    /// Program, lalu kegiatan dan sub kegiatannya, berurutan
+    /// Program, lalu kegiatan dan sub kegiatannya, berurutan, dan jumlah OPD di akhir
     pub baris: Vec<Isi>,
-    /// Rekap per bidang; kosong bila tidak diminta
+    /// Rekap per bidang dan jumlahnya; kosong bila tidak diminta
     pub bidang: Vec<Isi>,
 }
 
 #[derive(Debug, Deserialize, Clone, Copy, PartialEq)]
 #[serde(rename_all = "snake_case")]
 pub enum Tingkat {
+    /// Jumlah seluruhnya
+    Opd,
     Bidang,
     Program,
     Kegiatan,
@@ -43,6 +45,7 @@ pub enum Tingkat {
 impl Tingkat {
     fn dalam(self) -> usize {
         match self {
+            Tingkat::Opd => 0,
             Tingkat::Bidang | Tingkat::Program => 1,
             Tingkat::Kegiatan => 2,
             Tingkat::Sub => 3,
@@ -94,15 +97,11 @@ impl Laporan {
     }
 }
 
-/// Pagu, dan realisasi keuangan bila LPJ-nya ada
-fn jumlah(baris: &[Isi]) -> (f64, Option<f64>) {
-    let atas = || baris.iter().filter(|b| b.tingkat.dalam() == 1);
-    (atas().map(|b| b.pagu).sum(), atas().filter_map(|b| b.realisasi).reduce(|a, b| a + b))
-}
-
-/// Baris yang jumlahnya menjadi angka baris `i`, atau seluruh laporan bila None
-fn anak(baris: &[Isi], i: Option<usize>) -> Vec<usize> {
-    let (mulai, dalam) = i.map_or((0, 0), |i| (i + 1, baris[i].tingkat.dalam()));
+/// Baris yang jumlahnya menjadi angka baris `i`
+fn anak(baris: &[Isi], i: usize) -> Vec<usize> {
+    let dalam = baris[i].tingkat.dalam();
+    // Jumlah OPD ada di akhir, yang lain di atas isinya
+    let mulai = if baris[i].tingkat == Tingkat::Opd { 0 } else { i + 1 };
     (mulai..baris.len()).take_while(|&j| baris[j].tingkat.dalam() > dalam).filter(|&j| baris[j].tingkat.dalam() == dalam + 1).collect()
 }
 
@@ -197,7 +196,7 @@ fn tabel_pdf(d: &mut Dokumen, l: &Laporan, kepala: [&'static str; 2], isi: &[Isi
     let atau = |n: Option<f64>, f: &dyn Fn(f64) -> String| n.map_or("-".to_string(), f);
     let rupiah = |n: f64| angka(n.round());
     let mut nomor = 0;
-    let mut baris: Vec<Baris> = isi
+    let baris: Vec<Baris> = isi
         .iter()
         .map(|b| {
             let mut sel = vec![
@@ -210,15 +209,11 @@ fn tabel_pdf(d: &mut Dokumen, l: &Laporan, kepala: [&'static str; 2], isi: &[Isi
             sel.push(b.keterangan.clone());
             let kelompok = matches!(b.tingkat, Tingkat::Program | Tingkat::Kegiatan);
             Baris {
-                sel, melebar: false, tebal: kelompok, arsir: b.tingkat == Tingkat::Program,
+                sel, melebar: false, tebal: kelompok || b.tingkat == Tingkat::Opd, arsir: matches!(b.tingkat, Tingkat::Program | Tingkat::Opd),
                 lanjut: kelompok || (b.tingkat == Tingkat::TanpaGaji && kepala == KEPALA_UTAMA),
             }
         })
         .collect();
-    let (pagu, realisasi) = jumlah(isi);
-    let mut sel = vec![String::new(), String::new(), "Jumlah".into(), rupiah(pagu), atau(realisasi, &rupiah), atau(bagian(realisasi, pagu), &tulis_persen)];
-    sel.resize(k.len(), String::new());
-    baris.push(Baris { sel, tebal: true, arsir: true, ..Default::default() });
     d.tabel(&k, &baris, 8.0);
 }
 
@@ -336,7 +331,7 @@ fn lembar_excel(s: &mut Worksheet, l: &Laporan, judul_kolom: [&str; 2], isi: &[I
     for (i, x) in isi.iter().enumerate() {
         let b = baris(i);
         let f = match x.tingkat {
-            Tingkat::Program => judul.clone(),
+            Tingkat::Program | Tingkat::Opd => judul.clone(),
             Tingkat::Kegiatan => garis.clone().set_bold(),
             Tingkat::TanpaGaji => garis.clone().set_italic(),
             _ => garis.clone(),
@@ -347,7 +342,7 @@ fn lembar_excel(s: &mut Worksheet, l: &Laporan, judul_kolom: [&str; 2], isi: &[I
         };
         s.write_with_format(b, 1, x.kode.as_str(), &f)?;
         s.write_with_format(b, 2, x.uraian.as_str(), &f)?;
-        uang(s, i, &anak(isi, Some(i)), x.pagu, x.realisasi, &f)?;
+        uang(s, i, &anak(isi, i), x.pagu, x.realisasi, &f)?;
         if fisik {
             let f = f.clone().set_num_format("0.00%");
             match x.fisik {
@@ -357,15 +352,9 @@ fn lembar_excel(s: &mut Worksheet, l: &Laporan, judul_kolom: [&str; 2], isi: &[I
         }
         s.write_with_format(b, akhir, x.keterangan.as_str(), &f)?;
     }
-    let (pagu, realisasi) = jumlah(isi);
-    for k in 0..=akhir {
-        s.write_blank(baris(isi.len()), k, &judul)?;
-    }
-    s.write_with_format(baris(isi.len()), 2, "Jumlah", &judul)?;
-    uang(s, isi.len(), &anak(isi, None), pagu, realisasi, &judul)?;
     s.set_freeze_panes(KEPALA + 1, 3)?;
     s.set_landscape().set_paper_size(9).set_print_fit_to_pages(1, 0).set_repeat_rows(KEPALA, KEPALA)?;
-    Ok((akhir, baris(isi.len()) + 2))
+    Ok((akhir, baris(isi.len()) + 1))
 }
 
 /// SUM menerima paling banyak 255 isian, jadi dipecah
@@ -399,8 +388,10 @@ mod tests {
                 isi(Tingkat::Program, "1.02", 300.0, None, None),
                 isi(Tingkat::Kegiatan, "1.02.1.01", 300.0, None, None),
                 isi(Tingkat::Sub, "1.02.1.01.1", 300.0, None, None),
+                isi(Tingkat::Opd, "", 2300.0, Some(250.0), Some(0.4)),
+                isi(Tingkat::TanpaGaji, "", 800.0, Some(50.0), Some(0.1)),
             ],
-            bidang: vec![isi(Tingkat::Bidang, "3", 2300.0, Some(250.0), Some(0.4)), isi(Tingkat::TanpaGaji, "", 800.0, Some(50.0), Some(0.1))],
+            bidang: vec![isi(Tingkat::Bidang, "3", 2300.0, Some(250.0), Some(0.4)), isi(Tingkat::Opd, "", 2300.0, Some(250.0), Some(0.4))],
         }
     }
 
@@ -417,13 +408,13 @@ mod tests {
         // Yang belum selesai tidak terbaca 100%, dan tanpa LPJ ditulis "-"
         assert_eq!((sel(8, 5).to_string().as_str(), sel(8, 6)), ("0.25", Data::Float(0.9999)));
         assert_eq!((sel(9, 4).to_string().as_str(), sel(9, 6).to_string().as_str()), ("-", "-"));
-        assert_eq!((sel(13, 3).to_string().as_str(), sel(13, 4).to_string().as_str()), ("2300", "250"));
+        assert_eq!((sel(13, 3).to_string().as_str(), sel(13, 4).to_string().as_str(), sel(13, 6)), ("2300", "250", Data::Float(0.4)));
         // Jumlahnya dari tingkat tepat di bawahnya, tanpa baris "Tanpa gaji"
         let rumus = buku.worksheet_formula("Per Sub Kegiatan").unwrap();
         let rumus = |b| rumus.get_value((b, 3)).cloned().unwrap_or_default();
         assert_eq!([rumus(5), rumus(7), rumus(13)], ["SUM(D8)", "SUM(D9,D10)", "SUM(D6,D11)"]);
         let bidang = buku.worksheet_range("Per Bidang").unwrap();
-        assert_eq!(bidang.get_value((7, 3)).unwrap().to_string(), "2300");
+        assert_eq!(bidang.get_value((6, 3)).unwrap().to_string(), "2300");
         assert!(buku.worksheet_range("Fisik per Item").is_ok());
 
         tulis(&contoh(None), &path("b.pdf")).unwrap();
