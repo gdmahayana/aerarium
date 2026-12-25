@@ -3,13 +3,13 @@
   import { tulisAngka } from "$lib/angka";
   import { formatRp } from "$lib/format";
   import { toast } from "$lib/stores/toast";
-  import { hargaUsulan, hasilKertas, kunciKode, kurangKertas, NAMA_DASAR, saranDasar, type BarisUsulan, type Dasar, type Usulan } from "$lib/usulan";
+  import { hargaUsulan, hasilKertas, kunciKode, kurangKertas, NAMA_DASAR, pisahKelompok, saranDasar, type BarisUsulan, type Dasar, type HargaResmi, type Usulan } from "$lib/usulan";
   import InputRupiah from "./InputRupiah.svelte";
   import Modal from "./Modal.svelte";
 
   /** Dasar harga satu item usulan, beserta pertanyaan untuk menentukannya. */
-  let { baris = $bindable(), usulan = $bindable(), tahunId, onubah }:
-    { baris: BarisUsulan; usulan: Usulan; tahunId: number; onubah: () => void } = $props();
+  let { baris = $bindable(), usulan = $bindable(), tahunId, namaKelompok, onubah }:
+    { baris: BarisUsulan; usulan: Usulan; tahunId: number; namaKelompok: (kode: string) => string; onubah: () => void } = $props();
 
   // Bunyi Lampiran I huruf B Perbup Karangasem 18/2025, tanpa kata pengantarnya
   const ALASAN = "Uraian rincian belanja tidak dapat diprediksi harga pasarnya serta kesulitan dalam merinci";
@@ -17,13 +17,15 @@
   let terbuka = $state(false);
   let bertanya = $state(false);
   let langkah = $state(1);
-  let resmi = $state<number[]>([]);
+  let resmi = $state<HargaResmi[]>([]);
 
   const k = $derived(baris.kertas_kerja);
   const hasil = $derived(hasilKertas(baris, usulan));
   const kurang = $derived(kurangKertas(baris, usulan));
   const saran = $derived(saranDasar(baris));
-  const cukup = $derived(resmi.length > 0 && !!baris.harga && baris.harga <= Math.max(...resmi) + 0.005);
+  const kelompok = $derived(pisahKelompok(baris.kode, resmi));
+  const daftarHarga = (daftar: HargaResmi[]) => [...new Set(daftar.map(h => h.harga))].map(formatRp).join(", ");
+  const cukup = $derived(!!baris.harga && kelompok.sama.some(h => baris.harga! <= h.harga + 0.005));
   const perjalanan = $derived(kunciKode(baris.rekening).startsWith("5.1.2.4."));
 
   const teks = (n: number | null) => n === null ? "" : String(n);
@@ -42,7 +44,7 @@
 
   async function tanya() {
     try {
-      resmi = await invoke<number[]>("get_harga_resmi", { tahunAnggaranId: tahunId, uraian: baris.uraian, spesifikasi: baris.spesifikasi, satuan: baris.satuan });
+      resmi = await invoke<HargaResmi[]>("get_harga_resmi", { tahunAnggaranId: tahunId, uraian: baris.uraian, spesifikasi: baris.spesifikasi, satuan: baris.satuan });
       langkah = resmi.length ? 1 : 2;
       bertanya = true;
     } catch (e) { toast.error(String(e)); }
@@ -137,16 +139,26 @@
 <Modal open={bertanya} judul="Perlu kertas kerja apa?" lebar={600} onclose={() => bertanya = false}>
   <p class="redup" style="margin-bottom:14px;">{baris.uraian || "Item baru"}</p>
   {#if langkah === 1}
-    <p class="tanya">Item ini sudah ada di SHS resmi dengan harga {resmi.map(formatRp).join(", ")}.</p>
-    {#if cukup}
-      <p class="ket">Harga yang Anda butuhkan ({formatRp(baris.harga!)}) tidak melebihi harga itu, jadi tidak perlu diusulkan. Pakai SHS resminya di rincian.</p>
+    {#if !kelompok.sama.length}
+      <p class="tanya">Item ini sudah ada di SHS resmi, tetapi di kelompok aset lain.</p>
+      <p class="ket">Di SHS resmi: {[...new Set(kelompok.lain.map(h => h.kelompok))].map(namaKelompok).join(", ")}, harga {daftarHarga(kelompok.lain)}. Di usulan ini: {namaKelompok(baris.kode)}.</p>
+      <p class="ket">Kalau kelompok di SHS resmi memang salah, lanjutkan usulannya. Kalau sudah benar, ganti kelompok di usulan ini.</p>
       <div class="jawab">
-        <button class="btn btn-primary" onclick={() => bertanya = false}>Mengerti</button>
-        <button class="btn btn-ghost" onclick={() => langkah = 2}>Tetap usulkan</button>
+        <button class="btn btn-primary" onclick={() => langkah = 2}>Lanjutkan usulan</button>
+        <button class="btn btn-ghost" onclick={() => bertanya = false}>Tutup</button>
       </div>
     {:else}
-      <p class="ket">Kalau harga itu tidak cukup lagi, yang diajukan adalah perubahan harga (Perbup 18/2025 Pasal 6).</p>
-      <div class="jawab"><button class="btn btn-primary" onclick={() => langkah = 2}>Lanjut</button></div>
+      <p class="tanya">Item ini sudah ada di SHS resmi dengan harga {daftarHarga(kelompok.sama)}.</p>
+      {#if cukup}
+        <p class="ket">Harga yang Anda butuhkan ({formatRp(baris.harga!)}) tidak melebihi harga itu, jadi tidak perlu diusulkan. Pakai SHS resminya di rincian.</p>
+        <div class="jawab">
+          <button class="btn btn-primary" onclick={() => bertanya = false}>Mengerti</button>
+          <button class="btn btn-ghost" onclick={() => langkah = 2}>Tetap usulkan</button>
+        </div>
+      {:else}
+        <p class="ket">Kalau harga itu tidak cukup lagi, yang diajukan adalah perubahan harga (Perbup 18/2025 Pasal 6).</p>
+        <div class="jawab"><button class="btn btn-primary" onclick={() => langkah = 2}>Lanjut</button></div>
+      {/if}
     {/if}
   {:else if langkah === 2}
     <p class="tanya">Apakah tarifnya sudah ditetapkan peraturan?</p>

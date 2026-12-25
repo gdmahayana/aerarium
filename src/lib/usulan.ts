@@ -9,12 +9,14 @@ export interface KertasKerja {
   faktor: { uraian: string; nilai: number | null; persen: boolean }[];
   realisasi: number | null; realisasi_tahun: string; kenaikan: number | null; penjelasan: string;
 }
+/** Satu harga di SHS resmi, dengan kode kelompok asetnya (kosong bila tidak tercatat). */
+export interface HargaResmi { harga: number; kelompok: string; }
 export interface BarisUsulan {
   /** Penanda tetap baris ini, juga dipakai SHS rencananya */
   unik: string;
   kode: string; uraian: string; spesifikasi: string; satuan: string; harga: number | null;
   rekening: string; rekening2: string; kelompok: string; kertas_kerja: KertasKerja;
-  sudah_resmi: boolean; harga_resmi: number[];
+  harga_resmi: HargaResmi[];
 }
 export interface Usulan {
   id: number; nomor: string; judul: string; nama: string; jabatan: string; opd: string; singkatan: string;
@@ -22,7 +24,7 @@ export interface Usulan {
 }
 export interface Calon {
   uraian: string; spesifikasi: string; satuan: string; harga: number; rekening: string;
-  harga_resmi: number[]; sub: string[]; sudah_diusulkan: boolean;
+  harga_resmi: HargaResmi[]; sub: string[]; sudah_diusulkan: boolean;
 }
 
 export function barisKosong(): BarisUsulan {
@@ -33,8 +35,20 @@ export function barisKosong(): BarisUsulan {
       dasar: "", tkdn: "", survei: [1, 2, 3].map(() => ({ harga: null, sumber: "" })), ketentuan: "", cara: "", faktor: [],
       realisasi: null, realisasi_tahun: "", kenaikan: null, penjelasan: "",
     },
-    sudah_resmi: false, harga_resmi: [],
+    harga_resmi: [],
   };
+}
+
+/** Pisahkan harga SHS resmi yang kelompok asetnya sama dengan usulan dari yang berbeda. */
+export function pisahKelompok(kode: string, resmi: HargaResmi[]) {
+  const sama = (h: HargaResmi) => !kode.trim() || !h.kelompok || kunciKode(h.kelompok) === kunciKode(kode);
+  return { sama: resmi.filter(sama), lain: resmi.filter((h) => !sama(h)) };
+}
+
+/** Apakah harga usulan ini sudah ada di SHS resmi, dan bila di kelompok lain, kelompok apa. */
+export function statusResmi(b: BarisUsulan): { ada: boolean; kelompokLain: string[] } {
+  const { sama, lain } = pisahKelompok(b.kode, b.harga_resmi.filter((h) => b.harga !== null && Math.abs(h.harga - b.harga) < 0.005));
+  return { ada: sama.length > 0, kelompokLain: sama.length ? [] : [...new Set(lain.map((h) => h.kelompok))] };
 }
 
 export const NAMA_DASAR: Record<Dasar, string> = {
