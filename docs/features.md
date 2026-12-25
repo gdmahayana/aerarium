@@ -178,8 +178,9 @@ pasal 134 dan Permendagri 77/2020, Lampiran, hlm. 225–228:
 - Setelah pergeseran, selisihnya disesuaikan mulai bulan tertentu tanpa mengubah bulan sebelumnya
 - Bila semua rekening sesuai, dicatat beserta tanggal disampaikan ke Kuasa BUD. Catatannya terkunci dan menjadi angka semula untuk perubahan berikutnya
 - Ekspor Excel: format Anggaran Kas SKPD (kolom UP/GU, LS, TU diisi sendiri), rincian per rekening, per item, dan semula–menjadi
+- Dibanding realisasi: rencana tiap bulan disandingkan dengan LPJ dari Realisasi Keuangan, untuk bulan itu saja dan sejak Januari, sampai sub kegiatan dan rekening. Disebut meleset bila bedanya lebih dari 10% dari rencana. Satu bulan yang laporannya belum diunggah dihitung dari laporan sesudahnya bila bisa
 
-Belum ada: pendapatan dan pembiayaan, serta perbandingan dengan realisasi dan SPD.
+Belum ada: pendapatan dan pembiayaan, serta perbandingan dengan SPD.
 
 ### Salin dari Tahun Lain
 Status: ✅
