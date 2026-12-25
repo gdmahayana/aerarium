@@ -589,10 +589,9 @@ fn v32(conn: &Connection) -> Result<()> {
              DROP TABLE bidang_sub_kegiatan;",
         )?;
     }
-    if kolom_ada(conn, "realisasi_volume", "volume")? && !kolom_ada(conn, "realisasi_volume", "metode")? {
+    if kolom_ada(conn, "realisasi_volume", "volume")? && !kolom_ada(conn, "realisasi_volume", "bukti")? {
         conn.execute_batch(
-            "ALTER TABLE realisasi_volume ADD COLUMN metode TEXT NOT NULL DEFAULT 'A';
-             ALTER TABLE realisasi_volume ADD COLUMN target REAL;
+            "ALTER TABLE realisasi_volume ADD COLUMN target REAL;
              ALTER TABLE realisasi_volume ADD COLUMN bukti TEXT NOT NULL DEFAULT '';",
         )?;
     }

@@ -425,20 +425,22 @@ pub fn create_tables(conn: &Connection) -> Result<()> {
             nilai REAL,
             harga REAL NOT NULL,
             created_at TEXT DEFAULT CURRENT_TIMESTAMP,
-            metode TEXT NOT NULL DEFAULT 'A',
             target REAL,
             bukti TEXT NOT NULL DEFAULT '',
             PRIMARY KEY (anggaran_id, item_id, bulan),
             FOREIGN KEY (anggaran_id) REFERENCES anggaran(id) ON DELETE CASCADE
         );
 
-        -- Cara menghitung realisasi fisik yang diganti dari bawaannya (A volume, B bulan layanan,
-        -- C persen selesai). target hanya untuk B: jumlah bulan layanan setahun.
+        -- Cara menghitung realisasi fisik yang diganti dari bawaannya: A volume, B layanan per bulan,
+        -- C persen selesai, E nilai yang diterima. target dan satuan diisi bila bukan menurut
+        -- volume anggaran. selesai adalah bulan sejak item dinyatakan selesai di bawah pagu.
         CREATE TABLE IF NOT EXISTS cara_fisik (
             anggaran_id INTEGER NOT NULL,
             item_id INTEGER NOT NULL,
-            metode TEXT NOT NULL CHECK(metode IN ('A', 'B', 'C')),
+            metode TEXT NOT NULL CHECK(metode IN ('A', 'B', 'C', 'E')),
             target REAL,
+            satuan TEXT,
+            selesai INTEGER,
             alasan TEXT NOT NULL DEFAULT '',
             PRIMARY KEY (anggaran_id, item_id),
             FOREIGN KEY (anggaran_id) REFERENCES anggaran(id) ON DELETE CASCADE

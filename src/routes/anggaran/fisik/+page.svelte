@@ -3,7 +3,7 @@
   import { onMount } from "svelte";
   import { formatRp, formatWaktu } from "$lib/format";
   import { tulisPersen } from "$lib/ancer";
-  import { fisikGaji, lebih, METODE, persenFisik, sampai, type ItemFisik as Item, type Metode } from "$lib/fisik";
+  import { fisikGaji, lebih, METODE, persenFisik, sampai, statusFisik, type ItemFisik as Item, type Metode } from "$lib/fisik";
   import { bacaIsian, PILIHAN_BULAN, type IsianGaji } from "$lib/gaji";
   import { namaBulan, type DaftarKredit } from "$lib/kredit";
   import { toast } from "$lib/stores/toast";
@@ -25,7 +25,7 @@
   let kredit = $state<DaftarKredit | null>(null);
   let gaji = $state<IsianGaji | null>(null);
   /** Item yang sedang diganti cara hitungnya */
-  let mengatur = $state<{ item: Item; metode: Metode; target: string; alasan: string } | null>(null);
+  let mengatur = $state<{ item: Item; metode: Metode; target: string; rinci: boolean; volume: string; satuan: string; selesai: boolean; alasan: string } | null>(null);
   let saringan = $state<Saringan>("ada");
   let cari = $state("");
   let buka = $state<Record<string, boolean>>({});
@@ -64,6 +64,11 @@
       return rek.length ? [{ ...s, rekening: rek }] : [];
     });
   });
+  const status = $derived(new Map(data?.sub.map(s => [s.kode, statusFisik(s.rekening.flatMap(r => r.item), Number(bulan))])));
+  function ringkasStatus(kode: string) {
+    const n = status.get(kode);
+    return n ? `${n.selesai} selesai, ${n.berjalan} berjalan, ${n.belum} belum mulai` : "";
+  }
   const terbuka = (kode: string) => buka[kode] ?? (saringan !== "semua" || cari.trim() !== "");
 
   onMount(async () => {
@@ -111,14 +116,25 @@
     finally { sibuk = false; }
   }
 
-  const aturCara = (i: Item) => mengatur = { item: i, metode: i.cara.metode, target: String(i.cara.target ?? 12), alasan: i.cara.alasan };
+  const satuanBulan = (i: Item) => /\b(bulan|ob)\b/i.test(i.satuan);
+  const aturCara = (i: Item) => mengatur = {
+    item: i, metode: i.cara.metode, alasan: i.cara.alasan, selesai: i.cara.selesai !== null,
+    target: i.cara.metode === "B" && i.cara.target !== null ? String(i.cara.target) : satuanBulan(i) ? "" : "12",
+    rinci: i.cara.metode === "A" && i.cara.target !== null,
+    volume: i.cara.metode === "A" ? String(i.cara.target ?? "") : "", satuan: i.cara.satuan ?? "",
+  };
 
   async function simpanCara(e: SubmitEvent) {
     e.preventDefault();
     if (!mengatur) return;
-    const { item, metode, target, alasan } = mengatur;
+    const { item, metode, target, rinci, volume, satuan, selesai, alasan } = mengatur;
+    const dirinci = metode === "A" && rinci;
     try {
-      await invoke("atur_cara_fisik", { anggaranId, itemId: item.id, cara: { metode, target: metode === "B" ? Number(target) : null, alasan } });
+      await invoke("atur_cara_fisik", { anggaranId, itemId: item.id, cara: {
+        metode, alasan, satuan: dirinci ? satuan : null,
+        target: metode === "B" && target ? Number(target) : dirinci ? Number(volume) : null,
+        selesai: selesai ? item.cara.selesai ?? Number(bulan) : null,
+      } });
       mengatur = null;
       await muat();
     } catch (e) { toast.error(String(e)); }
@@ -214,7 +230,7 @@
               <td colspan="7">
                 <button class="lipat" aria-expanded={terbuka(s.kode)} onclick={() => buka[s.kode] = !terbuka(s.kode)}>
                   <span class="panah" aria-hidden="true">{terbuka(s.kode) ? "▾" : "▸"}</span>
-                  <span><span class="kode">{s.kode}</span> <span class="redup">{s.bidang ?? "Belum ada bidang"}</span><br />{s.uraian}</span>
+                  <span><span class="kode">{s.kode}</span> <span class="redup">{s.bidang ?? "Belum ada bidang"}</span><br />{s.uraian}<br /><span class="kecil">{ringkasStatus(s.kode)}</span></span>
                 </button>
               </td>
             </tr>
@@ -227,11 +243,11 @@
                 {#each r.item as i (i.id)}
                   <tr>
                     <td class="cucu">{i.uraian}{#if i.spesifikasi}<br /><span class="kecil">{i.spesifikasi}</span>{/if}{#each i.bukti as [b, teks]}<br /><span class="kecil">Bukti {namaBulan(b)}: {teks}</span>{/each}</td>
-                    <td>{#if i.volume}<button class="metode" title="Ganti cara menghitung" onclick={() => aturCara(i)}>{METODE[i.cara.metode].nama}</button>{#if i.cara.metode !== i.bawaan}<br /><span class="kecil">{i.cara.alasan || "Diganti"}</span>{/if}{/if}</td>
+                    <td>{#if i.volume}<button class="metode" title="Ganti cara menghitung" onclick={() => aturCara(i)}>{METODE[i.cara.metode].nama}</button>{#if i.cara.alasan || i.cara.metode !== i.bawaan}<br /><span class="kecil">{i.cara.alasan || "Diganti"}</span>{/if}{/if}</td>
                     <td class="kanan">{#if i.volume}{tulisVolume(i.target)}<br /><span class="kecil">{i.ukuran}</span>{:else}<span class="awas">Tidak ada lagi</span>{/if}</td>
                     <td class="kanan" class:lebih={lebih(i)}>{tulisVolume(sampai(i))}</td>
                     <td class="kanan">{i.bulan_ini === null ? "-" : tulisVolume(i.bulan_ini)}</td>
-                    <td class="kanan"><b>{i.target ? tulisPersen(persenFisik(i), 1) : "-"}</b></td>
+                    <td class="kanan"><b>{i.target ? tulisPersen(persenFisik(i, Number(bulan)), 1) : "-"}</b></td>
                     <td class="kanan">{formatRp(i.nilai)}<br /><span class="kecil">dari {formatRp(i.volume * i.harga)}</span></td>
                   </tr>
                 {/each}
@@ -252,10 +268,19 @@
         <label class="pilihan"><input type="radio" name="metode" value={id} bind:group={mengatur.metode} /><span>{m.nama}{id === mengatur.item.bawaan ? " (menurut satuannya)" : ""}<br /><span class="kecil">{m.arti}</span></span></label>
       {/each}
       {#if mengatur.metode === "B"}
-        <label class="isian">Jumlah bulan layanan setahun<select class="input bulan" bind:value={mengatur.target}>{#each PILIHAN_BULAN as b}<option value={b.id}>{b.id} bulan</option>{/each}</select></label>
+        <label class="isian">Dihitung dari<select class="input" bind:value={mengatur.target}>
+          {#if satuanBulan(mengatur.item)}<option value="">{tulisVolume(mengatur.item.volume)} {mengatur.item.satuan} di anggaran</option>{/if}
+          {#each PILIHAN_BULAN as b}<option value={b.id}>{b.id} bulan layanan</option>{/each}
+        </select></label>
+      {:else if mengatur.metode === "A"}
+        <label class="pilihan"><input type="checkbox" bind:checked={mengatur.rinci} /><span>Rinci volumenya sendiri<br /><span class="kecil">Kalau satuan di anggaran belum menunjukkan jumlahnya, misalnya 1 Tahun menjadi 20 Stel.</span></span></label>
+        {#if mengatur.rinci}
+          <div class="dua"><label class="isian">Jumlah setahun<input class="input" type="number" min="0" step="any" required bind:value={() => mengatur?.volume ?? "", v => { if (mengatur) mengatur.volume = String(v ?? ""); }} /></label><label class="isian">Satuan<input class="input" required bind:value={mengatur.satuan} /></label></div>
+        {/if}
       {/if}
-      {#if mengatur.metode !== mengatur.item.bawaan}
-        <label class="isian">Alasan memakai cara lain<input class="input" bind:value={mengatur.alasan} /></label>
+      <label class="pilihan"><input type="checkbox" bind:checked={mengatur.selesai} /><span>Sudah selesai walaupun targetnya tidak habis<br /><span class="kecil">Kebutuhannya terpenuhi di bawah pagu, jadi dihitung 100% mulai {namaBulan(mengatur.item.cara.selesai ?? Number(bulan))}.</span></span></label>
+      {#if mengatur.metode !== mengatur.item.bawaan || mengatur.selesai || (mengatur.metode === "A" && mengatur.rinci)}
+        <label class="isian">Alasan<input class="input" required={mengatur.selesai} bind:value={mengatur.alasan} /></label>
       {/if}
       {#if ada(mengatur.item)}<p class="kecil">Realisasi yang sudah masuk dipindahkan menurut persentasenya. Lembar yang terlanjur dibuat dengan cara lama perlu dibuat ulang.</p>{/if}
       <div class="tutup">
@@ -293,7 +318,7 @@
   th { font-size: 12px; color: var(--text-2); font-weight: 600; background: var(--surface-2); vertical-align: middle; }
   tbody:last-child tr:last-child td { border-bottom: none; }
   .sub td { background: var(--surface-2); font-weight: 600; }
-  .sub .kode, .sub .redup { font-weight: 400; }
+  .sub .kode, .sub .redup, .sub .kecil { font-weight: 400; }
   .rek td { font-weight: 600; }
   .rek .kecil { font-weight: 400; }
   .anak { padding-left: 34px; }
@@ -308,6 +333,7 @@
   .awas, .kecil.awas { color: var(--warning); }
   .metode { padding: 0; border: none; border-bottom: 1px dashed var(--text-2); background: none; color: inherit; font: inherit; cursor: pointer; }
   .pilihan { display: flex; gap: 10px; align-items: flex-start; padding: 8px 0; font-size: 13px; cursor: pointer; }
+  .dua { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   .isian { display: grid; gap: 6px; margin: 10px 0; font-size: 13px; }
   .hasil { font-size: 13px; margin-bottom: 12px; }
   .tutup { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }

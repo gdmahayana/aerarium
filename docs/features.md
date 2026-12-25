@@ -299,8 +299,11 @@ Status: ✅
 
 - Persentase barang dan jasa yang sudah diterima, per item apa adanya. Tidak digabung ke sub
   kegiatan atau OPD, dan tidak dibobot
-- Metode ditebak dari satuan dan bisa diganti per item beserta alasannya: volume, bulan layanan,
-  atau persen selesai. Gaji dihitung dari kali pembayarannya di LPJ
+- Metode ditebak dari satuan dan bisa diganti per item beserta alasannya: volume, layanan per
+  bulan, persen selesai, atau nilai yang diterima. Gaji dihitung dari kali pembayarannya di LPJ
+- Volume item "1 Tahun" bisa dirinci sendiri, dan item yang terpenuhi di bawah pagu bisa
+  dinyatakan selesai
+- Tiap sub kegiatan menampilkan jumlah item yang selesai, berjalan, dan belum mulai
 - Satu lembar Excel per bidang per bulan, berisi item dari sub kegiatan yang dipegangnya.
   Bidang mengisi yang diterima, nilai dibayar bila berbeda, dan buktinya
 - Nilainya dicocokkan per rekening dengan LPJ bulan yang sama

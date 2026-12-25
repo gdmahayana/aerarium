@@ -171,8 +171,8 @@ mod tests {
         let p = peta(&conn).unwrap();
         assert_eq!(p.bidang.iter().map(|b| b.nama.as_str()).collect::<Vec<_>>(), ["Pemdes", "Sekretariat"]);
         assert_eq!((p.cari(LAIN).unwrap().nama.as_str(), p.cari(PENUNJANG).unwrap().nama.as_str()), ("Pemdes", "Sekretariat"));
-        let (volume, metode): (f64, String) = conn
-            .query_row("SELECT volume, metode FROM realisasi_volume", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
-        assert_eq!((volume, metode.as_str()), (4.0, "A"));
+        let (volume, bukti): (f64, String) = conn
+            .query_row("SELECT volume, bukti FROM realisasi_volume", [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap();
+        assert_eq!((volume, bukti.as_str()), (4.0, ""));
     }
 }
