@@ -24,6 +24,7 @@ dependencies = [
  "tauri-build",
  "tauri-plugin-dialog",
  "tauri-plugin-opener",
+ "zip 2.6.1",
 ]
 
 [[package]]
