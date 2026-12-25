@@ -29,6 +29,8 @@ fn e(e: impl std::fmt::Display) -> String {
 #[derive(Debug, Serialize)]
 pub struct PeriksaBerkas {
     pub path: String,
+    /// Nama di dalam ZIP, bila `path` menunjuk ke ZIP
+    pub entri: Option<String>,
     pub nama: String,
     /// Waktu berkas diubah (milidetik sejak 1970), usulan untuk waktu ekspornya
     pub diubah: Option<u64>,
@@ -45,6 +47,7 @@ pub struct PeriksaBerkas {
 #[derive(Debug, Deserialize)]
 pub struct BerkasInput {
     pub path: String,
+    pub entri: Option<String>,
     /// Waktu setempat, `YYYY-MM-DDTHH:MM`
     pub waktu_ekspor: String,
 }
@@ -61,8 +64,8 @@ fn tahun_anggaran(conn: &Connection, anggaran_id: i64) -> Hasil<(i64, i64)> {
     ).map_err(e)
 }
 
-fn baca_untuk_tahun(path: &str, tahun: i64) -> Hasil<ekspor_sipd::Ekspor> {
-    let ekspor = ekspor_sipd::baca(path)?;
+fn baca_untuk_tahun(path: &str, entri: Option<&str>, tahun: i64) -> Hasil<ekspor_sipd::Ekspor> {
+    let ekspor = ekspor_sipd::baca(path, entri)?;
     if ekspor.tahun != tahun {
         return Err(format!("Berkas ini untuk tahun {}, sedangkan tahun yang aktif {tahun}", ekspor.tahun));
     }
@@ -72,17 +75,38 @@ fn baca_untuk_tahun(path: &str, tahun: i64) -> Hasil<ekspor_sipd::Ekspor> {
 pub fn periksa(conn: &Connection, anggaran_id: i64, paths: &[String]) -> Hasil<Vec<PeriksaBerkas>> {
     let (_, tahun) = tahun_anggaran(conn, anggaran_id)?;
     let ada = unggahan_terbaru(conn, anggaran_id)?;
-    Ok(paths
-        .iter()
-        .map(|path| {
-            let diubah = std::fs::metadata(path).and_then(|m| m.modified()).ok()
-                .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-                .map(|d| d.as_millis() as u64);
+    let mut hasil = Vec::new();
+    for path in paths {
+        // Tiap berkas di dalam ZIP diperiksa sendiri, jadi satu yang ditolak tidak menahan yang lain
+        let (daftar, galat_zip) = if !ekspor_sipd::berakhiran(path, "zip") {
+            (vec![None], None)
+        } else {
+            match ekspor_sipd::isi_zip(path) {
+                Ok(nama) => (nama.into_iter().map(Some).collect(), None),
+                Err(galat) => (vec![None], Some(galat)),
+            }
+        };
+        // Di satu ZIP waktunya sama, jadi tidak ada yang bisa dianggap lebih baru
+        let mut sudah = HashMap::<String, String>::new();
+        // SIPD mengosongkan waktu tiap berkas di dalam ZIP, jadi yang dipakai waktu ZIP-nya
+        let diubah = std::fs::metadata(path).and_then(|m| m.modified()).ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_millis() as u64);
+        for entri in daftar {
+            let nama = nama_berkas(entri.as_deref().unwrap_or(path));
             let mut p = PeriksaBerkas {
-                path: path.clone(), nama: nama_berkas(path), diubah,
+                path: path.clone(), entri, nama, diubah,
                 kode: String::new(), uraian: String::new(), total: 0.0, jumlah_item: 0, tersimpan: None, galat: None,
             };
-            match baca_untuk_tahun(path, tahun) {
+            let dibaca = match &galat_zip {
+                Some(galat) => Err(galat.clone()),
+                None => baca_untuk_tahun(path, p.entri.as_deref(), tahun),
+            };
+            let dibaca = dibaca.and_then(|x| match sudah.insert(kunci_kode(&x.sub.kode), p.nama.clone()) {
+                Some(lain) => Err(format!("Sub kegiatan {} juga ada di {lain} di ZIP yang sama", x.sub.kode)),
+                None => Ok(x),
+            });
+            match dibaca {
                 Ok(x) => {
                     p.tersimpan = ada.get(&kunci_kode(&x.sub.kode)).map(|u| u.waktu_ekspor.clone());
                     p.jumlah_item = x.sub.semua_item().count();
@@ -90,9 +114,10 @@ pub fn periksa(conn: &Connection, anggaran_id: i64, paths: &[String]) -> Hasil<V
                 }
                 Err(galat) => p.galat = Some(galat),
             }
-            p
-        })
-        .collect())
+            hasil.push(p);
+        }
+    }
+    Ok(hasil)
 }
 
 /// Simpan semua berkas, atau tidak satu pun bila ada yang tidak bisa dibaca.
@@ -100,13 +125,13 @@ pub fn simpan(conn: &Connection, anggaran_id: i64, berkas: &[BerkasInput]) -> Ha
     let (_, tahun) = tahun_anggaran(conn, anggaran_id)?;
     let tx = conn.unchecked_transaction().map_err(e)?;
     for b in berkas {
-        let nama = nama_berkas(&b.path);
+        let nama = nama_berkas(b.entri.as_deref().unwrap_or(&b.path));
         // Urutan waktu dibandingkan sebagai teks, jadi bentuknya harus tetap
         let bentuk = b.waktu_ekspor.bytes().map(|c| if c.is_ascii_digit() { b'0' } else { c }).collect::<Vec<_>>();
         if bentuk != b"0000-00-00T00:00" {
             return Err(format!("Waktu ekspor {nama} belum diisi"));
         }
-        let x = baca_untuk_tahun(&b.path, tahun).map_err(|g| format!("{nama}: {g}"))?;
+        let x = baca_untuk_tahun(&b.path, b.entri.as_deref(), tahun).map_err(|g| format!("{nama}: {g}"))?;
         tx.execute(
             "INSERT INTO unggahan_sipd (anggaran_id, kode_sub_kegiatan, uraian, nama_berkas, waktu_ekspor, total, isi_json)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
@@ -618,9 +643,61 @@ mod tests {
 
     fn unggah(conn: &Connection, nama: &str, waktu: &str, baris: &[BarisUji]) -> Hasil<usize> {
         let path = tulis(nama, SUB_A, "Rp 10.775,00", baris);
-        let hasil = simpan(conn, 1, &[BerkasInput { path: path.clone(), waktu_ekspor: waktu.into() }]);
+        let hasil = simpan(conn, 1, &[BerkasInput { path: path.clone(), entri: None, waktu_ekspor: waktu.into() }]);
         std::fs::remove_file(path).unwrap();
         hasil
+    }
+
+    /// ZIP seperti "Semua RKA Rincian Excel", dari pasangan nama dan berkas asalnya.
+    fn tulis_zip(nama: &str, isi: &[(&str, Option<&str>)]) -> String {
+        use std::io::Write;
+        let path = std::env::temp_dir().join(format!("aerarium-ekspor-{}-{nama}.zip", std::process::id()));
+        let mut zip = zip::ZipWriter::new(std::fs::File::create(&path).unwrap());
+        let opsi = zip::write::SimpleFileOptions::default();
+        zip.add_directory("RKA/", opsi).unwrap();
+        for (nama, asal) in isi {
+            zip.start_file(*nama, opsi).unwrap();
+            zip.write_all(&asal.map_or(b"x".to_vec(), |a| std::fs::read(a).unwrap())).unwrap();
+        }
+        zip.finish().unwrap();
+        path.to_string_lossy().into_owned()
+    }
+
+    #[test]
+    fn zip_dibaca_per_berkas_dan_yang_ditolak_tetap_terlihat() {
+        let conn = db();
+        let a = tulis("zip-a", SUB_A, "Rp 10.775,00", &contoh());
+        let b = tulis("zip-b", "1.01.01.2.01.0002", "Rp 10.775,00", &contoh());
+        let zip = tulis_zip("campur", &[
+            ("RKA/A.xlsx", Some(&a)), ("RKA/B.XLSX", Some(&b)), ("RKA/C.xlsx", Some(&a)),
+            ("RKA/Rusak.xlsx", None), ("RKA/Sampul.pdf", None), ("__MACOSX/RKA/._A.xlsx", None),
+        ]);
+        let hasil = periksa(&conn, 1, &[zip.clone()]).unwrap();
+        let galat = |i: usize| hasil[i].galat.clone().unwrap_or_default();
+        assert_eq!(hasil.iter().map(|p| p.nama.as_str()).collect::<Vec<_>>(), ["A.xlsx", "B.XLSX", "C.xlsx", "Rusak.xlsx", "Sampul.pdf"]);
+        assert_eq!((hasil[0].jumlah_item, galat(0), galat(1)), (5, String::new(), String::new()));
+        assert!(galat(2).contains("A.xlsx") && galat(3).contains("tidak bisa dibuka") && galat(4).contains("Bukan berkas Excel"));
+
+        let baik = |p: &PeriksaBerkas| BerkasInput { path: p.path.clone(), entri: p.entri.clone(), waktu_ekspor: "2030-01-02T10:00".into() };
+        let masukan: Vec<_> = hasil.iter().filter(|p| p.galat.is_none()).map(baik).collect();
+        assert_eq!(simpan(&conn, 1, &masukan).unwrap(), 2);
+        let h = cocok(&conn);
+        assert!(h.sub_kegiatan.iter().all(|s| s.total_sipd == Some(10_775.0)));
+        assert_eq!(h.sub_kegiatan[0].unggahan.as_ref().unwrap().nama_berkas, "A.xlsx");
+        [a, b, zip].iter().for_each(|p| std::fs::remove_file(p).unwrap());
+    }
+
+    #[test]
+    fn zip_tanpa_excel_atau_rusak_ditolak_utuh() {
+        let conn = db();
+        let pdf = tulis_zip("pdf", &[("RKA A.pdf", None), ("RKA B.pdf", None)]);
+        let rusak = tulis_zip("rusak", &[("A.xlsx", None)]);
+        std::fs::write(&rusak, b"PK terpotong").unwrap();
+        let hasil = periksa(&conn, 1, &[pdf.clone(), rusak.clone()]).unwrap();
+        assert_eq!(hasil.len(), 2);
+        assert!(hasil[0].galat.as_ref().unwrap().contains("tidak berisi Excel"));
+        assert!(hasil[1].galat.as_ref().unwrap().contains("ZIP tidak bisa dibuka"));
+        [pdf, rusak].iter().for_each(|p| std::fs::remove_file(p).unwrap());
     }
 
     fn cocok(conn: &Connection) -> HasilCocok {
@@ -707,7 +784,7 @@ mod tests {
         let p = periksa(&conn, 1, &[baik.clone(), salah.clone()]).unwrap();
         assert_eq!((p[0].jumlah_item, p[0].total, p[0].galat.is_none(), p[0].diubah.is_some()), (5, 10_775.0, true, true));
         assert!(p[1].galat.is_some());
-        let input = |path: &String, waktu: &str| BerkasInput { path: path.clone(), waktu_ekspor: waktu.into() };
+        let input = |path: &String, waktu: &str| BerkasInput { path: path.clone(), entri: None, waktu_ekspor: waktu.into() };
         assert!(simpan(&conn, 1, &[input(&baik, "2030-01-01T10:00"), input(&salah, "2030-01-01T10:00")]).is_err());
         assert!(simpan(&conn, 1, &[input(&baik, "")]).unwrap_err().contains("Waktu ekspor"));
         conn.execute("UPDATE tahun_anggaran SET tahun = 2031", []).unwrap();

@@ -252,7 +252,7 @@ Status: 📋
 Status: 🚧
 
 Sudah ada (menu Penyusunan → Cocokkan SIPD):
-- Unggah ekspor Excel RKA-Belanja SIPD per sub kegiatan. Berkas ditolak bila ada jumlah yang tidak cocok
+- Unggah ekspor Excel RKA-Belanja SIPD per sub kegiatan, atau ZIP "Semua RKA Rincian Excel" sekaligus. Berkas ditolak bila ada jumlah yang tidak cocok
 - Tiap item berstatus Belum diinput, Berbeda, Hanya di SIPD, atau Selesai, beserta isian yang berbeda
 - Cek cepat dari batasan pagu dan total rincian di SIPD tanpa mengunggah berkas
 - Ekspor disimpan terpisah dan tidak mengubah rencana

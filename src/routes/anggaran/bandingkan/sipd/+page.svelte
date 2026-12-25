@@ -15,7 +15,7 @@
   import InputRupiah from "$lib/components/InputRupiah.svelte";
 
   interface Berkas {
-    path: string; nama: string; diubah: number | null;
+    path: string; entri: string | null; nama: string; diubah: number | null;
     kode: string; uraian: string; total: number; jumlah_item: number;
     tersimpan: string | null; galat: string | null;
   }
@@ -32,7 +32,10 @@
   let terbuka = $state<Set<string>>(new Set());
   let saring = $state<"perlu" | Status | "diketik" | "tanpa_data">("perlu");
 
-  let berkas = $state<(Berkas & { waktu: string })[] | null>(null);
+  /** Satu berkas pilihan: sebuah Excel, atau ZIP berisi banyak. Waktunya satu untuk seisi berkas. */
+  interface Pilihan { path: string; nama: string; zip: boolean; waktu: string; isi: Berkas[] }
+  let berkas = $state<Pilihan[] | null>(null);
+  let memeriksa = $state(false);
   let menyimpan = $state(false);
 
   let batasan = $state("");
@@ -68,24 +71,44 @@
 
   // ─── Unggah
   async function pilihBerkas() {
+    memeriksa = true;
     try {
       const { open } = await import("@tauri-apps/plugin-dialog");
-      const paths = await open({ multiple: true, filters: [{ name: "Excel SIPD", extensions: ["xlsx"] }] });
+      const paths = await open({ multiple: true, filters: [{ name: "Excel atau ZIP SIPD", extensions: ["xlsx", "zip"] }] });
       if (!paths?.length) return;
       const periksa = await invoke<Berkas[]>("periksa_ekspor_sipd", { anggaranId, paths });
-      berkas = periksa.map(b => ({ ...b, waktu: b.diubah === null ? "" : isianWaktu(b.diubah) }));
+      const grup: Pilihan[] = [];
+      for (const b of periksa) {
+        let g = grup.find(g => g.path === b.path);
+        if (!g) {
+          g = {
+            path: b.path, nama: b.path.split(/[\\/]/).at(-1)!, zip: b.entri !== null,
+            waktu: b.diubah === null ? "" : isianWaktu(b.diubah), isi: [],
+          };
+          grup.push(g);
+        }
+        g.isi.push(b);
+      }
+      // Di ZIP, program penunjang bernama X.XX sehingga urutannya paling belakang
+      for (const g of grup) g.isi.sort((a, b) => a.kode.localeCompare(b.kode));
+      berkas = grup;
     } catch (e) {
       toast.error(String(e), 10000);
+    } finally {
+      memeriksa = false;
     }
   }
 
-  let berkasBaik = $derived((berkas ?? []).filter(b => !b.galat));
+  const baik = (g: Pilihan) => g.isi.filter(b => !b.galat);
+  const ditolak = (g: Pilihan) => g.isi.filter(b => b.galat);
+  const lebihLama = (g: Pilihan, b: Berkas) => !!b.tersimpan && !!g.waktu && g.waktu < b.tersimpan;
+  let berkasBaik = $derived((berkas ?? []).flatMap(g => baik(g).map(b => ({ ...b, waktu: g.waktu }))));
 
   async function simpan() {
     menyimpan = true;
     try {
       const n = await invoke<number>("simpan_ekspor_sipd", {
-        anggaranId, berkas: berkasBaik.map(b => ({ path: b.path, waktu_ekspor: b.waktu })),
+        anggaranId, berkas: berkasBaik.map(b => ({ path: b.path, entri: b.entri, waktu_ekspor: b.waktu })),
       });
       const kode = berkasBaik.map(b => b.kode);
       berkas = null;
@@ -228,7 +251,7 @@
         {#each pilihan.filter(p => p.kunci !== kunciRencana) as p (p.kunci)}<option value={p.kunci}>Sama dengan {p.label}</option>{/each}
       </select>
     </div>
-    <button class="btn btn-primary" onclick={pilihBerkas}>Unggah ekspor SIPD</button>
+    <button class="btn btn-primary" onclick={pilihBerkas} disabled={memeriksa}>{memeriksa ? "Memeriksa..." : "Unggah ekspor SIPD"}</button>
   </div>
 
   {#if hasil}
@@ -258,7 +281,7 @@
     {#if berdata.length === 0}
       <div class="card" style="padding:40px; text-align:center; font-size:13px; color:var(--text-2);">
         <p style="margin-bottom:4px;">Belum ada ekspor SIPD untuk tahun {tahun}.</p>
-        <p>Di SIPD, unduh Excel RKA-Belanja sub kegiatan yang ingin dicek, lalu unggah di sini. Boleh beberapa sekaligus.</p>
+        <p>Di SIPD, buka Sub Kegiatan Belanja, pilih Cetak RKA lalu Semua RKA Rincian Excel (ZIP), dan unggah ZIP-nya di sini tanpa diekstrak. Excel per sub kegiatan juga bisa.</p>
         {#if pilihan.length > 1}<p>Atau pilih rekam yang isinya sama dengan SIPD sekarang di isian atas.</p>{/if}
       </div>
     {:else}
@@ -344,27 +367,51 @@
     Rencana tidak berubah. Waktu ekspor diisi dari waktu berkas; ubah bila tidak tepat, karena yang dipakai adalah ekspor terbaru.
   </p>
   <div style="display:flex; flex-direction:column; gap:8px; margin-bottom:16px;">
-    {#each berkas ?? [] as b (b.path)}
-      <div class="card" style="padding:12px 14px; {b.galat ? 'border-color:var(--danger);' : ''}">
-        {#if b.galat}
-          <div class="uraian">{b.nama}</div>
-          <div style="font-size:12px; color:var(--danger);">Tidak disimpan. {b.galat}</div>
-        {:else}
-          <div style="display:flex; gap:16px; align-items:flex-start;">
-            <div style="flex:1; min-width:0;">
-              <div class="kode">{b.kode}</div>
-              <div class="uraian">{b.uraian}</div>
-              <div class="kecil">{b.jumlah_item} item, {formatRp(b.total)}. Semua jumlahnya cocok.</div>
-              {#if b.tersimpan && b.waktu && b.waktu < b.tersimpan}
-                <div class="beda">Lebih lama dari ekspor yang sudah ada ({tulisWaktu(b.tersimpan)}), jadi tidak akan dipakai.</div>
-              {/if}
-            </div>
+    {#each berkas ?? [] as g (g.path)}
+      {@const terbaca = baik(g)}
+      {@const lama = terbaca.filter(b => lebihLama(g, b)).length}
+      <div class="card" style="padding:12px 14px; {terbaca.length ? '' : 'border-color:var(--danger);'}">
+        <div style="display:flex; gap:16px; align-items:flex-start;">
+          <div style="flex:1; min-width:0;">
+            {#if g.zip && terbaca.length}
+              <div class="uraian">{g.nama}</div>
+              <div class="kecil">
+                {terbaca.length} sub kegiatan, {terbaca.reduce((n, b) => n + b.jumlah_item, 0)} item, {formatRp(terbaca.reduce((n, b) => n + b.total, 0))}. Semua jumlahnya cocok.
+              </div>
+              {#if lama}<div class="beda">{lama} sub kegiatan sudah punya ekspor yang lebih baru, jadi yang ini tidak akan dipakai.</div>{/if}
+            {:else if terbaca.length}
+              <div class="kode">{terbaca[0].kode}</div>
+              <div class="uraian">{terbaca[0].uraian}</div>
+              <div class="kecil">{terbaca[0].jumlah_item} item, {formatRp(terbaca[0].total)}. Semua jumlahnya cocok.</div>
+              {#if lama}<div class="beda">Lebih lama dari ekspor yang sudah ada ({tulisWaktu(terbaca[0].tersimpan!)}), jadi tidak akan dipakai.</div>{/if}
+            {:else}
+              <div class="uraian">{g.nama}</div>
+            {/if}
+          </div>
+          {#if terbaca.length}
             <label style="flex:0 0 210px;">
               <span class="label" style="display:block; margin-bottom:4px;">Waktu ekspor</span>
-              <input class="input" type="datetime-local" bind:value={b.waktu} />
-              {#if b.waktu}<span class="kecil">{tulisWaktu(b.waktu)}</span>{/if}
+              <input class="input" type="datetime-local" bind:value={g.waktu} />
+              {#if g.waktu}<span class="kecil">{tulisWaktu(g.waktu)}</span>{/if}
             </label>
-          </div>
+          {/if}
+        </div>
+        {#if g.zip && ditolak(g).length}
+          <div class="tolak" style="margin-top:8px; font-weight:600;">{ditolak(g).length} berkas di ZIP ini tidak disimpan:</div>
+        {/if}
+        {#each ditolak(g) as b}
+          <div class="tolak">{g.zip ? `${b.nama}: ` : "Tidak disimpan. "}{b.galat}</div>
+        {/each}
+        {#if g.zip && terbaca.length}
+          <details>
+            <summary class="kecil">Lihat sub kegiatannya</summary>
+            {#each terbaca as b (b.entri)}
+              <div class="isi-zip">
+                <span><span class="kode">{b.kode}</span> {b.uraian}</span>
+                <span class="angka">{formatRp(b.total)}</span>
+              </div>
+            {/each}
+          </details>
         {/if}
       </div>
     {/each}
@@ -409,6 +456,11 @@
   .rekening { padding: 6px 14px 6px 34px; border-top: 1px solid var(--border); background: var(--surface-2); font-size: 11px; font-weight: 600; color: var(--text-2); }
   .uraian { font-size: 12px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
   .beda { font-size: 11px; color: var(--warning); }
+  .tolak { font-size: 12px; color: var(--danger); overflow-wrap: anywhere; }
+  details { margin-top: 8px; }
+  summary { cursor: pointer; }
+  .isi-zip { display: flex; justify-content: space-between; gap: 16px; padding: 4px 0; font-size: 12px; }
+  .isi-zip .angka { flex: 0 0 auto; }
   .kosong { padding: 16px 34px; border-top: 1px solid var(--border); font-size: 12px; color: var(--text-2); }
   .kaki { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 14px 8px 34px; border-top: 1px solid var(--border); }
 </style>

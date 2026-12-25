@@ -1,9 +1,13 @@
 //! Baca ekspor Excel "RKA-Belanja SKPD" dari SIPD, satu sub kegiatan per berkas.
+//! Berkasnya bisa berdiri sendiri, atau terkumpul di ZIP dari "Semua RKA Rincian Excel".
 //!
 //! Berkas ditolak bila ada satu saja jumlah yang tidak cocok, atau baris yang tidak
 //! dikenali, supaya hasil pencocokan tidak pernah didasarkan pada isi yang terpotong.
 
-use calamine::{open_workbook, Data, DataType, Range, Reader, Xlsx};
+use std::fs::File;
+use std::io::{BufReader, Cursor, Read, Seek};
+
+use calamine::{Data, DataType, Range, Reader, Xlsx};
 
 use super::impor_pagu::baca_rupiah;
 use super::impor_rincian::{Item, Kelompok, Keterangan, Rekening, Sub};
@@ -28,8 +32,54 @@ const HARGA: u32 = 4;
 const PPN: u32 = 5;
 const JUMLAH: u32 = 6;
 
-pub(super) fn baca(path: &str) -> Result<Ekspor, String> {
-    let mut buku: Xlsx<_> = open_workbook(path).map_err(|e| format!("Berkas tidak bisa dibuka: {e}"))?;
+/// Jauh di atas ukuran ekspor yang wajar, supaya ZIP yang rusak tidak menghabiskan memori.
+const UKURAN_MAKS: u64 = 50 * 1024 * 1024;
+
+fn buka(path: &str) -> Result<BufReader<File>, String> {
+    File::open(path).map(BufReader::new).map_err(|e| format!("Berkas tidak bisa dibuka: {e}"))
+}
+
+fn buka_zip(path: &str) -> Result<zip::ZipArchive<BufReader<File>>, String> {
+    zip::ZipArchive::new(buka(path)?).map_err(|e| format!("ZIP tidak bisa dibuka, mungkin unduhannya terputus: {e}"))
+}
+
+/// Semua berkas di dalam ZIP, termasuk yang bukan Excel, supaya tidak ada yang terlewat diam-diam.
+pub(super) fn isi_zip(path: &str) -> Result<Vec<String>, String> {
+    let zip = buka_zip(path)?;
+    let mut nama: Vec<String> = zip.file_names()
+        // Folder, dan berkas bayangan yang ditambahkan macOS
+        .filter(|n| !n.ends_with(['/', '\\']) && !n.starts_with("__MACOSX/"))
+        .map(String::from)
+        .collect();
+    nama.sort();
+    if !nama.iter().any(|n| berakhiran(n, "xlsx")) {
+        return Err("ZIP ini tidak berisi Excel. Di SIPD, pilih Cetak RKA > Semua RKA Rincian Excel (ZIP)".into());
+    }
+    Ok(nama)
+}
+
+pub(super) fn berakhiran(nama: &str, akhiran: &str) -> bool {
+    std::path::Path::new(nama).extension().is_some_and(|a| a.eq_ignore_ascii_case(akhiran))
+}
+
+/// Baca satu ekspor. `entri` adalah namanya di dalam ZIP, bila `path` menunjuk ke ZIP.
+pub(super) fn baca(path: &str, entri: Option<&str>) -> Result<Ekspor, String> {
+    let Some(entri) = entri else { return baca_buku(buka(path)?) };
+    if !berakhiran(entri, "xlsx") {
+        return Err("Bukan berkas Excel (.xlsx)".into());
+    }
+    let mut zip = buka_zip(path)?;
+    let berkas = zip.by_name(entri).map_err(|e| format!("Berkas di dalam ZIP tidak bisa dibuka: {e}"))?;
+    let mut isi = Vec::new();
+    berkas.take(UKURAN_MAKS + 1).read_to_end(&mut isi).map_err(|e| format!("Berkas di dalam ZIP rusak: {e}"))?;
+    if isi.len() as u64 > UKURAN_MAKS {
+        return Err("Berkas terlalu besar untuk ekspor satu sub kegiatan".into());
+    }
+    baca_buku(Cursor::new(isi))
+}
+
+fn baca_buku<R: Read + Seek>(sumber: R) -> Result<Ekspor, String> {
+    let mut buku = Xlsx::new(sumber).map_err(|e| format!("Berkas tidak bisa dibuka: {e}"))?;
     let mut lembar: Vec<Range<Data>> =
         buku.worksheets().into_iter().map(|(_, r)| r).filter(|r| !r.is_empty()).collect();
     match lembar.len() {
@@ -305,7 +355,7 @@ pub(super) mod tests {
 
     fn baca_uji(nama: &str, alokasi: &str, baris: &[Baris]) -> Result<Ekspor, String> {
         let path = tulis(nama, "1.01.01.2.01.0001", alokasi, baris);
-        let hasil = baca(&path);
+        let hasil = baca(&path, None);
         std::fs::remove_file(path).unwrap();
         hasil
     }

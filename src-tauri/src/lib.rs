@@ -916,13 +916,13 @@ fn pasang_bidang(kode_sub: Vec<String>, bidang_id: Option<i64>) -> Result<(), St
     commands::bidang::pasang(&conn, &kode_sub, bidang_id)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn periksa_ekspor_sipd(anggaran_id: i64, paths: Vec<String>) -> Result<Vec<commands::cocokkan_sipd::PeriksaBerkas>, String> {
     let conn = db::init_db().map_err(|e| e.to_string())?;
     commands::cocokkan_sipd::periksa(&conn, anggaran_id, &paths)
 }
 
-#[tauri::command]
+#[tauri::command(async)]
 fn simpan_ekspor_sipd(anggaran_id: i64, berkas: Vec<commands::cocokkan_sipd::BerkasInput>) -> Result<usize, String> {
     let conn = db::init_db().map_err(|e| e.to_string())?;
     commands::cocokkan_sipd::simpan(&conn, anggaran_id, &berkas)
