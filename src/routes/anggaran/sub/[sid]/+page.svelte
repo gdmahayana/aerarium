@@ -128,6 +128,8 @@
   let rekeningItem = $state<RincianRekening | null>(null);
   let shsItem = $state<ShsDipakai | null>(null);
   let shsEdit = $state<ShsDipakai | null>(null);
+  /** Isian yang tertimpa saat memilih SHS, belum disimpan */
+  let tertimpaShs = $state<string[]>([]);
   let totalSebelumEdit = $state(0);
   let tahunAktifId = $state(0);
   let bebasShs = $state(false);
@@ -294,7 +296,7 @@
   }
 
   function pilihShsEdit(shs: Shs) {
-    isiDariShs(fEdit, shs, shsEdit);
+    tertimpaShs = isiDariShs(fEdit, shs, shsEdit);
     shsEdit = shs;
   }
 
@@ -426,6 +428,7 @@
     editItemId = item.id;
     rekeningItem = rek;
     shsEdit = shsDari(item);
+    tertimpaShs = [];
     totalSebelumEdit = totalItemCalc(item);
     koefCountEdit = item.koef4 ? 4 : item.koef3 ? 3 : item.koef2 ? 2 : 1;
     fEdit = {
@@ -624,6 +627,11 @@
       <div style="display:flex; flex-direction:column; gap:14px;">
         {#if !rekeningItem?.gaji && !bebasShs}
           <PilihShs tahunId={tahunAktifId} rekening={rekeningItem?.rekening_kode ?? null} dipakai={shsEdit} usulan={fEdit.uraian} onpilih={pilihShsEdit} onlepas={() => shsEdit = null} />
+          {#if tertimpaShs.length}
+            <div style="font-size:12px; color:var(--warning);">
+              Mengikuti SHS yang dipilih: {tertimpaShs.join(", ")}. Batalkan bila item ini seharusnya tetap seperti semula.
+            </div>
+          {/if}
         {/if}
         <div>
           <div class="label" style="margin-bottom:6px;">Komponen <span style="color:var(--accent);">*</span></div>

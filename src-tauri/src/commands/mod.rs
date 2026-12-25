@@ -2,6 +2,7 @@ pub mod tahun_anggaran;
 pub mod anggaran;
 pub mod anggaran_kas;
 pub mod ancer_ancer;
+pub mod anggap_sama;
 pub mod kegiatan;
 pub mod rincian;
 pub mod export;

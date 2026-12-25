@@ -6,7 +6,8 @@
   import { tulisAngka } from "$lib/angka";
   import { salin } from "$lib/salin";
   import { muatPilihanSumber } from "$lib/sumber";
-  import { cocokkanSipd, isianWaktu, pengaruh, tulisSelisih, tulisWaktu, type ItemSipd, type SubSipd } from "$lib/sipd";
+  import AnggapSama from "$lib/components/AnggapSama.svelte";
+  import { cocokkanSipd, isianWaktu, kecilItem, pengaruh, tulisSelisih, tulisWaktu, type ItemSipd, type SubSipd } from "$lib/sipd";
 
   interface Props {
     /** Kunci kondisi yang akan diketik ke SIPD */
@@ -39,7 +40,7 @@
   let sembunyikan = $state(false);
   let menyimpan = $state("");
 
-  onMount(async () => {
+  async function muat() {
     try {
       const data = await muatPilihanSumber();
       if (!data) return;
@@ -64,11 +65,13 @@
     } finally {
       loading = false;
     }
-  });
+  }
+  onMount(muat);
 
   let semua = $derived(daftar.flatMap(d => d.item));
   const beres = (i: ItemSipd) => i.diketik || i.terlihat;
   let sisa = $derived(semua.filter(i => !beres(i)));
+  let semuaKecil = $derived(sisa.flatMap(kecilItem));
   let jumlahTerlihat = $derived(semua.filter(i => i.terlihat).length);
   let kurang = $derived(sisa.map(pengaruh).filter(n => n < 0).reduce((a, b) => a + b, 0));
   let tambah = $derived(sisa.map(pengaruh).filter(n => n > 0).reduce((a, b) => a + b, 0));
@@ -190,6 +193,7 @@
               {#if !beres(i)}
                 {#if i.tanda_gugur}<div class="catatan">Pernah ditandai sudah diketik, tetapi ekspor sesudahnya belum menunjukkannya. Periksa lagi di SIPD.</div>{/if}
                 {#if i.dugaan}<div class="catatan">Dipasangkan karena mirip. Periksa apakah memang item yang sama di SIPD.</div>{/if}
+                {#if anggaranId !== null}<AnggapSama {anggaranId} kecil={kecilItem(i)} semua={semuaKecil} onubah={muat} />{/if}
                 {#if i.rencana}
                   <dl>
                     {#each isian(i) as f}

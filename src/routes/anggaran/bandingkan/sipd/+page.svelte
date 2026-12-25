@@ -8,9 +8,10 @@
   import { tulisAngka } from "$lib/angka";
   import { muatPilihanSumber, type PilihanSumber } from "$lib/sumber";
   import {
-    cocokkanSipd, isianWaktu, tulisSelisih as selisih, tulisWaktu,
+    cocokkanSipd, isianWaktu, kecilItem, tulisSelisih as selisih, tulisWaktu,
     type HasilSipd as Hasil, type ItemSipd as Item, type SisiSipd as Sisi, type StatusSipd as Status, type SubSipd as Sub,
   } from "$lib/sipd";
+  import AnggapSama from "$lib/components/AnggapSama.svelte";
   import Modal from "$lib/components/Modal.svelte";
   import InputRupiah from "$lib/components/InputRupiah.svelte";
 
@@ -30,7 +31,7 @@
   let kunciDasar = $state("");
   let hasil = $state<Hasil | null>(null);
   let terbuka = $state<Set<string>>(new Set());
-  let saring = $state<"perlu" | Status | "diketik" | "tanpa_data">("perlu");
+  let saring = $state<"perlu" | Status | "diketik" | "dianggap" | "tanpa_data">("perlu");
 
   /** Satu berkas pilihan: sebuah Excel, atau ZIP berisi banyak. Waktunya satu untuk seisi berkas. */
   interface Pilihan { path: string; nama: string; zip: boolean; waktu: string; isi: Berkas[] }
@@ -154,6 +155,7 @@
   let tanpaData = $derived(semua.filter(s => s.total_sipd === null));
   let semuaItem = $derived(berdata.flatMap(s => s.item));
   const perlu = (i: Item) => i.status !== "selesai" && !i.diketik;
+  let semuaKecil = $derived(semuaItem.filter(perlu).flatMap(kecilItem));
   const hitung = (item: Item[], st: Status) => item.filter(i => i.status === st && !i.diketik).length;
   const alamat = $derived(`rencana=${kunciRencana}&dasar=${kunciDasar}`);
 
@@ -161,11 +163,12 @@
     { kunci: "perlu" as const, label: "Perlu dikerjakan", jumlah: semuaItem.filter(perlu).length },
     ...(Object.keys(STATUS) as Status[]).map(k => ({ kunci: k, label: STATUS[k].label, jumlah: hitung(semuaItem, k) })),
     { kunci: "diketik" as const, label: "Sudah diketik", jumlah: semuaItem.filter(i => i.diketik).length },
+    { kunci: "dianggap" as const, label: "Dianggap sama", jumlah: semuaItem.filter(i => i.dianggap.length).length },
     { kunci: "tanpa_data" as const, label: "Sub kegiatan belum ada data", jumlah: tanpaData.length },
   ]);
 
   const itemTampil = (s: Sub) =>
-    s.item.filter(i => saring === "perlu" ? perlu(i) : saring === "diketik" ? i.diketik : i.status === saring && !i.diketik);
+    s.item.filter(i => saring === "perlu" ? perlu(i) : saring === "diketik" ? i.diketik : saring === "dianggap" ? i.dianggap.length > 0 : i.status === saring && !i.diketik);
   let subTampil = $derived(
     saring === "tanpa_data" ? tanpaData : saring === "perlu" ? berdata.filter(s => s.unggahan || s.item.some(perlu)) : berdata.filter(s => itemTampil(s).length > 0),
   );
@@ -186,6 +189,8 @@
       .filter(([n]) => n);
     const diketik = s.item.filter(i => i.diketik).length;
     if (diketik) bagian.push([diketik, "sudah diketik"]);
+    const dianggap = s.item.filter(i => i.dianggap.length).length;
+    if (dianggap) bagian.push([dianggap, "dianggap sama"]);
     return bagian.length ? bagian.map(([n, l]) => `${n} ${l}`).join(", ") : `semua ${s.item.length} item selesai`;
   }
 
@@ -335,6 +340,11 @@
                       {#each i.beda as b}
                         <div class="beda">{b.isian}: di SIPD {b.sipd}, rencana <strong>{b.rencana}</strong></div>
                       {/each}
+                      {#if perlu(i)}<AnggapSama {anggaranId} kecil={kecilItem(i)} semua={semuaKecil} onubah={cocokkan} />{/if}
+                      {#if i.dianggap.length}
+                        {#each i.dianggap as k}<div class="kecil">Dianggap sama. {k.teks}</div>{/each}
+                        <AnggapSama {anggaranId} kecil={i.dianggap} batal onubah={cocokkan} />
+                      {/if}
                       {#if i.tanda_gugur}<div class="beda">Pernah ditandai sudah diketik, tetapi ekspor ini belum menunjukkannya.</div>{/if}
                       {#if i.dugaan}<div class="kecil">Dipasangkan karena mirip. Periksa apakah memang item yang sama.</div>{/if}
                     </div>

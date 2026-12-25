@@ -9,6 +9,7 @@ use std::collections::{HashMap, HashSet};
 use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 
+use super::anggap_sama::{rapat as kunci, teks_barang, AnggapSama, Kecil};
 use super::bandingkan::{angka, muat_sisi, Sumber};
 use super::ekspor_sipd;
 use super::impor_rincian::{cari_sumber_dana, Sub};
@@ -206,6 +207,8 @@ pub struct Beda {
     pub isian: &'static str,
     pub sipd: String,
     pub rencana: String,
+    /// Terisi bila perbedaan ini boleh dianggap sama
+    pub kecil: Option<Kecil>,
 }
 
 #[derive(Debug, Serialize)]
@@ -246,6 +249,8 @@ pub struct ItemCocok {
     pub rencana: Option<SisiItem>,
     pub sipd: Option<SisiItem>,
     pub beda: Vec<Beda>,
+    /// Perbedaan yang sudah dikonfirmasi sama
+    pub dianggap: Vec<Kecil>,
 }
 
 #[derive(Debug, Serialize)]
@@ -297,12 +302,6 @@ struct Baris {
     total: f64,
 }
 
-/// SIPD menulis "-" untuk isian kosong. Spasi diabaikan karena RKA PDF, asal rencana yang
-/// diimpor, bisa menambah spasi di tempat barisnya terpotong, dan satuan SIPD memakai "Orang / Hari".
-fn kunci(s: &str) -> String {
-    Some(s.split_whitespace().collect::<String>().to_lowercase()).filter(|s| s != "-").unwrap_or_default()
-}
-
 impl Baris {
     fn kunci_tempat(&self) -> String {
         [kunci_kode(&self.kode_rekening), self.kunci_dana.clone(), kunci(&self.kelompok), kunci(&self.keterangan)].join("\u{1}")
@@ -321,6 +320,17 @@ impl Baris {
     fn kunci_item(&self) -> String {
         let spesifikasi = if self.gaji() { String::new() } else { kunci(&self.spesifikasi) };
         format!("{}\u{1}{spesifikasi}", self.kunci_uraian())
+    }
+
+    /// Seperti `kunci_item`, untuk memasangkan. `kunci_item` ikut membentuk kunci tanda "sudah
+    /// diketik", jadi bentuknya tidak boleh berubah.
+    fn kunci_barang(&self) -> String {
+        let barang = if self.gaji() { String::new() } else { teks_barang(&self.uraian, &self.spesifikasi).to_lowercase() };
+        format!("{}\u{1}{barang}", kunci_kode(&self.kode_rekening))
+    }
+
+    fn kunci_letak(&self) -> String {
+        format!("{}\u{1}{}", self.kunci_tempat(), self.kunci_barang())
     }
 
     fn kunci_penuh(&self) -> String {
@@ -355,11 +365,11 @@ struct Pasangan {
 fn pasangkan(rencana: &[Baris], sipd: &[Baris]) -> Vec<Pasangan> {
     type Kunci = fn(&Baris) -> String;
     let langkah: [(Kunci, bool, bool); 6] = [
-        (|b| b.kunci_penuh() + "\u{1}" + &b.kunci_nilai(), false, false),
-        (Baris::kunci_penuh, false, false),
+        (|b| b.kunci_letak() + "\u{1}" + &b.kunci_nilai(), false, false),
+        (Baris::kunci_letak, false, false),
         // Item yang dipindah ke kelompok atau keterangan lain
-        (|b| b.kunci_item() + "\u{1}" + &b.kunci_nilai(), false, false),
-        (Baris::kunci_item, true, false),
+        (|b| b.kunci_barang() + "\u{1}" + &b.kunci_nilai(), false, false),
+        (Baris::kunci_barang, true, false),
         // Spesifikasinya diganti
         (Baris::kunci_uraian, true, true),
         // Uraiannya diganti. Tempat yang sama saja belum cukup: bisa jadi item lama dihapus dan
@@ -387,26 +397,34 @@ fn pasangkan(rencana: &[Baris], sipd: &[Baris]) -> Vec<Pasangan> {
     hasil
 }
 
-fn beda(r: &Baris, s: &Baris) -> Vec<Beda> {
+fn beda(kode_sub: &str, r: &Baris, s: &Baris) -> Vec<Beda> {
     let teks = |t: &str| if kunci(t).is_empty() { "(kosong)".to_string() } else { t.to_string() };
     let mut hasil = Vec::new();
-    let mut catat = |berbeda: bool, isian, sipd: String, rencana: String| {
+    let mut catat = |berbeda: bool, isian, sipd: String, rencana: String, kecil: Option<(&str, &str, &str)>| {
         if berbeda {
-            hasil.push(Beda { isian, sipd, rencana });
+            let kecil = kecil.map(|(nama, x, y)| {
+                Kecil::baru(kode_sub, &r.kode_rekening, nama, x, y, format!("{isian}: di SIPD {sipd}, rencana {rencana}"))
+            });
+            hasil.push(Beda { isian, sipd, rencana, kecil });
         }
     };
-    catat(r.kunci_dana != s.kunci_dana, "Sumber dana", teks(&s.sumber_dana), teks(&r.sumber_dana));
-    for (isian, x, y, dipakai) in [
-        ("Kelompok", &s.kelompok, &r.kelompok, true),
-        ("Keterangan", &s.keterangan, &r.keterangan, true),
-        ("Uraian", &s.uraian, &r.uraian, !r.gaji()),
-        ("Spesifikasi", &s.spesifikasi, &r.spesifikasi, !r.gaji()),
+    let barang = !r.gaji() && teks_barang(&r.uraian, &r.spesifikasi).to_lowercase() != teks_barang(&s.uraian, &s.spesifikasi).to_lowercase();
+    catat(r.kunci_dana != s.kunci_dana, "Sumber dana", teks(&s.sumber_dana), teks(&r.sumber_dana), None);
+    for (isian, nama, x, y, dipakai) in [
+        ("Kelompok", "kelompok", &s.kelompok, &r.kelompok, true),
+        ("Keterangan", "keterangan", &s.keterangan, &r.keterangan, true),
+        ("Uraian", "uraian", &s.uraian, &r.uraian, barang),
+        ("Spesifikasi", "spesifikasi", &s.spesifikasi, &r.spesifikasi, barang),
     ] {
-        catat(dipakai && kunci(x) != kunci(y), isian, teks(x), teks(y));
+        catat(dipakai && kunci(x) != kunci(y), isian, teks(x), teks(y), Some((nama, x, y)));
     }
-    catat(r.kunci_koef() != s.kunci_koef(), "Koefisien", s.koefisien(), r.koefisien());
-    catat((r.harga - s.harga).abs() > 1e-4, "Harga", angka(s.harga), angka(r.harga));
-    catat((r.ppn - s.ppn).abs() > 1e-4, "PPN", format!("{}%", angka(s.ppn)), format!("{}%", angka(r.ppn)));
+    // Koefisien hanya perbedaan kecil bila angkanya sama dan yang berbeda satuannya
+    let satuan = |b: &Baris| b.koef.iter().map(|(_, s)| s.as_str()).collect::<Vec<_>>().join("x");
+    let angka_sama = r.koef.len() == s.koef.len() && r.koef.iter().zip(&s.koef).all(|(x, y)| (x.0 - y.0).abs() < 1e-6);
+    let (x, y) = (satuan(s), satuan(r));
+    catat(r.kunci_koef() != s.kunci_koef(), "Koefisien", s.koefisien(), r.koefisien(), angka_sama.then_some(("satuan", &x, &y)));
+    catat((r.harga - s.harga).abs() > 1e-4, "Harga", angka(s.harga), angka(r.harga), None);
+    catat((r.ppn - s.ppn).abs() > 1e-4, "PPN", format!("{}%", angka(s.ppn)), format!("{}%", angka(r.ppn)), None);
     hasil
 }
 
@@ -416,6 +434,7 @@ struct Rujukan {
     shs: HashMap<i64, KodeShs>,
     /// Kunci item yang ditandai sudah diketik, dan waktu menandainya
     centang: HashMap<String, String>,
+    anggap: AnggapSama,
 }
 
 /// SIPD menyatukan barang, jasa, dan modal dalam satu pilihan. Untuk jenis belanja lain
@@ -444,7 +463,9 @@ fn cocokkan_sub(kode_sub: &str, rencana: &[Baris], sipd: &[Baris], sejak: &str, 
         .filter_map(|p| {
             let (r, s) = (p.rencana.map(|i| &rencana[i]), p.sipd.map(|i| &sipd[i]));
             let b = r.or(s)?;
-            let beda = r.zip(s).map(|(r, s)| beda(r, s)).unwrap_or_default();
+            let semua = r.zip(s).map(|(r, s)| beda(kode_sub, r, s)).unwrap_or_default();
+            let (dianggap, beda): (Vec<_>, Vec<_>) =
+                semua.into_iter().partition(|b| b.kecil.as_ref().is_some_and(|k| rujukan.anggap.berlaku(k)));
             let status = match (r, s) {
                 (Some(_), None) => Status::BelumDiinput,
                 (None, _) => Status::HanyaSipd,
@@ -459,6 +480,7 @@ fn cocokkan_sub(kode_sub: &str, rencana: &[Baris], sipd: &[Baris], sejak: &str, 
             let tanda = rujukan.centang.get(&kunci).filter(|_| status != Status::Selesai);
             Some(ItemCocok {
                 status, dugaan: p.dugaan, beda,
+                dianggap: dianggap.into_iter().filter_map(|b| b.kecil).collect(),
                 diketik: tanda.is_some_and(|w| w.as_str() >= sejak),
                 tanda_gugur: tanda.is_some_and(|w| w.as_str() < sejak),
                 terlihat: false,
@@ -483,7 +505,8 @@ fn tandai_terlihat(kode_sub: &str, rencana: &[Baris], awal: Option<&[Baris]>, it
     perubahan.retain(|i| i.status != Status::Selesai);
     let diubah: HashSet<&str> = perubahan.iter().map(|i| i.kunci.as_str()).collect();
     for i in item.iter_mut().filter(|i| i.status == Status::Selesai) {
-        i.terlihat = diubah.contains(i.kunci.as_str()) || rujukan.centang.contains_key(&i.kunci);
+        // Yang hanya dianggap sama belum tentu diubah di SIPD
+        i.terlihat = i.dianggap.is_empty() && (diubah.contains(i.kunci.as_str()) || rujukan.centang.contains_key(&i.kunci));
     }
     // Item yang nilainya sudah berubah tetapi masih ada di SIPD belum terhapus
     let letak = |i: &ItemCocok| (kunci_kode(&i.kode_rekening), kunci(&i.uraian), kunci(&i.spesifikasi));
@@ -571,7 +594,7 @@ pub fn cocokkan(conn: &Connection, sumber: &Sumber, dasar: Option<&Sumber>) -> H
         .and_then(|mut s| s.query_map([anggaran_id], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>())
         .map_err(e)?;
     let ids: HashSet<i64> = isi.semua_item().filter_map(|i| i.shs_id).collect();
-    let rujukan = Rujukan { kamus: Kamus::muat(conn).map_err(e)?, shs: kode_shs(conn, &ids).map_err(e)?, centang };
+    let rujukan = Rujukan { kamus: Kamus::muat(conn).map_err(e)?, shs: kode_shs(conn, &ids).map_err(e)?, centang, anggap: AnggapSama::muat(conn, anggaran_id).map_err(e)? };
 
     // Semua sub kegiatan yang disebut di rencana, ekspor, atau kondisi dasar
     #[derive(Default)]
@@ -784,7 +807,7 @@ mod tests {
             ("Pelatih senam", Status::Berbeda, true),
             ("Kertas", Status::HanyaSipd, false),
         ]);
-        assert_eq!(sub.item[0].beda, [Beda { isian: "Harga", sipd: "4.000".into(), rencana: "5.000".into() }]);
+        assert_eq!(sub.item[0].beda, [Beda { isian: "Harga", sipd: "4.000".into(), rencana: "5.000".into(), kecil: None }]);
         let pelatih = sub.item.iter().find(|i| i.dugaan).unwrap();
         assert_eq!(pelatih.beda.iter().map(|b| b.isian).collect::<Vec<_>>(), ["Uraian", "Koefisien"]);
         assert_eq!(pelatih.beda[1].rencana, "3 Orang/Hari x 12 Kali");
@@ -903,6 +926,27 @@ mod tests {
         let kunci = cocok(&conn).sub_kegiatan[0].item[0].kunci.clone();
         centang(&conn, 1, &kunci, Some("2030-01-02T09:00")).unwrap();
         assert_eq!(terlihat(None).0, ["Gaji Pokok"]);
+    }
+
+    #[test]
+    fn perbedaan_kecil_yang_dianggap_sama_hilang_sampai_nilainya_berubah() {
+        let conn = db();
+        unggah(&conn, "kecil", "2030-01-02T10:00", &contoh()).unwrap();
+        conn.execute("UPDATE rincian_item SET satuan = 'Lembar' WHERE id = 2", []).unwrap();
+        let kertas = |conn: &Connection| cocok(conn).sub_kegiatan[0].item.remove(1);
+        let k = kertas(&conn).beda[0].kecil.clone().unwrap();
+        super::super::anggap_sama::atur(&conn, 1, &[k.kunci.clone()], true).unwrap();
+        let i = kertas(&conn);
+        assert_eq!((i.status, i.beda.len(), i.dianggap.len(), i.terlihat), (Status::Selesai, 0, 1, false));
+
+        // Nominal tidak pernah ikut dianggap sama
+        conn.execute("UPDATE rincian_item SET volume = 9 WHERE id = 2", []).unwrap();
+        assert!(kertas(&conn).beda[0].kecil.is_none());
+        conn.execute("UPDATE rincian_item SET volume = 2, satuan = 'Dus' WHERE id = 2", []).unwrap();
+        assert_eq!(kertas(&conn).status, Status::Berbeda);
+        conn.execute("UPDATE rincian_item SET satuan = 'Lembar' WHERE id = 2", []).unwrap();
+        super::super::anggap_sama::atur(&conn, 1, &[k.kunci], false).unwrap();
+        assert_eq!(kertas(&conn).status, Status::Berbeda);
     }
 
     #[test]

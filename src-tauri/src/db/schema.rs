@@ -372,6 +372,16 @@ pub fn create_tables(conn: &Connection) -> Result<()> {
             FOREIGN KEY (anggaran_id) REFERENCES anggaran(id) ON DELETE CASCADE
         );
 
+        -- Perbedaan kecil yang dianggap sama. Kuncinya berisi kedua nilainya, supaya perbedaannya
+        -- muncul lagi begitu salah satunya berubah.
+        CREATE TABLE IF NOT EXISTS anggap_sama (
+            anggaran_id INTEGER NOT NULL,
+            kunci TEXT NOT NULL,
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            PRIMARY KEY (anggaran_id, kunci),
+            FOREIGN KEY (anggaran_id) REFERENCES anggaran(id) ON DELETE CASCADE
+        );
+
         -- Isian alat bantu gaji: jumlah per rekening, realisasinya, dan pengaturannya, tanpa data
         -- pegawai. Satu baris per anggaran dengan kode_sub_kegiatan kosong; yang berisi kode
         -- adalah isian lama yang tersimpan per sub kegiatan.
