@@ -140,12 +140,15 @@
   const perKegiatan = (sub: Laporan[]) => kelompokkan(sub, l => [l.kode_kegiatan, l.kegiatan]);
   const perBidang = (sub: Laporan[]) => kelompokkan(sub, l => ["", l.bidang ?? TANPA_BIDANG])
     .sort((a, b) => Number(a.uraian === TANPA_BIDANG) - Number(b.uraian === TANPA_BIDANG) || a.uraian.localeCompare(b.uraian));
+  const seluruhnya = (sub: Laporan[]) => kelompokkan(sub, () => ["", "Jumlah"]);
   interface Rekap extends Angka { kode: string; uraian: string; sub?: number; beda?: boolean; tanpaGaji?: Angka | null; }
   const rekap = $derived<Rekap[]>(tingkat === "sub" ? laporan : { bidang: perBidang, program: perProgram, kegiatan: perKegiatan }[tingkat](laporan));
   const rekapTampil = $derived.by(() => {
     const kata = cari.trim().toLowerCase();
     return rekap.filter(l => `${l.kode} ${l.uraian} ${perSub.get(l.kode)?.bidang ?? ""}`.toLowerCase().includes(kata));
   });
+  /** Jumlah seluruh OPD di baris terakhir, kecuali sedang mencari */
+  const barisRekap = $derived<Rekap[]>(cari.trim() ? rekapTampil : [...rekapTampil, ...seluruhnya(laporan)]);
   const tanpaFisik = $derived(data?.gabungan === "tidak" ? 0 : laporan.filter(l => l.fisik === null).length);
   const persenUang = (a: Angka) => a.realisasi !== null && a.pagu ? a.realisasi / a.pagu : null;
   const tulisAngka = (n: number | null) => n === null ? "-" : `${persenLaporan(n)}%`;
@@ -178,24 +181,25 @@
 
   function susunLaporan() {
     const digabung = data!.gabungan !== "tidak";
+    const jumlah = seluruhnya(laporan).flatMap(l => barisLaporan("opd", l));
     return {
       ...cetak, tahun: data!.tahun, bulan: Number(bulan), gabungan: digabung ? GABUNGAN[data!.gabungan].nama : null,
       catatan: [
         ...(data!.keuangan.length ? ["Realisasi keuangan menurut LPJ Fungsional SIPD."] : [`Realisasi keuangan belum ada karena LPJ ${namaBulan(Number(bulan))} belum diunggah.`]),
-        ...(digabung ? [`Fisik sub kegiatan digabung dari itemnya dengan cara ${GABUNGAN[data!.gabungan].nama.toLowerCase()}. Fisik kegiatan, program, dan bidang digabung dari sub kegiatannya dengan cara yang sama.`] : []),
+        ...(digabung ? [`Fisik sub kegiatan digabung dari itemnya dengan cara ${GABUNGAN[data!.gabungan].nama.toLowerCase()}. Fisik kegiatan, program, bidang, dan jumlahnya digabung dari sub kegiatannya dengan cara yang sama.`] : []),
         ...(tanpaFisik ? [`${tanpaFisik} sub kegiatan belum punya angka fisik, jadi tidak ikut digabung.`] : []),
         ...(lpjKurang.length && laporan.some(l => l.gaji) ? [`Fisik gaji belum lengkap karena LPJ ${lpjKurang.join(", ")} belum diunggah.`] : []),
       ],
-      baris: perProgram(laporan).flatMap(p => [
+      baris: [...perProgram(laporan).flatMap(p => [
         ...barisLaporan("program", p),
         ...perKegiatan(p.anggota).flatMap(k => [...barisLaporan("kegiatan", k), ...k.anggota.flatMap(s => barisLaporan("sub", s, s.item))]),
-      ]),
-      bidang: cetak!.bidang ? perBidang(laporan).flatMap(b => barisLaporan("bidang", { ...b, kode: String(b.sub) })) : [],
+      ]), ...jumlah],
+      bidang: cetak!.bidang ? [...perBidang(laporan).flatMap(b => barisLaporan("bidang", { ...b, kode: String(b.sub) })), ...jumlah] : [],
     };
   }
 
   /** Barisnya sendiri, lalu angkanya tanpa gaji bila ada */
-  function barisLaporan(tingkat: Tingkat, l: Rekap, item: ItemLaporan[] = []) {
+  function barisLaporan(tingkat: Tingkat | "opd", l: Rekap, item: ItemLaporan[] = []) {
     const isi = (tingkat: string, kode: string, uraian: string, a: Angka) =>
       ({ tingkat, kode, uraian, pagu: a.pagu, realisasi: a.realisasi, fisik: a.fisik, keterangan: tulisStatus(a.status).replace(" mulai", "") });
     return [{ ...isi(tingkat, l.kode, l.uraian, l), item }, ...(l.tanpaGaji ? [isi("tanpa_gaji", "", "Tanpa gaji", l.tanpaGaji)] : [])];
@@ -207,7 +211,7 @@
     const digabung = data?.gabungan !== "tidak";
     const baris = [
       ["Kode", TINGKAT[tingkat], "Pagu", "Realisasi keuangan", ...(digabung ? ["Fisik (%)"] : []), "Keuangan (%)", "Selesai", "Berjalan", "Belum mulai"],
-      ...rekapTampil.flatMap(l => [{ ...l }, ...(l.tanpaGaji ? [{ ...l.tanpaGaji, kode: "", uraian: `${l.uraian} (tanpa gaji)` }] : [])]).map(l => [
+      ...barisRekap.flatMap(l => [{ ...l }, ...(l.tanpaGaji ? [{ ...l.tanpaGaji, kode: "", uraian: `${l.uraian} (tanpa gaji)` }] : [])]).map(l => [
         l.kode, l.uraian, Math.round(l.pagu), l.realisasi === null ? "" : Math.round(l.realisasi), ...(digabung ? [tulis(l.fisik)] : []), tulis(persenUang(l)),
         l.status.selesai, l.status.berjalan, l.status.belum,
       ]),
@@ -343,7 +347,7 @@
       TPP dihitung menurut bagian TPP pada THR dan gaji ke-13 di sana. Kalau daerah tidak membayarnya, isi 0%.
     {:else if saringan === "sub"}
       {GABUNGAN[data.gabungan].arti}
-      {#if tingkat !== "sub" && data.gabungan !== "tidak"}Fisik tiap {TINGKAT[tingkat].toLowerCase()} digabung dari sub kegiatannya.{#if tanpaFisik} <span class="awas">{tanpaFisik} sub kegiatan belum punya angka fisik, jadi tidak ikut digabung.</span>{/if}{/if}
+      {#if data.gabungan !== "tidak"}{tingkat === "sub" ? "Fisik di baris Jumlah" : `Fisik tiap ${TINGKAT[tingkat].toLowerCase()} dan jumlahnya`} digabung dari sub kegiatannya.{#if tanpaFisik} <span class="awas">{tanpaFisik} sub kegiatan belum punya angka fisik, jadi tidak ikut digabung.</span>{/if}{/if}
       Item menurut {data.dasar}, dan keuangan menurut LPJ {namaBulan(Number(bulan))}{adaLpj ? "" : " yang belum diunggah"}.
       {#if lpjKurang.length && laporan.some(l => l.gaji)}<span class="awas">LPJ {lpjKurang.join(", ")} belum diunggah, jadi fisik gaji belum lengkap.</span>{/if}
     {:else}
@@ -370,8 +374,8 @@
       <table>
         <thead><tr><th>{TINGKAT[tingkat]}</th><th>Item</th><th class="kanan">Pagu</th>{#if data.gabungan !== "tidak"}<th class="kanan">Fisik</th>{/if}<th class="kanan">Keuangan</th></tr></thead>
         <tbody>
-          {#each rekapTampil as l (l.kode || l.uraian)}
-            <tr class:induk={l.tanpaGaji}>
+          {#each barisRekap as l (l.kode || l.uraian)}
+            <tr class:induk={l.tanpaGaji} class:jumlah={!l.kode && l.uraian === "Jumlah"}>
               <td>{#if l.kode}<span class="kode">{l.kode}</span><br />{/if}{l.uraian}{#if l.sub}<br /><span class="kecil">{l.sub} sub kegiatan</span>{/if}</td>
               <td class="status">{tulisStatus(l.status)}</td>
               <td class="kanan">{formatRp(l.pagu)}{#if l.beda}<br /><span class="kecil awas">Rincian berbeda dengan LPJ</span>{/if}</td>
@@ -526,6 +530,8 @@
   .gabungan { display: flex; align-items: flex-end; gap: 12px; margin-bottom: 10px; }
   .gabungan .aksi { margin-left: auto; }
   .induk td { border-bottom: none; }
+  .jumlah td { background: var(--surface-2); font-weight: 600; }
+  .jumlah .status, .jumlah .kecil { font-weight: 400; }
   .gabungan select { display: block; width: 200px; margin-top: 4px; }
   .cara { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
   .cari { width: 280px; margin-left: auto; }
