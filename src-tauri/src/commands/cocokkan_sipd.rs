@@ -134,6 +134,8 @@ struct Unggahan {
     isi_json: String,
     /// Ekspor yang lebih lama untuk sub kegiatan yang sama
     lebih_lama: usize,
+    /// Isi ekspor pertama, bila bukan ekspor ini
+    pertama: Option<String>,
 }
 
 /// Ekspor terbaru tiap sub kegiatan, menurut kunci kodenya.
@@ -144,14 +146,17 @@ fn unggahan_terbaru(conn: &Connection, anggaran_id: i64) -> Hasil<HashMap<String
         .and_then(|mut s| {
             s.query_map([anggaran_id], |r| Ok(Unggahan {
                 id: r.get(0)?, kode: r.get(1)?, uraian: r.get(2)?, nama_berkas: r.get(3)?,
-                waktu_ekspor: r.get(4)?, total: r.get(5)?, isi_json: r.get(6)?, lebih_lama: 0,
+                waktu_ekspor: r.get(4)?, total: r.get(5)?, isi_json: r.get(6)?, lebih_lama: 0, pertama: None,
             }))?.collect::<rusqlite::Result<Vec<_>>>()
         })
         .map_err(e)?;
     let mut hasil = HashMap::<String, Unggahan>::new();
     for mut u in semua {
         let kunci = kunci_kode(&u.kode);
-        u.lebih_lama = hasil.get(&kunci).map_or(0, |lama| lama.lebih_lama + 1);
+        if let Some(lama) = hasil.remove(&kunci) {
+            u.lebih_lama = lama.lebih_lama + 1;
+            u.pertama = lama.pertama.or(Some(lama.isi_json));
+        }
         hasil.insert(kunci, u);
     }
     Ok(hasil)
@@ -196,6 +201,10 @@ pub struct ItemCocok {
     pub kunci: String,
     /// Sudah ditandai diketik di SIPD, dan belum ada ekspor yang lebih baru
     pub diketik: bool,
+    /// Pernah ditandai diketik, tetapi ekspor sesudahnya belum menunjukkannya
+    pub tanda_gugur: bool,
+    /// Perubahan ini sudah terlihat di ekspor SIPD, jadi tidak perlu ditandai sendiri
+    pub terlihat: bool,
     /// Pilihan Objek Belanja di formulir SIPD, bila diketahui
     pub objek: Option<String>,
     /// Formulir gaji di SIPD tidak punya uraian dan spesifikasi
@@ -233,6 +242,8 @@ pub struct SubCocok {
     /// dengan SIPD; bila itu pun tidak ada, `total_sipd` kosong: belum diketahui.
     pub unggahan: Option<InfoUnggahan>,
     pub item: Vec<ItemCocok>,
+    /// Item yang harus dihapus dan sudah tidak ada lagi di ekspor
+    pub terhapus: Vec<ItemCocok>,
 }
 
 #[derive(Debug, Serialize)]
@@ -420,9 +431,12 @@ fn cocokkan_sub(kode_sub: &str, rencana: &[Baris], sipd: &[Baris], sejak: &str, 
             let ke = urutan.entry(dasar.clone()).or_insert(0);
             *ke += 1;
             let kunci = format!("{dasar}\u{1}{ke}");
+            let tanda = rujukan.centang.get(&kunci).filter(|_| status != Status::Selesai);
             Some(ItemCocok {
                 status, dugaan: p.dugaan, beda,
-                diketik: status != Status::Selesai && rujukan.centang.get(&kunci).is_some_and(|w| w.as_str() >= sejak),
+                diketik: tanda.is_some_and(|w| w.as_str() >= sejak),
+                tanda_gugur: tanda.is_some_and(|w| w.as_str() < sejak),
+                terlihat: false,
                 kunci,
                 objek: objek_sipd(&b.kode_rekening, &rujukan.kamus),
                 gaji: b.gaji(),
@@ -435,6 +449,25 @@ fn cocokkan_sub(kode_sub: &str, rencana: &[Baris], sipd: &[Baris], sejak: &str, 
             })
         })
         .collect()
+}
+
+/// Tandai item yang perubahannya sudah terlihat di ekspor, dan kembalikan penghapusan yang sudah
+/// terjadi. `awal`: isi SIPD sebelum diubah. Tanpa itu, hanya tanda diketik yang bisa dipastikan.
+fn tandai_terlihat(kode_sub: &str, rencana: &[Baris], awal: Option<&[Baris]>, item: &mut [ItemCocok], rujukan: &Rujukan) -> Vec<ItemCocok> {
+    let mut perubahan = awal.map(|a| cocokkan_sub(kode_sub, rencana, a, "", rujukan)).unwrap_or_default();
+    perubahan.retain(|i| i.status != Status::Selesai);
+    let diubah: HashSet<&str> = perubahan.iter().map(|i| i.kunci.as_str()).collect();
+    for i in item.iter_mut().filter(|i| i.status == Status::Selesai) {
+        i.terlihat = diubah.contains(i.kunci.as_str()) || rujukan.centang.contains_key(&i.kunci);
+    }
+    // Item yang nilainya sudah berubah tetapi masih ada di SIPD belum terhapus
+    let letak = |i: &ItemCocok| (kunci_kode(&i.kode_rekening), kunci(&i.uraian), kunci(&i.spesifikasi));
+    let masih_ada: HashSet<_> = item.iter().filter(|i| i.status == Status::HanyaSipd).map(letak).collect();
+    perubahan.retain(|i| i.status == Status::HanyaSipd && !masih_ada.contains(&letak(i)));
+    for i in &mut perubahan {
+        (i.terlihat, i.diketik) = (true, false);
+    }
+    perubahan
 }
 
 fn baris_rencana(sub: &IsiSubKegiatan, dana: &HashMap<i64, String>) -> Vec<Baris> {
@@ -544,9 +577,20 @@ pub fn cocokkan(conn: &Connection, sumber: &Sumber, dasar: Option<&Sumber>) -> H
             (None, Some(u)) => (u.kode.clone(), u.uraian.clone()),
             (None, None) => continue,
         };
+        // Isi SIPD sebelum diubah: kondisi yang dianggap sama, atau ekspor pertamanya
+        let awal = match (&k.unggahan, &isi_dasar) {
+            (Some(_), Some(_)) => Some(k.dasar.map(|s| baris_rencana(s, &dana)).unwrap_or_default()),
+            (Some(Unggahan { pertama: Some(json), .. }), None) => Some(baris_sipd(conn, tahun_id, &serde_json::from_str(json).map_err(e)?)?),
+            _ => None,
+        };
         let sejak = k.unggahan.as_ref().map_or("", |u| u.waktu_ekspor.as_str());
+        let mut item = sipd.as_ref().map(|s| cocokkan_sub(&kode, &rencana, s, sejak, &rujukan)).unwrap_or_default();
+        let terhapus = match k.unggahan {
+            Some(_) => tandai_terlihat(&kode, &rencana, awal.as_deref(), &mut item, &rujukan),
+            None => Vec::new(),
+        };
         hasil.push(SubCocok {
-            item: sipd.as_ref().map(|s| cocokkan_sub(&kode, &rencana, s, sejak, &rujukan)).unwrap_or_default(),
+            item, terhapus,
             kode, uraian,
             di_rencana: k.rencana.is_some(),
             total_rencana: rencana.iter().map(|b| b.total).sum(),
@@ -751,11 +795,48 @@ mod tests {
 
         // Ekspor sesudahnya masih berisi angka lama, berarti belum benar-benar masuk SIPD
         unggah(&conn, "centang2", "2030-01-02T11:00", &contoh()).unwrap();
-        assert!(!gaji(&conn).diketik);
+        assert!(!gaji(&conn).diketik && gaji(&conn).tanda_gugur);
         centang(&conn, 1, &kunci, Some("2030-01-02T11:30")).unwrap();
-        assert!(gaji(&conn).diketik);
+        assert!(gaji(&conn).diketik && !gaji(&conn).tanda_gugur);
         centang(&conn, 1, &kunci, None).unwrap();
         assert!(!gaji(&conn).diketik);
+    }
+
+    #[test]
+    fn perubahan_yang_sudah_ada_di_ekspor_terlihat() {
+        let conn = db();
+        // Isi SIPD semula: gaji masih 3.000, dan ada item yang harus dihapus
+        conn.execute_batch("
+            UPDATE rincian_item SET harga = 3000 WHERE id = 1;
+            INSERT INTO rincian_item (id, rincian_keterangan_id, uraian, satuan, volume, harga) VALUES (9, 2, 'Map', 'Buah', 1, 10);
+        ").unwrap();
+        let rekam = ruang_kerja::rekam(&conn, 1, Some("RKA".into())).unwrap();
+        conn.execute_batch("UPDATE rincian_item SET harga = 4000 WHERE id = 1; DELETE FROM rincian_item WHERE id = 9;").unwrap();
+        let terlihat = |dasar: Option<&Sumber>| {
+            let sub = cocokkan(&conn, &Sumber::Sekarang { anggaran_id: 1 }, dasar).unwrap().sub_kegiatan.remove(0);
+            let nama = |i: &[ItemCocok]| i.iter().filter(|i| i.terlihat).map(|i| i.uraian.clone()).collect::<Vec<_>>();
+            (nama(&sub.item), nama(&sub.terhapus))
+        };
+        let dasar = Sumber::Rekam { id: rekam };
+        assert_eq!(terlihat(Some(&dasar)), (vec![], vec![]));
+        unggah(&conn, "terlihat", "2030-01-02T10:00", &contoh()).unwrap();
+        assert_eq!(terlihat(Some(&dasar)), (vec!["Gaji Pokok".into()], vec!["Map".into()]));
+        // Tanpa keadaan semula, yang tidak pernah ditandai tidak bisa disebut baru diubah
+        assert_eq!(terlihat(None), (vec![], vec![]));
+        let kunci = cocok(&conn).sub_kegiatan[0].item[0].kunci.clone();
+        centang(&conn, 1, &kunci, Some("2030-01-02T09:00")).unwrap();
+        assert_eq!(terlihat(None).0, ["Gaji Pokok"]);
+    }
+
+    #[test]
+    fn ekspor_pertama_menjadi_keadaan_semula() {
+        let conn = db();
+        let mut lama = contoh();
+        lama[9].1 = "Kertas lama\nSpesifikasi : -";
+        unggah(&conn, "semula", "2030-01-01T10:00", &lama).unwrap();
+        unggah(&conn, "kini", "2030-01-02T10:00", &contoh()).unwrap();
+        let sub = &cocok(&conn).sub_kegiatan[0];
+        assert_eq!(sub.item.iter().filter(|i| i.terlihat).map(|i| i.uraian.as_str()).collect::<Vec<_>>(), ["kertas"]);
     }
 
     #[test]

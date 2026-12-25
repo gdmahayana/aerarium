@@ -267,7 +267,7 @@
           <button class="cip" class:aktif={saring === c.kunci} aria-pressed={saring === c.kunci}
             disabled={c.jumlah === 0 && saring !== c.kunci} onclick={() => saring = c.kunci}>{c.label} <span>{c.jumlah}</span></button>
         {/each}
-        {#if semuaItem.some(i => i.status !== "selesai")}
+        {#if semuaItem.some(i => i.status !== "selesai" || i.terlihat) || berdata.some(s => s.terhapus.length)}
           <a class="btn btn-ghost" style="font-size:12px; margin-left:auto;" href="/anggaran/bandingkan/sipd/input?{alamat}">Buka lembar input</a>
         {/if}
       </div>
@@ -312,11 +312,12 @@
                       {#each i.beda as b}
                         <div class="beda">{b.isian}: di SIPD {b.sipd}, rencana <strong>{b.rencana}</strong></div>
                       {/each}
+                      {#if i.tanda_gugur}<div class="beda">Pernah ditandai sudah diketik, tetapi ekspor ini belum menunjukkannya.</div>{/if}
                       {#if i.dugaan}<div class="kecil">Dipasangkan karena mirip. Periksa apakah memang item yang sama.</div>{/if}
                     </div>
                     <div class="angka">{@render nilai(i.sipd)}</div>
                     <div class="angka">{@render nilai(i.rencana)}</div>
-                    <div class="status" style="color:{i.diketik ? 'var(--text-3)' : STATUS[i.status].warna};">{i.diketik ? "Sudah diketik" : STATUS[i.status].label}</div>
+                    <div class="status" style="color:{i.diketik ? 'var(--text-3)' : STATUS[i.status].warna};">{i.diketik ? "Sudah diketik" : STATUS[i.status].label}{#if i.diketik && s.unggahan}<div class="kecil">belum terlihat di ekspor</div>{/if}</div>
                   </div>
                 {/each}
               {:else}

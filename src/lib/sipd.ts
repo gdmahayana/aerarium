@@ -17,6 +17,10 @@ export interface ItemSipd {
   dugaan: boolean;
   kunci: string;
   diketik: boolean;
+  /** Pernah ditandai diketik, tetapi ekspor sesudahnya belum menunjukkannya */
+  tanda_gugur: boolean;
+  /** Perubahannya sudah ada di ekspor SIPD */
+  terlihat: boolean;
   objek: string | null;
   gaji: boolean;
   jenis_kelompok: string;
@@ -42,6 +46,8 @@ export interface SubSipd {
   total_sipd: number | null;
   unggahan: { id: number; nama_berkas: string; waktu_ekspor: string; lebih_lama: number } | null;
   item: ItemSipd[];
+  /** Item yang harus dihapus dan sudah tidak ada lagi di ekspor */
+  terhapus: ItemSipd[];
 }
 
 export interface HasilSipd {

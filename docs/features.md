@@ -259,6 +259,7 @@ Sudah ada (menu Penyusunan → Cocokkan SIPD):
 - Sub kegiatan tanpa ekspor bisa dianggap sama dengan rekam, tag, atau uji coba tertentu
 - Lembar input: isian tiap item menurut urutan formulir SIPD, pengurangan lebih dulu, dengan tanda sudah diketik.
   Dibuka dari Cocokkan SIPD atau Bandingkan, dan tandanya sama di keduanya. Sub kegiatan yang punya ekspor selalu memakai ekspornya
+- Perubahan yang sudah ada di ekspor tercentang sendiri di lembar input. Tanda manual yang belum terbukti di ekspor berikutnya gugur dan diberi peringatan
 
 Alat bantu gaji dan TPP (menu Alat Bantu → Gaji & TPP), terpisah dari rincian:
 - Rencana per bulan, THR, dan gaji ketiga belas per rekening. Iuran jaminan dan cadangan dihitung sendiri
