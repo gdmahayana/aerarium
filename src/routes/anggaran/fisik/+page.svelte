@@ -4,8 +4,8 @@
   import { formatRp, formatWaktu } from "$lib/format";
   import { tulisPersen } from "$lib/ancer";
   import {
-    bagianItem, fisikGaji, GABUNGAN, gabungFisik, lebih, METODE, persenFisik, persenLaporan, sampai, statusFisik,
-    type Bagian, type Gabungan, type ItemFisik as Item, type Metode,
+    bagianItem, fisikGaji, GABUNGAN, gabungFisik, gabungSub, lebih, METODE, persenFisik, persenLaporan, sampai, statusFisik,
+    type Angka, type Bagian, type Gabungan, type ItemFisik as Item, type Metode, type Status,
   } from "$lib/fisik";
   import { bacaIsian, PILIHAN_BULAN, type IsianGaji } from "$lib/gaji";
   import { namaBulan, type DaftarKredit } from "$lib/kredit";
@@ -17,8 +17,12 @@
   interface Sub { kode: string; uraian: string; program: string; bidang: string | null; rekening: Rekening[]; }
   interface Bidang { nama: string; sub: number; item: number; masuk: (string | null)[]; }
   interface Daftar { tahun: number; dasar: string; bidang: Bidang[]; sub: Sub[]; gabungan: Gabungan; penanda: Penanda;
-    keuangan: { kode: string; uraian: string; pagu: number; realisasi: number }[];
+    keuangan: { kode: string; uraian: string; pagu: number; realisasi: number; pagu_gaji: number; realisasi_gaji: number }[];
+    letak: Letak[];
   }
+  interface Letak { kode: string; kode_program: string; program: string; kode_kegiatan: string; kegiatan: string; bidang: string | null; }
+  type Tingkat = "bidang" | "program" | "kegiatan" | "sub";
+  const TINGKAT: Record<Tingkat, string> = { bidang: "Bidang", program: "Program", kegiatan: "Kegiatan", sub: "Sub kegiatan" };
   interface Penanda { opd: string; jabatan: string; nama: string; }
   interface ItemLaporan { rekening: string; uraian: string; metode: string; target: string; diterima: string; persen: number; bukti: string; }
   interface Masuk { bidang: string; bulan: number; terisi: number; kosong: number; tidak_dikenali: string[]; }
@@ -35,6 +39,9 @@
   /** Item yang sedang diganti cara hitungnya */
   let mengatur = $state<{ item: Item; metode: Metode; target: string; rinci: boolean; volume: string; satuan: string; selesai: boolean; alasan: string } | null>(null);
   let saringan = $state<Saringan>("sub");
+  let tingkat = $state<Tingkat>("sub");
+  /** Baris tambahan di kelompok yang memuat gaji, juga di laporan */
+  let tanpaGaji = $state(false);
   let cari = $state("");
   let buka = $state<Record<string, boolean>>({});
 
@@ -74,15 +81,13 @@
   });
   // LPJ dan Master Data bisa menulis nol di depan kode dengan cara berbeda
   const kunci = (kode: string) => kode.split(".").map(k => k.replace(/^0+(?=.)/, "")).join(".");
-  const awalan = (kode: string) => kode.split(".").slice(0, 3).join(".");
   /** Satu baris per sub kegiatan untuk laporan daerah, termasuk yang isinya gaji */
   const laporan = $derived.by(() => {
     if (!data) return [];
-    const isi = new Map<string, { kode: string; uraian: string; bidang: string | null; program: string; gaji: boolean; bagian: Bagian[]; item: ItemLaporan[] }>();
-    // Yang hanya ada di gaji atau LPJ mengikuti nama program sub kegiatan lain yang seprogram
-    const program = new Map(data.sub.map(s => [awalan(s.kode), s.program]));
-    const baru = (kode: string, uraian: string) => ({ kode, uraian, bidang: null, program: program.get(awalan(kode)) ?? awalan(kode), gaji: false, bagian: [], item: [] });
-    for (const s of data.sub) isi.set(kunci(s.kode), { kode: s.kode, uraian: s.uraian, bidang: s.bidang, program: s.program, gaji: false,
+    const isi = new Map<string, { kode: string; uraian: string; bagian: Bagian[]; item: ItemLaporan[] }>();
+    const letak = new Map(data.letak.map(l => [kunci(l.kode), l]));
+    const baru = (kode: string, uraian: string) => ({ kode, uraian, bagian: [], item: [] });
+    for (const s of data.sub) isi.set(kunci(s.kode), { kode: s.kode, uraian: s.uraian,
       bagian: bagianItem(s.rekening.flatMap(r => r.item), Number(bulan)),
       item: s.rekening.flatMap(r => r.item.filter(i => i.target > 0).map(i => ({
         rekening: r.kode, uraian: i.uraian, metode: METODE[i.cara.metode].nama, target: `${tulisVolume(i.target)} ${i.ukuran}`,
@@ -93,26 +98,57 @@
       if (!g.setahun || !g.pagu) continue;
       const k = kunci(g.kode_sub);
       const sub = isi.get(k) ?? baru(g.kode_sub, g.uraian_sub);
-      sub.gaji = true;
-      sub.bagian.push({ pagu: g.pagu, persen: g.kali / g.setahun });
+      sub.bagian.push({ pagu: g.pagu, persen: g.kali / g.setahun, gaji: true });
       sub.item.push({ rekening: g.kode, uraian: g.uraian, metode: "Kali pembayaran", target: `${g.setahun} kali`, diterima: String(g.kali), persen: g.kali / g.setahun, bukti: "" });
       isi.set(k, sub);
     }
     const uang = new Map(data.keuangan.map(k => [kunci(k.kode), k]));
     for (const [k, u] of uang) if (!isi.has(k)) isi.set(k, baru(u.kode, u.uraian));
     return [...isi].map(([k, s]) => {
-      const lpj = uang.get(k), rincian = s.bagian.reduce((n, b) => n + b.pagu, 0);
+      const lpj = uang.get(k), jumlah = (b: Bagian[]) => b.reduce((n, x) => n + x.pagu, 0), rincian = jumlah(s.bagian);
+      const bukanGaji = s.bagian.filter(b => !b.gaji);
+      const angka = (bagian: Bagian[], pagu: number, realisasi: number | null): Angka =>
+        ({ pagu, realisasi, fisik: gabungFisik(bagian, data!.gabungan), status: statusFisik(bagian) });
       // Pagu menurut LPJ, supaya persen keuangannya sama dengan SIPD
-      const pagu = lpj?.pagu || rincian;
+      const pagu = lpj?.pagu || rincian, paguBiasa = lpj?.pagu ? lpj.pagu - lpj.pagu_gaji : jumlah(bukanGaji);
+      const di = letak.get(k), potong = (n: number) => s.kode.split(".").slice(0, n).join(".");
       return {
-        ...s, pagu, beda: !!lpj && Math.abs(lpj.pagu - rincian) >= 1, realisasi: lpj?.realisasi ?? null, keuangan: lpj && pagu ? lpj.realisasi / pagu : null,
-        fisik: gabungFisik(s.bagian, data!.gabungan), status: statusFisik(s.bagian),
+        ...s, ...angka(s.bagian, pagu, lpj?.realisasi ?? null), beda: !!lpj && Math.abs(lpj.pagu - rincian) >= 1,
+        gaji: s.bagian.length > bukanGaji.length || !!lpj?.pagu_gaji,
+        biasa: paguBiasa >= 1 ? angka(bukanGaji, paguBiasa, lpj ? lpj.realisasi - lpj.realisasi_gaji : null) : null,
+        bidang: di?.bidang ?? null, kode_program: di?.kode_program ?? potong(3), program: di?.program ?? potong(3),
+        kode_kegiatan: di?.kode_kegiatan ?? potong(5), kegiatan: di?.kegiatan ?? potong(5),
       };
     }).sort((a, b) => a.kode.localeCompare(b.kode));
   });
   const perSub = $derived(new Map(laporan.map(l => [l.kode, l])));
-  const laporanTampil = $derived(laporan.filter(l => `${l.kode} ${l.uraian} ${l.bidang ?? ""}`.toLowerCase().includes(cari.trim().toLowerCase())));
-  type Status = ReturnType<typeof statusFisik>;
+  type Laporan = (typeof laporan)[number];
+  const TANPA_BIDANG = "Belum ada bidang";
+  function kelompokkan(sub: Laporan[], letak: (l: Laporan) => [kode: string, uraian: string]) {
+    const isi = new Map<string, { kode: string; uraian: string; anggota: Laporan[] }>();
+    for (const l of sub) {
+      const [kode, uraian] = letak(l), k = kode || uraian;
+      const ada = isi.get(k);
+      if (ada) ada.anggota.push(l); else isi.set(k, { kode, uraian, anggota: [l] });
+    }
+    return [...isi.values()].map(g => {
+      const angka = gabungSub(g.anggota, data!.gabungan);
+      return { ...g, ...angka, tanpaGaji: tanpaGaji ? angka.tanpaGaji : null };
+    });
+  }
+  const perProgram = (sub: Laporan[]) => kelompokkan(sub, l => [l.kode_program, l.program]);
+  const perKegiatan = (sub: Laporan[]) => kelompokkan(sub, l => [l.kode_kegiatan, l.kegiatan]);
+  const perBidang = (sub: Laporan[]) => kelompokkan(sub, l => ["", l.bidang ?? TANPA_BIDANG])
+    .sort((a, b) => Number(a.uraian === TANPA_BIDANG) - Number(b.uraian === TANPA_BIDANG) || a.uraian.localeCompare(b.uraian));
+  interface Rekap extends Angka { kode: string; uraian: string; sub?: number; beda?: boolean; tanpaGaji?: Angka | null; }
+  const rekap = $derived<Rekap[]>(tingkat === "sub" ? laporan : { bidang: perBidang, program: perProgram, kegiatan: perKegiatan }[tingkat](laporan));
+  const rekapTampil = $derived.by(() => {
+    const kata = cari.trim().toLowerCase();
+    return rekap.filter(l => `${l.kode} ${l.uraian} ${perSub.get(l.kode)?.bidang ?? ""}`.toLowerCase().includes(kata));
+  });
+  const tanpaFisik = $derived(data?.gabungan === "tidak" ? 0 : laporan.filter(l => l.fisik === null).length);
+  const persenUang = (a: Angka) => a.realisasi !== null && a.pagu ? a.realisasi / a.pagu : null;
+  const tulisAngka = (n: number | null) => n === null ? "-" : `${persenLaporan(n)}%`;
   const tulisStatus = (n: Status) => `${n.selesai} selesai, ${n.berjalan} berjalan, ${n.belum} belum mulai`;
 
   async function aturGabungan(cara: Gabungan) {
@@ -120,8 +156,8 @@
     catch (e) { toast.error(String(e)); }
   }
 
-  let cetak = $state<(Penanda & { tempat_tanggal: string; rincian: boolean }) | null>(null);
-  const bukaCetak = () => { if (data) cetak = { ...data.penanda, tempat_tanggal: "", rincian: false }; };
+  let cetak = $state<(Penanda & { tempat_tanggal: string; rincian: boolean; bidang: boolean }) | null>(null);
+  const bukaCetak = () => { if (data) cetak = { ...data.penanda, tempat_tanggal: "", rincian: false, bidang: true }; };
 
   async function simpanLaporan(jenis: "pdf" | "xlsx") {
     if (!cetak || !data) return;
@@ -146,13 +182,23 @@
       ...cetak, tahun: data!.tahun, bulan: Number(bulan), gabungan: digabung ? GABUNGAN[data!.gabungan].nama : null,
       catatan: [
         ...(data!.keuangan.length ? ["Realisasi keuangan menurut LPJ Fungsional SIPD."] : [`Realisasi keuangan belum ada karena LPJ ${namaBulan(Number(bulan))} belum diunggah.`]),
-        ...(digabung ? [`Fisik sub kegiatan digabung dari itemnya dengan cara ${GABUNGAN[data!.gabungan].nama.toLowerCase()}.`] : []),
+        ...(digabung ? [`Fisik sub kegiatan digabung dari itemnya dengan cara ${GABUNGAN[data!.gabungan].nama.toLowerCase()}. Fisik kegiatan, program, dan bidang digabung dari sub kegiatannya dengan cara yang sama.`] : []),
+        ...(tanpaFisik ? [`${tanpaFisik} sub kegiatan belum punya angka fisik, jadi tidak ikut digabung.`] : []),
         ...(lpjKurang.length && laporan.some(l => l.gaji) ? [`Fisik gaji belum lengkap karena LPJ ${lpjKurang.join(", ")} belum diunggah.`] : []),
       ],
-      sub: laporan.map(l => ({
-        kode: l.kode, uraian: l.uraian, program: l.program, pagu: l.pagu, realisasi: l.realisasi, fisik: l.fisik, keterangan: tulisStatus(l.status).replace(" mulai", ""), item: l.item,
-      })),
+      baris: perProgram(laporan).flatMap(p => [
+        ...barisLaporan("program", p),
+        ...perKegiatan(p.anggota).flatMap(k => [...barisLaporan("kegiatan", k), ...k.anggota.flatMap(s => barisLaporan("sub", s, s.item))]),
+      ]),
+      bidang: cetak!.bidang ? perBidang(laporan).flatMap(b => barisLaporan("bidang", { ...b, kode: String(b.sub) })) : [],
     };
+  }
+
+  /** Barisnya sendiri, lalu angkanya tanpa gaji bila ada */
+  function barisLaporan(tingkat: Tingkat, l: Rekap, item: ItemLaporan[] = []) {
+    const isi = (tingkat: string, kode: string, uraian: string, a: Angka) =>
+      ({ tingkat, kode, uraian, pagu: a.pagu, realisasi: a.realisasi, fisik: a.fisik, keterangan: tulisStatus(a.status).replace(" mulai", "") });
+    return [{ ...isi(tingkat, l.kode, l.uraian, l), item }, ...(l.tanpaGaji ? [isi("tanpa_gaji", "", "Tanpa gaji", l.tanpaGaji)] : [])];
   }
 
   /** Dipisah tab, supaya masuk ke kolomnya masing-masing saat ditempel di Excel */
@@ -160,10 +206,13 @@
     const tulis = (n: number | null) => n === null ? "" : persenLaporan(n);
     const digabung = data?.gabungan !== "tidak";
     const baris = [
-      ["Kode", "Sub kegiatan", "Pagu", ...(digabung ? ["Fisik (%)"] : []), "Keuangan (%)", "Selesai", "Berjalan", "Belum mulai"],
-      ...laporanTampil.map(l => [l.kode, l.uraian, Math.round(l.pagu), ...(digabung ? [tulis(l.fisik)] : []), tulis(l.keuangan), l.status.selesai, l.status.berjalan, l.status.belum]),
+      ["Kode", TINGKAT[tingkat], "Pagu", "Realisasi keuangan", ...(digabung ? ["Fisik (%)"] : []), "Keuangan (%)", "Selesai", "Berjalan", "Belum mulai"],
+      ...rekapTampil.flatMap(l => [{ ...l }, ...(l.tanpaGaji ? [{ ...l.tanpaGaji, kode: "", uraian: `${l.uraian} (tanpa gaji)` }] : [])]).map(l => [
+        l.kode, l.uraian, Math.round(l.pagu), l.realisasi === null ? "" : Math.round(l.realisasi), ...(digabung ? [tulis(l.fisik)] : []), tulis(persenUang(l)),
+        l.status.selesai, l.status.berjalan, l.status.belum,
+      ]),
     ];
-    salin(baris.map(b => b.join("\t")).join("\n"), `${laporanTampil.length} sub kegiatan`);
+    salin(baris.map(b => b.join("\t")).join("\n"), `${rekapTampil.length} ${TINGKAT[tingkat].toLowerCase()}`);
   }
   const terbuka = (kode: string) => buka[kode] ?? (saringan !== "semua" || cari.trim() !== "");
 
@@ -282,7 +331,7 @@
   </div>
 
   <div class="cara">
-    {#each [["sub", `Per sub kegiatan (${laporan.length})`], ["ada", `Sudah ada realisasi (${jumlah.ada})`], ...(jumlah.tanpa_bukti ? [["tanpa_bukti", `Tanpa bukti (${jumlah.tanpa_bukti})`]] : []), ...(jumlah.lebih ? [["lebih", `Melebihi target (${jumlah.lebih})`]] : []), ...(adaLpj ? [["beda", `Beda dengan LPJ (${jumlah.beda})`]] : []), ["semua", `Semua item (${jumlah.semua})`], ...(barisGaji.length ? [["gaji", `Gaji (${barisGaji.length})`]] : [])] as [id, label]}
+    {#each [["sub", "Rekap"], ["ada", `Sudah ada realisasi (${jumlah.ada})`], ...(jumlah.tanpa_bukti ? [["tanpa_bukti", `Tanpa bukti (${jumlah.tanpa_bukti})`]] : []), ...(jumlah.lebih ? [["lebih", `Melebihi target (${jumlah.lebih})`]] : []), ...(adaLpj ? [["beda", `Beda dengan LPJ (${jumlah.beda})`]] : []), ["semua", `Semua item (${jumlah.semua})`], ...(barisGaji.length ? [["gaji", `Gaji (${barisGaji.length})`]] : [])] as [id, label]}
       <button class="btn btn-ghost" class:dipilih={saringan === id} aria-pressed={saringan === id} onclick={() => { saringan = id as Saringan; buka = {}; }}>{label}</button>
     {/each}
     <input class="input cari" type="search" placeholder="Cari item, sub kegiatan, atau bidang" aria-label="Cari item, sub kegiatan, atau bidang" bind:value={cari} />
@@ -293,7 +342,9 @@
       {#if lpjKurang.length}<span class="awas">LPJ {lpjKurang.join(", ")} belum diunggah, jadi pembayarannya belum terhitung.</span>{/if}
       TPP dihitung menurut bagian TPP pada THR dan gaji ke-13 di sana. Kalau daerah tidak membayarnya, isi 0%.
     {:else if saringan === "sub"}
-      {GABUNGAN[data.gabungan].arti} Item menurut {data.dasar}, dan keuangan menurut LPJ {namaBulan(Number(bulan))}{adaLpj ? "" : " yang belum diunggah"}.
+      {GABUNGAN[data.gabungan].arti}
+      {#if tingkat !== "sub" && data.gabungan !== "tidak"}Fisik tiap {TINGKAT[tingkat].toLowerCase()} digabung dari sub kegiatannya.{#if tanpaFisik} <span class="awas">{tanpaFisik} sub kegiatan belum punya angka fisik, jadi tidak ikut digabung.</span>{/if}{/if}
+      Item menurut {data.dasar}, dan keuangan menurut LPJ {namaBulan(Number(bulan))}{adaLpj ? "" : " yang belum diunggah"}.
       {#if lpjKurang.length && laporan.some(l => l.gaji)}<span class="awas">LPJ {lpjKurang.join(", ")} belum diunggah, jadi fisik gaji belum lengkap.</span>{/if}
     {:else}
       Item menurut {data.dasar}. Persentase item apa adanya. Klik metodenya kalau cara hitungnya kurang tepat.
@@ -303,26 +354,40 @@
 
   {#if saringan === "sub"}
     <div class="gabungan">
-      <label class="info">Cara menggabungkan item
+      <label class="info">Tampilkan per
+        <select class="input" bind:value={tingkat}>{#each Object.entries(TINGKAT) as [id, nama]}<option value={id}>{nama}</option>{/each}</select>
+      </label>
+      <label class="info">Cara menggabungkan fisik
         <select class="input" value={data.gabungan} onchange={e => aturGabungan(e.currentTarget.value as Gabungan)}>{#each Object.entries(GABUNGAN) as [id, g]}<option value={id}>{g.nama}</option>{/each}</select>
       </label>
+      {#if laporan.some(l => l.gaji)}<label class="pilihan"><input type="checkbox" bind:checked={tanpaGaji} />Tampilkan juga angka tanpa gaji</label>{/if}
       <div class="aksi">
-        <button class="btn btn-ghost" disabled={!laporanTampil.length} onclick={salinLaporan}>Salin</button>
+        <button class="btn btn-ghost" disabled={!rekapTampil.length} onclick={salinLaporan}>Salin</button>
         <button class="btn btn-ghost" disabled={!laporan.length} onclick={bukaCetak}>Buat laporan</button>
       </div>
     </div>
     <div class="card daftar">
       <table>
-        <thead><tr><th>Sub kegiatan</th><th>Item</th><th class="kanan">Pagu</th>{#if data.gabungan !== "tidak"}<th class="kanan">Fisik</th>{/if}<th class="kanan">Keuangan</th></tr></thead>
+        <thead><tr><th>{TINGKAT[tingkat]}</th><th>Item</th><th class="kanan">Pagu</th>{#if data.gabungan !== "tidak"}<th class="kanan">Fisik</th>{/if}<th class="kanan">Keuangan</th></tr></thead>
         <tbody>
-          {#each laporanTampil as l (l.kode)}
-            <tr>
-              <td><span class="kode">{l.kode}</span><br />{l.uraian}</td>
+          {#each rekapTampil as l (l.kode || l.uraian)}
+            <tr class:induk={l.tanpaGaji}>
+              <td>{#if l.kode}<span class="kode">{l.kode}</span><br />{/if}{l.uraian}{#if l.sub}<br /><span class="kecil">{l.sub} sub kegiatan</span>{/if}</td>
               <td class="status">{tulisStatus(l.status)}</td>
               <td class="kanan">{formatRp(l.pagu)}{#if l.beda}<br /><span class="kecil awas">Rincian berbeda dengan LPJ</span>{/if}</td>
-              {#if data.gabungan !== "tidak"}<td class="kanan"><b>{l.fisik === null ? "-" : `${persenLaporan(l.fisik)}%`}</b></td>{/if}
-              <td class="kanan">{l.keuangan === null ? "-" : `${persenLaporan(l.keuangan)}%`}{#if l.realisasi !== null}<br /><span class="kecil">{formatRp(l.realisasi)}</span>{/if}</td>
+              {#if data.gabungan !== "tidak"}<td class="kanan"><b>{tulisAngka(l.fisik)}</b></td>{/if}
+              <td class="kanan">{tulisAngka(persenUang(l))}{#if l.realisasi !== null}<br /><span class="kecil">{formatRp(l.realisasi)}</span>{/if}</td>
             </tr>
+            {#if l.tanpaGaji}
+              {@const t = l.tanpaGaji}
+              <tr>
+                <td class="anak redup">Tanpa gaji</td>
+                <td class="status">{tulisStatus(t.status)}</td>
+                <td class="kanan">{formatRp(t.pagu)}</td>
+                {#if data.gabungan !== "tidak"}<td class="kanan"><b>{tulisAngka(t.fisik)}</b></td>{/if}
+                <td class="kanan">{tulisAngka(persenUang(t))}{#if t.realisasi !== null}<br /><span class="kecil">{formatRp(t.realisasi)}</span>{/if}</td>
+              </tr>
+            {/if}
           {:else}
             <tr><td colspan="5" class="info">Tidak ada yang cocok dengan pencarian ini.</td></tr>
           {/each}
@@ -430,6 +495,8 @@
       <label class="isian">Nama penanda tangan<input class="input" bind:value={cetak.nama} /></label>
     </div>
     <label class="isian">Tempat dan tanggal<input class="input" placeholder="Dikosongkan untuk ditulis tangan" bind:value={cetak.tempat_tanggal} /></label>
+    <p class="kecil">Tabelnya memuat angka tiap program, kegiatan, dan sub kegiatan{tanpaGaji ? ", dengan baris tambahan tanpa gaji" : ""}.</p>
+    <label class="pilihan"><input type="checkbox" bind:checked={cetak.bidang} /><span>Sertakan rekap per bidang</span></label>
     <label class="pilihan"><input type="checkbox" bind:checked={cetak.rincian} /><span>Lampirkan realisasi fisik per item<br /><span class="kecil">Beserta cara menghitung dan buktinya.</span></span></label>
     <div class="tutup">
       <button class="btn btn-ghost" disabled={sibuk} onclick={() => simpanLaporan("xlsx")}>Simpan Excel</button>
@@ -456,7 +523,9 @@
   .kosong { padding: 40px; text-align: center; }
   .kosong .info { max-width: 560px; margin: 0 auto; }
   .kosong .btn { margin-top: 12px; }
-  .gabungan { display: flex; justify-content: space-between; align-items: flex-end; margin-bottom: 10px; }
+  .gabungan { display: flex; align-items: flex-end; gap: 12px; margin-bottom: 10px; }
+  .gabungan .aksi { margin-left: auto; }
+  .induk td { border-bottom: none; }
   .gabungan select { display: block; width: 200px; margin-top: 4px; }
   .cara { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
   .cari { width: 280px; margin-left: auto; }

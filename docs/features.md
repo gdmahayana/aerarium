@@ -300,6 +300,8 @@ Status: ✅
 - Persentase barang dan jasa yang sudah diterima, per item apa adanya
 - Satu persentase per sub kegiatan untuk laporan daerah, bisa disalin ke Excel. Bawaannya
   bobot pagu, dan bisa diganti ke rata-rata biasa atau tidak digabung
+- Rekap fisik dan keuangan per bidang, program, kegiatan, dan sub kegiatan. Gaji ikut
+  dihitung, dan angka tanpa gaji bisa ikut ditampilkan
 - Laporan realisasi keuangan dan fisik dalam PDF atau Excel, dengan lampiran per item bila perlu
 - Metode ditebak dari satuan dan bisa diganti per item beserta alasannya: volume, layanan per
   bulan, persen selesai, atau nilai yang diterima. Gaji dihitung dari kali pembayarannya di LPJ
