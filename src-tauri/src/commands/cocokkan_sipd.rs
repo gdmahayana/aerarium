@@ -14,7 +14,7 @@ use super::bandingkan::{angka, muat_sisi, Sumber};
 use super::ekspor_sipd;
 use super::impor_rincian::{cari_sumber_dana, Sub};
 use super::nomenklatur::kunci_kode;
-use super::rekening::Kamus;
+use super::rekening::{kode_sah, Kamus};
 use super::tautan_shs::{kode_shs, rekening_gaji, KodeShs};
 use crate::models::ruang_kerja::{Isi, IsiSubKegiatan};
 
@@ -242,6 +242,8 @@ pub struct ItemCocok {
     pub kode_rekening: String,
     pub uraian_rekening: String,
     pub sumber_dana: String,
+    /// Kode sumber dana di SIPD, bila sudah diketahui
+    pub kode_dana: Option<String>,
     pub kelompok: String,
     pub keterangan: String,
     pub uraian: String,
@@ -434,6 +436,8 @@ struct Rujukan {
     shs: HashMap<i64, KodeShs>,
     /// Kunci item yang ditandai sudah diketik, dan waktu menandainya
     centang: HashMap<String, String>,
+    /// Kode SIPD menurut `kunci_dana`
+    kode_dana: HashMap<String, String>,
     anggap: AnggapSama,
 }
 
@@ -490,7 +494,8 @@ fn cocokkan_sub(kode_sub: &str, rencana: &[Baris], sipd: &[Baris], sejak: &str, 
                 jenis_kelompok: b.jenis_kelompok.clone(),
                 shs: b.shs_id.and_then(|id| rujukan.shs.get(&id).cloned()),
                 kode_rekening: b.kode_rekening.clone(), uraian_rekening: b.uraian_rekening.clone(),
-                sumber_dana: b.sumber_dana.clone(), kelompok: b.kelompok.clone(), keterangan: b.keterangan.clone(),
+                sumber_dana: b.sumber_dana.clone(), kode_dana: rujukan.kode_dana.get(&b.kunci_dana).cloned(),
+                kelompok: b.kelompok.clone(), keterangan: b.keterangan.clone(),
                 uraian: b.uraian.clone(), spesifikasi: b.spesifikasi.clone(),
                 rencana: r.map(Baris::sisi), sipd: s.map(Baris::sisi),
             })
@@ -589,12 +594,20 @@ pub fn cocokkan(conn: &Connection, sumber: &Sumber, dasar: Option<&Sumber>) -> H
         .prepare("SELECT id, nama FROM sumber_dana")
         .and_then(|mut s| s.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<HashMap<i64, String>>>())
         .map_err(e)?;
+    let kode_dana = conn
+        .prepare("SELECT id, kode FROM sumber_dana")
+        .and_then(|mut s| s.query_map([], |r| Ok((r.get::<_, i64>(0)?.to_string(), r.get(1)?)))?.collect::<rusqlite::Result<HashMap<String, String>>>())
+        .map_err(e)?
+        .into_iter()
+        // Yang diketik sendiri bisa berkode seperti "DAU"
+        .filter(|(_, kode)| kode_sah(kode))
+        .collect();
     let centang = conn
         .prepare("SELECT kunci, waktu FROM centang_sipd WHERE anggaran_id = ?1")
         .and_then(|mut s| s.query_map([anggaran_id], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>())
         .map_err(e)?;
     let ids: HashSet<i64> = isi.semua_item().filter_map(|i| i.shs_id).collect();
-    let rujukan = Rujukan { kamus: Kamus::muat(conn).map_err(e)?, shs: kode_shs(conn, &ids).map_err(e)?, centang, anggap: AnggapSama::muat(conn, anggaran_id).map_err(e)? };
+    let rujukan = Rujukan { kamus: Kamus::muat(conn).map_err(e)?, shs: kode_shs(conn, &ids).map_err(e)?, centang, kode_dana, anggap: AnggapSama::muat(conn, anggaran_id).map_err(e)? };
 
     // Semua sub kegiatan yang disebut di rencana, ekspor, atau kondisi dasar
     #[derive(Default)]

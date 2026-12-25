@@ -40,7 +40,7 @@
   const BATAS_HASIL = 100;
 
   let tahun = $state<TahunAnggaran | null>(null);
-  let pohon = $state<Simpul[]>([]);
+  let pohon = $state.raw<Simpul[]>([]);
   let loading = $state(true);
   let terbuka = $state<Set<string>>(new Set());
   let kata = $state("");

@@ -431,11 +431,11 @@ pub fn daftar(conn: &Connection, anggaran_id: i64, bulan: usize) -> Hasil<Daftar
     Ok(DaftarFisik { tahun, dasar: dasar.nama, bidang: ringkas, sub, gabungan, keuangan, letak, penanda })
 }
 
-fn pengaturan(conn: &Connection, kunci: &str) -> Hasil<Option<String>> {
+pub(super) fn pengaturan(conn: &Connection, kunci: &str) -> Hasil<Option<String>> {
     conn.query_row("SELECT nilai FROM pengaturan WHERE kunci = ?1", [kunci], |r| r.get(0)).optional().map_err(e)
 }
 
-fn simpan_pengaturan(conn: &Connection, kunci: &str, nilai: &str) -> Hasil<()> {
+pub(super) fn simpan_pengaturan(conn: &Connection, kunci: &str, nilai: &str) -> Hasil<()> {
     conn.execute("INSERT OR REPLACE INTO pengaturan (kunci, nilai) VALUES (?1, ?2)", [kunci, nilai]).map(|_| ()).map_err(e)
 }
 

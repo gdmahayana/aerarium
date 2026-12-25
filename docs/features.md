@@ -39,6 +39,18 @@ Status: ✅
 - Katalog tidak terikat tahun; sub kegiatan tiap tahun dipilih di anggaran sesuai Renja
 - Hasil diperiksa dulu sebelum disimpan; isian yang berbeda hanya diganti bila diminta
 
+### Impor Data Referensi dari SIPD
+Status: ✅
+
+- Membaca Excel dari tombol Unduh Excel di SIPD: Nomenklatur, Akun, Sumber Dana, dan Daftar Satuan
+  (Master Data → Impor dari SIPD). Beberapa berkas bisa dipilih sekaligus; jenisnya dikenali dari judul kolom
+- Hasil diperiksa dulu sebelum disimpan. Data yang tidak ada di berkas tidak dihapus, id tidak berubah, dan
+  nama yang berbeda hanya diganti bila diminta
+- Program penunjang (`X.XX.01`) masuk ke bidang urusan dinas. Sub kegiatan otonomi khusus serta akun
+  pendapatan dan pembiayaan hanya ikut bila dicentang
+- Sumber dana yang sudah dipakai dipasangkan dengan kode SIPD; bila namanya ada dua, kodenya bisa dipilih
+- Daftar satuan hanya mengganti saran isian
+
 ### Import Pagu Sub Kegiatan
 Status: ✅
 

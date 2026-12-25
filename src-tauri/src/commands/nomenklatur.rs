@@ -1,6 +1,8 @@
 //! Impor katalog program, kegiatan, dan sub kegiatan dari CSV nomenklatur
-//! Kemendagri. Susunan kolom: urusan, bidang urusan, program, kegiatan,
+//! Kemendagri. Unduhan Excel SIPD dibaca di `referensi_sipd.rs`. Susunan kolom: urusan, bidang urusan, program, kegiatan,
 //! sub kegiatan, uraian, kinerja, indikator, satuan.
+
+use std::collections::HashSet;
 
 use rusqlite::{params, Connection};
 use serde::Serialize;
@@ -160,6 +162,71 @@ fn baca_csv(teks: &str) -> Result<Vec<Baris>, String> {
     Ok(hasil)
 }
 
+/// `X.XX.01.2.01.0001` menjadi bidang urusan `X.XX`, program `01`, kegiatan `2.01`, sub `0001`.
+pub(super) fn uraikan_kode(kode: &str) -> Option<(String, String, String, String)> {
+    let b: Vec<&str> = kode.split('.').collect();
+    let [urusan, bidang, program, kewenangan, kegiatan, sub] = b[..] else { return None };
+    let umum = (urusan, bidang) == ("X", "XX");
+    ((umum || (semua_angka(urusan) && semua_angka(bidang)))
+        && [(program, 2), (kewenangan, 1), (kegiatan, 2), (sub, 4)].iter().all(|(s, n)| semua_angka(s) && s.len() == *n))
+    .then(|| (format!("{urusan}.{bidang}"), program.into(), format!("{kewenangan}.{kegiatan}"), sub.into()))
+}
+
+/// Terapkan sub kegiatan dari Excel SIPD. Isi tiap baris: kode, sub kegiatan, program, kegiatan,
+/// kinerja, indikator, satuan. Program dan kegiatan tidak punya baris sendiri di sana.
+pub(super) fn impor_baris_sipd(conn: &Connection, sub: &[&[String]], timpa: bool) -> Result<HasilImpor, String> {
+    let mut baris: Vec<Baris> = Vec::new();
+    let mut sudah = HashSet::new();
+    let mut bidang_dinas = None;
+    for b in sub {
+        let (mut bidang, program, kegiatan, kode_sub) = uraikan_kode(&b[0]).ok_or_else(|| format!("Kode {} tidak dikenali", b[0]))?;
+        // Program penunjang berlaku untuk semua urusan, jadi SIPD menulisnya X.XX
+        if bidang == "X.XX" {
+            if bidang_dinas.is_none() {
+                bidang_dinas = Some(cari_bidang_dinas(conn)?);
+            }
+            bidang = bidang_dinas.clone().unwrap_or_default();
+        }
+        let kode_program = format!("{bidang}.{program}");
+        let kode_kegiatan = format!("{kode_program}.{kegiatan}");
+        let kode = format!("{kode_kegiatan}.{kode_sub}");
+        for (tingkat, kode, uraian) in [
+            (Tingkat::Program, kode_program, &b[2]), (Tingkat::Kegiatan, kode_kegiatan, &b[3]), (Tingkat::SubKegiatan, kode, &b[1]),
+        ] {
+            if !sudah.insert(kode.clone()) {
+                continue;
+            }
+            let isian = |i: usize| if tingkat == Tingkat::SubKegiatan { b[i].clone() } else { String::new() };
+            baris.push(Baris { tingkat, kode, uraian: uraian.clone(), kinerja: isian(4), indikator: isian(5), satuan: isian(6) });
+        }
+    }
+    // Induk harus tepat sebelum anaknya, sedangkan urutan baris di Excel tidak dijamin
+    baris.sort_by(|a, b| a.kode.cmp(&b.kode));
+    terapkan(conn, &baris, timpa)
+}
+
+/// Bidang urusan dinas ini, misalnya `2.13`, menurut program di Master Data.
+fn cari_bidang_dinas(conn: &Connection) -> Result<String, String> {
+    let kode: Vec<String> = conn
+        .prepare("SELECT kode FROM master_program")
+        .and_then(|mut s| s.query_map([], |r| r.get(0))?.collect())
+        .map_err(|e| e.to_string())?;
+    let bidang = |penunjang: bool| -> HashSet<String> {
+        kode.iter()
+            .filter_map(|k| k.trim().rsplit_once('.'))
+            .filter(|(b, p)| b.contains('.') && (!penunjang || *p == "01"))
+            .map(|(b, _)| b.to_string())
+            .collect()
+    };
+    [bidang(true), bidang(false)]
+        .into_iter()
+        .find(|b| b.len() == 1)
+        .and_then(|b| b.into_iter().next())
+        .ok_or_else(|| {
+            "Program penunjang di berkas ini berkode X.XX, dan bidang urusan dinas tidak bisa dipastikan dari Master Data".to_string()
+        })
+}
+
 fn semua_angka(s: &str) -> bool {
     !s.is_empty() && s.bytes().all(|b| b.is_ascii_digit())
 }
@@ -173,8 +240,9 @@ pub(super) fn kunci_kode(kode: &str) -> String {
     kode.trim().split('.').map(|b| b.trim().trim_start_matches('0')).collect::<Vec<_>>().join(".")
 }
 
-fn kunci_uraian(uraian: &str) -> String {
-    rapikan(uraian).to_lowercase()
+/// Tanpa spasi dan huruf besar: SIPD menulis `DPA- SKPD` dan `DPA-SKPD` untuk hal yang sama.
+pub(super) fn kunci_uraian(uraian: &str) -> String {
+    uraian.split_whitespace().collect::<String>().to_lowercase()
 }
 
 struct Lama {
@@ -183,13 +251,20 @@ struct Lama {
     uraian: String,
 }
 
-/// Cari padanan baris file: dari kode, lalu dari uraian.
-fn cari<'a>(daftar: &'a [Lama], baris: &Baris) -> Option<&'a Lama> {
+/// Cari padanan baris file: dari kode, lalu dari uraian. Kegiatan otonomi khusus (3.01) bisa
+/// bernama sama dengan kegiatan biasa (2.01), jadi yang kodenya juga ada di file (`di_file`) atau
+/// berbeda kewenangan tidak dicocokkan lewat uraian.
+fn cari<'a>(daftar: &'a [Lama], baris: &Baris, di_file: &HashSet<String>) -> Option<&'a Lama> {
     let (kode, uraian) = (kunci_kode(&baris.kode), kunci_uraian(&baris.uraian));
-    daftar
-        .iter()
-        .find(|l| kunci_kode(&l.kode) == kode)
-        .or_else(|| daftar.iter().find(|l| kunci_uraian(&l.uraian) == uraian))
+    let kewenangan = |kode: &str| kode.split('.').nth(3).map(String::from);
+    daftar.iter().find(|l| kunci_kode(&l.kode) == kode).or_else(|| {
+        daftar.iter().find(|l| {
+            let lama = kunci_kode(&l.kode);
+            kunci_uraian(&l.uraian) == uraian
+                && !di_file.contains(&lama)
+                && kewenangan(&lama).is_none_or(|k| Some(k) == kewenangan(&kode))
+        })
+    })
 }
 
 fn daftar_lama(conn: &Connection, sql: &str, induk: Option<i64>) -> rusqlite::Result<Vec<Lama>> {
@@ -207,6 +282,7 @@ fn terapkan(conn: &Connection, baris: &[Baris], timpa: bool) -> Result<HasilImpo
 fn terapkan_sql(conn: &Connection, baris: &[Baris], timpa: bool) -> rusqlite::Result<HasilImpor> {
     let mut hasil = HasilImpor::default();
     let (mut program_id, mut kegiatan_id) = (0, 0);
+    let di_file: HashSet<String> = baris.iter().map(|b| kunci_kode(&b.kode)).collect();
 
     for b in baris {
         let (tabel, kolom_induk, induk, daftar) = match b.tingkat {
@@ -223,7 +299,7 @@ fn terapkan_sql(conn: &Connection, baris: &[Baris], timpa: bool) -> rusqlite::Re
                 Some(kegiatan_id))?),
         };
 
-        let id = match cari(&daftar, b) {
+        let id = match cari(&daftar, b, &di_file) {
             Some(lama) => {
                 cocokkan(conn, tabel, lama, b, timpa, &mut hasil)?;
                 lama.id
@@ -306,7 +382,7 @@ fn cocokkan(
                     params![baru, lama.id],
                 )?;
                 dilengkapi = true;
-            } else if rapikan(&isi) != *baru {
+            } else if kunci_uraian(&isi) != kunci_uraian(baru) {
                 beda(kolom, &isi, baru)?;
             }
         }

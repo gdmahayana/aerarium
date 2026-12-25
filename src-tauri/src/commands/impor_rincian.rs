@@ -384,7 +384,7 @@ fn rekening_id(conn: &Connection, rek: &Rekening, hasil: &mut HasilImporRincian)
 }
 
 /// Nama pendek di dalam kurung, `DAU` pada `Dana Alokasi Umum (DAU)`, atau nama itu sendiri.
-fn singkatan(nama: &str) -> &str {
+pub(super) fn singkatan(nama: &str) -> &str {
     nama.strip_suffix(')').and_then(|s| s.rsplit_once('(')).map(|(_, s)| s.trim()).unwrap_or(nama)
 }
 

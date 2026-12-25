@@ -473,6 +473,23 @@ fn get_semua_rekening() -> Result<Vec<RekeningItem>, String> {
 }
 
 #[tauri::command(async)]
+fn periksa_referensi_sipd(tahun_anggaran_id: i64, berkas: Vec<commands::referensi_sipd::Opsi>) -> Result<Vec<commands::referensi_sipd::HasilBerkas>, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::referensi_sipd::periksa(&conn, tahun_anggaran_id, &berkas)
+}
+
+#[tauri::command(async)]
+fn impor_referensi_sipd(tahun_anggaran_id: i64, berkas: Vec<commands::referensi_sipd::Opsi>) -> Result<Vec<commands::referensi_sipd::HasilBerkas>, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::referensi_sipd::impor(&conn, tahun_anggaran_id, &berkas)
+}
+
+#[tauri::command(async)]
+fn get_daftar_satuan() -> Result<Vec<String>, String> {
+    baca(commands::referensi_sipd::daftar_satuan)
+}
+
+#[tauri::command(async)]
 fn get_nama_rekening() -> Result<std::collections::HashMap<String, String>, String> {
     baca(|conn| commands::rekening::Kamus::muat(conn).map(|k| k.semua()).map_err(|e| e.to_string()))
 }
@@ -515,15 +532,7 @@ fn hapus_rekening(id: i64) -> Result<(), String> {
 #[tauri::command]
 fn cari_rekening(query: String) -> Result<Vec<(i64, String, String)>, String> {
     let conn = db::init_db().map_err(|e| e.to_string())?;
-    let pattern = format!("%{}%", query);
-    let mut stmt = conn.prepare(
-        "SELECT id, kode, uraian FROM rekening WHERE kode LIKE ?1 OR uraian LIKE ?1 ORDER BY kode LIMIT 10"
-    ).map_err(|e| e.to_string())?;
-    let rows = stmt.query_map(rusqlite::params![pattern], |row| {
-        Ok((row.get::<_,i64>(0)?, row.get::<_,String>(1)?, row.get::<_,String>(2)?))
-    }).map_err(|e| e.to_string())?
-    .filter_map(|r| r.ok()).collect();
-    Ok(rows)
+    commands::rekening::cari_belanja(&conn, &query).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -1225,6 +1234,9 @@ pub fn run() {
             // Rekening
             get_semua_rekening,
             import_rekening_bulk,
+            periksa_referensi_sipd,
+            impor_referensi_sipd,
+            get_daftar_satuan,
             get_nama_rekening,
             get_pohon_kode,
             get_rinci_kode,

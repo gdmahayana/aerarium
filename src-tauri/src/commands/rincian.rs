@@ -14,7 +14,12 @@ use crate::models::rincian::{
 
 pub fn get_sumber_dana(conn: &Connection, tahun_anggaran_id: i64) -> Result<Vec<SumberDana>, String> {
     let mut stmt = conn
-        .prepare("SELECT id, tahun_anggaran_id, kode, nama, created_at FROM sumber_dana WHERE tahun_anggaran_id = ?1 ORDER BY kode")
+        .prepare(
+            "SELECT id, tahun_anggaran_id, kode, nama, created_at,
+                    id IN (SELECT sumber_dana_id FROM rincian_pengelompokan WHERE sumber_dana_id IS NOT NULL
+                           UNION SELECT sumber_dana_id FROM anggaran_sub_kegiatan WHERE sumber_dana_id IS NOT NULL)
+             FROM sumber_dana WHERE tahun_anggaran_id = ?1 ORDER BY kode",
+        )
         .map_err(|e| e.to_string())?;
     let result = stmt
         .query_map(rusqlite::params![tahun_anggaran_id], |row| {
@@ -24,6 +29,7 @@ pub fn get_sumber_dana(conn: &Connection, tahun_anggaran_id: i64) -> Result<Vec<
                 kode: row.get(2)?,
                 nama: row.get(3)?,
                 created_at: row.get(4)?,
+                dipakai: row.get(5)?,
             })
         })
         .map_err(|e| e.to_string())?

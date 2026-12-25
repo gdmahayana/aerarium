@@ -168,6 +168,19 @@ pub fn simpan(conn: &Connection, kode: &str, uraian: &str) -> rusqlite::Result<(
     Ok((conn.last_insert_rowid(), true, false))
 }
 
+/// Rekening belanja untuk rincian, memuat semua kata yang dicari. Yang sudah dipakai lebih dulu,
+/// lalu sub rincian objek, karena hanya tingkat itu yang bisa dipilih di SIPD.
+pub fn cari_belanja(conn: &Connection, kata: &str) -> rusqlite::Result<Vec<(i64, String, String)>> {
+    let pola: Vec<String> = kata.split_whitespace().map(|k| format!("%{k}%")).collect();
+    let syarat: String = (1..=pola.len()).map(|n| format!(" AND (kode LIKE ?{n} OR uraian LIKE ?{n})")).collect();
+    conn.prepare(&format!(
+        "SELECT id, kode, uraian FROM rekening WHERE kode LIKE '5%'{syarat}
+         ORDER BY id IN (SELECT rekening_id FROM rincian_rekening) DESC, level = 6 DESC, kode LIMIT 20"
+    ))?
+    .query_map(rusqlite::params_from_iter(&pola), |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+    .collect()
+}
+
 /// Isi Master Data dengan katalog bawaan dan beri nama rekening lama yang belum
 /// bernama. Nama yang pernah disunting tidak diubah.
 pub fn pasang_katalog(conn: &Connection) -> rusqlite::Result<()> {
@@ -238,6 +251,17 @@ mod tests {
         let k = "5.1.02.01.001.99999";
         assert_eq!(uraian_tampil(k, k.into()), "(nama belum ada)");
         assert_eq!(uraian_tampil(k, "Belanja Uji".into()), "Belanja Uji");
+    }
+
+    #[test]
+    fn pencarian_hanya_belanja_dan_mendahulukan_sub_rincian() {
+        let conn = db();
+        pasang_katalog(&conn).unwrap();
+        conn.execute("INSERT INTO rekening (kode, uraian, level) VALUES ('4.1.04.15.059.00004', 'Pengembalian Belanja Alat Tulis Kantor', 6)", []).unwrap();
+        let h = cari_belanja(&conn, "tulis kantor alat").unwrap();
+        assert_eq!(h[0].1, "5.1.02.01.001.00024");
+        assert!(h.iter().all(|r| r.1.starts_with('5')));
+        assert_eq!(cari_belanja(&conn, "5.1.02").unwrap()[0].1.split('.').count(), 6);
     }
 
     #[test]
