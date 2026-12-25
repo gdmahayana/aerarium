@@ -23,9 +23,7 @@
   let memuat = $state(true);
   let anggaranId = $state<number | null>(null);
   let kas = $state<AnggaranKas | null>(null);
-  /** "realisasi" bisa dibuka langsung dari Realisasi Keuangan lewat ?lihat=realisasi */
-  let lihat = $state<"triwulan" | "bulan" | "realisasi">($page.url.searchParams.get("lihat") === "realisasi" ? "realisasi" : "triwulan");
-  const perBulan = $derived(lihat === "bulan");
+  let perBulan = $state(false);
   let sibuk = $state(false);
 
   /** Rekening yang sedang dibagi; kode null berarti semua rekening di sub kegiatan ini */
@@ -37,6 +35,9 @@
   let mulai = $state(1);
   let mencatat = $state(false);
   let tanggal = $state("");
+
+  /** Bisa dibuka langsung dari Realisasi Keuangan */
+  let dibanding = $state($page.url.searchParams.get("lihat") === "realisasi");
 
   const kodeSub = $derived($page.url.searchParams.get("sub"));
   const sub = $derived(kas?.sub.find(s => s.kode === kodeSub) ?? null);
@@ -283,12 +284,12 @@
   </div>
 
   <div class="alat">
-    {#each [["triwulan", "Per triwulan"], ["bulan", "Per bulan"], ["realisasi", "Dibanding realisasi"]] as [id, label]}
-      <button class="btn btn-ghost" class:dipilih={lihat === id} aria-pressed={lihat === id} onclick={() => lihat = id as typeof lihat}>{label}</button>
-    {/each}
-    {#if kas.nama_semula && lihat !== "realisasi"}<span class="info">Baris bertanda bergeser berbeda dari anggaran kas untuk {kas.nama_semula}.</span>{/if}
+    <button class="btn btn-ghost" class:dipilih={!dibanding && !perBulan} aria-pressed={!dibanding && !perBulan} onclick={() => { dibanding = false; perBulan = false; }}>Per triwulan</button>
+    <button class="btn btn-ghost" class:dipilih={!dibanding && perBulan} aria-pressed={!dibanding && perBulan} onclick={() => { dibanding = false; perBulan = true; }}>Per bulan</button>
+    <button class="btn btn-ghost" class:dipilih={dibanding} aria-pressed={dibanding} onclick={() => dibanding = true}>Dibanding realisasi</button>
+    {#if kas.nama_semula && !dibanding}<span class="info">Baris bertanda bergeser berbeda dari anggaran kas untuk {kas.nama_semula}.</span>{/if}
   </div>
-  {#if lihat === "realisasi"}
+  {#if dibanding}
     <BandingKas {anggaranId} {kosong} />
   {:else}{#key perBulan}
     <div class="card gulir daftar">
