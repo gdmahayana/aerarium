@@ -218,7 +218,10 @@ fn terapkan_harga_shs(anggaran_id: i64, item_ids: Vec<i64>) -> Result<usize, Str
 async fn import_shs(file_path: String, tahun_anggaran_id: i64, jenis: String) -> Result<ImportResult, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let conn = db::init_db().map_err(|e| e.to_string())?;
-        import_shs_from_excel(&conn, &file_path, tahun_anggaran_id, &jenis)
+        let hasil = import_shs_from_excel(&conn, &file_path, tahun_anggaran_id, &jenis)?;
+        // Usulan yang harganya sudah terbit tidak perlu lagi ada di SHS rencana
+        commands::usulan_shs::sinkron(&conn, tahun_anggaran_id).map_err(|e| e.to_string())?;
+        Ok(hasil)
     }).await.map_err(|e| e.to_string())?
 }
 
@@ -309,9 +312,21 @@ fn buat_usulan_shs(tahun_anggaran_id: i64) -> Result<i64, String> {
 }
 
 #[tauri::command]
+fn impor_usulan_shs(tahun_anggaran_id: i64, file_path: String) -> Result<i64, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::berkas_usulan::impor(&conn, tahun_anggaran_id, &file_path)
+}
+
+#[tauri::command]
 fn simpan_usulan_shs(usulan: commands::usulan_shs::Usulan) -> Result<(), String> {
     let conn = db::init_db().map_err(|e| e.to_string())?;
     commands::usulan_shs::simpan(&conn, &usulan)
+}
+
+#[tauri::command]
+fn get_harga_resmi(tahun_anggaran_id: i64, uraian: String, spesifikasi: String, satuan: String) -> Result<Vec<f64>, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::usulan_shs::cari_harga_resmi(&conn, tahun_anggaran_id, &uraian, &spesifikasi, &satuan).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -333,7 +348,7 @@ fn get_saran_kelompok_aset(tahun_anggaran_id: i64) -> Result<Vec<commands::usula
 #[tauri::command]
 fn export_usulan_shs(id: i64, output_path: String) -> Result<usize, String> {
     let conn = db::init_db().map_err(|e| e.to_string())?;
-    commands::usulan_shs::ekspor(&conn, id, &output_path)
+    commands::berkas_usulan::ekspor(&conn, id, &output_path)
 }
 
 // ── Cadangan Data ────────────────────────────────────────────────────────────
@@ -1180,7 +1195,9 @@ pub fn run() {
             get_daftar_kelompok_aset,
             get_usulan_shs,
             buat_usulan_shs,
+            impor_usulan_shs,
             simpan_usulan_shs,
+            get_harga_resmi,
             hapus_usulan_shs,
             get_calon_usulan_shs,
             get_saran_kelompok_aset,

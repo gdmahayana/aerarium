@@ -6,10 +6,11 @@
   import { tanya } from "$lib/stores/confirm";
   import { toast } from "$lib/stores/toast";
   import {
-    isiKelompok, kekurangan, namaBerkas, NOMOR_KELOMPOK, REKENING_SIPD, RujukanKelompok,
+    barisKosong, isiKelompok, kekurangan, kurangKertas, namaBerkas, NOMOR_KELOMPOK, REKENING_SIPD, RujukanKelompok,
     type BarisUsulan, type Calon, type KelompokAset, type Saran, type Usulan,
   } from "$lib/usulan";
   import DaftarSatuan from "$lib/components/DaftarSatuan.svelte";
+  import KertasKerja from "$lib/components/KertasKerja.svelte";
   import InputRupiah from "$lib/components/InputRupiah.svelte";
   import Modal from "$lib/components/Modal.svelte";
   import PilihKode from "$lib/components/PilihKode.svelte";
@@ -25,6 +26,7 @@
 
   const usulan = $derived(daftar.find(u => u.id === dipilih) ?? null);
   const belumLengkap = $derived(usulan?.baris.filter(b => kekurangan(b).length > 0).length ?? 0);
+  const kertasKurang = $derived(usulan?.baris.filter(b => kurangKertas(b, usulan).length > 0).length ?? 0);
   const pengusulKosong = $derived(!!usulan && !(usulan.nama.trim() && usulan.jabatan.trim() && usulan.opd.trim()));
 
   const judulUsulan = (u: Usulan) =>
@@ -99,8 +101,30 @@
     } catch (e) { toast.error(String(e)); }
   }
 
+  async function impor() {
+    try {
+      await simpan();
+      const { open } = await import("@tauri-apps/plugin-dialog");
+      const filePath = await open({ filters: [{ name: "Excel", extensions: ["xlsx", "xls"] }] });
+      if (!filePath) return;
+      const id = await invoke<number>("impor_usulan_shs", { tahunAnggaranId: tahun!.id, filePath });
+      await Promise.all([muatUsulan(), muatRujukan()]);
+      dipilih = id;
+      toast.success(`${usulan!.baris.length} item terbaca dari file. Kalau sudah dikirim, centang "Sudah diajukan".`, 8000);
+    } catch (e) { toast.error(String(e), 10000); }
+  }
+
+  async function tandaiDiajukan() {
+    const u = usulan!;
+    ubah();
+    if (!(await simpan())) return;
+    toast.success(u.diajukan
+      ? "Item yang lengkap kini ada di SHS Rencana dan bisa dipilih di rincian"
+      : "Item usulan ini dikeluarkan dari SHS Rencana");
+  }
+
   async function hapus(u: Usulan) {
-    if (!(await tanya(`Hapus "${judulUsulan(u)}" beserta ${u.baris.length} itemnya? Rincian belanja tidak berubah.`))) return;
+    if (!(await tanya(`Hapus "${judulUsulan(u)}" beserta ${u.baris.length} itemnya?${u.diajukan ? " SHS Rencananya ikut terhapus." : ""} Harga di rincian tidak berubah.`))) return;
     try {
       await simpan();
       await invoke("hapus_usulan_shs", { id: u.id });
@@ -111,10 +135,10 @@
 
   // ── Isi baris ───────────────────────────────────────────────────────────────
 
-  let memilihKode = $state<{ baris: BarisUsulan; apa: "kode" | "rekening" } | null>(null);
+  let memilihKode = $state<{ baris: BarisUsulan; apa: "kode" | "rekening" | "rekening2" } | null>(null);
 
   function tambahKosong() {
-    usulan!.baris.push({ kode: "", uraian: "", spesifikasi: "", satuan: "", harga: null, rekening: "", kelompok: "", sudah_resmi: false });
+    usulan!.baris.push(barisKosong());
     ubah();
   }
 
@@ -123,6 +147,8 @@
     if (apa === "rekening") {
       baris.rekening = kode;
       isiKelompok(baris, rujukan);
+    } else if (apa === "rekening2") {
+      baris.rekening2 = kode;
     } else {
       baris.kode = kode;
       const jenis = rujukan.cari(kode)?.jenis || rujukan.pernahDipakai(baris.rekening).find(s => s.kode === kode)?.jenis;
@@ -191,8 +217,8 @@
     const pilihan = calon.filter((_, i) => centang[i]);
     for (const c of pilihan) {
       const b: BarisUsulan = {
-        kode: "", uraian: c.uraian, spesifikasi: c.spesifikasi === "-" ? "" : c.spesifikasi, satuan: c.satuan,
-        harga: c.harga, rekening: c.rekening, kelompok: "", sudah_resmi: false,
+        ...barisKosong(), uraian: c.uraian, spesifikasi: c.spesifikasi === "-" ? "" : c.spesifikasi, satuan: c.satuan,
+        harga: c.harga, rekening: c.rekening, harga_resmi: c.harga_resmi,
       };
       isiKelompok(b, rujukan);
       usulan!.baris.push(b);
@@ -206,8 +232,8 @@
 
   async function ekspor() {
     const u = usulan!;
-    if ((belumLengkap > 0 || pengusulKosong) && !(await tanya(
-      [belumLengkap > 0 ? `${belumLengkap} item belum lengkap.` : "", pengusulKosong ? "Data pengusul belum lengkap." : "", "Bagian yang kosong akan kosong juga di Excel."].filter(Boolean).join(" "),
+    if ((belumLengkap > 0 || kertasKurang > 0 || pengusulKosong) && !(await tanya(
+      [belumLengkap > 0 ? `${belumLengkap} item belum lengkap.` : "", kertasKurang > 0 ? `Dasar harga ${kertasKurang} item belum lengkap.` : "", pengusulKosong ? "Data pengusul belum lengkap." : "", "Bagian yang kosong akan kosong juga di Excel."].filter(Boolean).join(" "),
       { title: "Usulan belum lengkap", confirmLabel: "Tetap ekspor", danger: false },
     ))) return;
     try {
@@ -225,7 +251,7 @@
 
 <div class="page-header">
   <h2>Usulan SHS</h2>
-  <p>Ajukan item yang harganya belum ada di SHS resmi, lengkap dengan kode kelompok dan rekeningnya</p>
+  <p>Ajukan item yang harganya belum ada di SHS resmi, lengkap dengan kode dan kertas kerjanya</p>
 </div>
 
 {#if memuat}
@@ -238,7 +264,10 @@
 {:else if !usulan}
   <div class="card kosong">
     <p>Belum ada usulan untuk {tahun.tahun}. Satu usulan menjadi satu file Excel.</p>
-    <button class="btn btn-primary" onclick={buat}>Buat usulan</button>
+    <div style="display:flex; gap:10px; justify-content:center;">
+      <button class="btn btn-primary" onclick={buat}>Buat usulan</button>
+      <button class="btn btn-ghost" onclick={impor}>Impor dari Excel</button>
+    </div>
   </div>
 {:else}
   <div class="baris-atas">
@@ -248,6 +277,7 @@
       {/each}
     </select>
     <button class="btn btn-ghost" onclick={buat}>Usulan baru</button>
+    <button class="btn btn-ghost" onclick={impor}>Impor dari Excel</button>
     <span style="flex:1;"></span>
     <button class="btn btn-ghost" onclick={() => hapus(usulan)}>Hapus usulan</button>
     <button class="btn btn-primary" onclick={ekspor} disabled={usulan.baris.length === 0}>Ekspor Excel</button>
@@ -257,7 +287,7 @@
     <div class="isian">
       <label style="flex:0 0 90px;"><span>Nomor</span><input class="input" bind:value={usulan.nomor} placeholder="mis. 9" /></label>
       <label style="flex:1;"><span>Isi usulan</span><input class="input" bind:value={usulan.judul} placeholder="mis. JKN Perangkat Desa" /></label>
-      <label class="centang"><input type="checkbox" bind:checked={usulan.diajukan} onchange={ubah} /> Sudah diajukan</label>
+      <label class="centang"><input type="checkbox" bind:checked={usulan.diajukan} onchange={tandaiDiajukan} /> Sudah diajukan</label>
     </div>
     <div class="kecil redup" style="margin-top:8px;">Nama file: {namaBerkas(usulan, tahun.tahun)}</div>
     {#if ubahPengusul || pengusulKosong}
@@ -277,6 +307,7 @@
 
   <div class="baris-atas" style="margin-top:20px;">
     <strong>{usulan.baris.length} item</strong>
+    {#if usulan.diajukan}<span class="kecil redup">Sudah masuk <a href="/ssh?sumber=rencana" style="color:var(--accent);">SHS Rencana</a>, mengikuti isi di bawah</span>{/if}
     {#if belumLengkap > 0}<span class="kurang kecil">{belumLengkap} belum lengkap</span>{/if}
     <span style="flex:1;"></span>
     <button class="btn btn-ghost" onclick={tambahKosong}>Tambah sendiri</button>
@@ -289,7 +320,7 @@
     </div>
   {/if}
 
-  {#each usulan.baris as b, i}
+  {#each usulan.baris as b, i (b.unik)}
     {@const kurang = kekurangan(b)}
     {@const catatan = catatanKode(b)}
     <div class="card item" oninput={ubah}>
@@ -310,6 +341,15 @@
             {#if b.rekening}<span class="kode">{b.rekening}</span>{:else}<span class="redup">Pilih rekening</span>{/if}
           </button>
           {#if b.rekening}<div class="kecil nama">{cariNama(b.rekening, $kamusRekening).nama ?? "(nama belum ada)"}</div>{/if}
+          {#if b.rekening2}
+            <div class="kecil nama">
+              <button type="button" class="tautan" style="margin:0;" onclick={() => memilihKode = { baris: b, apa: "rekening2" }}>Rekening 2:</button>
+              <span class="kode">{b.rekening2}</span> {cariNama(b.rekening2, $kamusRekening).nama ?? ""}
+              <button type="button" class="tautan" onclick={() => { b.rekening2 = ""; ubah(); }}>Hapus</button>
+            </div>
+          {:else if b.rekening}
+            <button type="button" class="tautan kecil" style="margin:4px 0 0;" onclick={() => memilihKode = { baris: b, apa: "rekening2" }}>+ Rekening 2</button>
+          {/if}
         </div>
         <div style="flex:1; min-width:0;">
           <span class="judul-isian">Kode kelompok aset</span>
@@ -329,12 +369,13 @@
       </div>
       {#if b.sudah_resmi}<div class="kecil status resmi">Harga ini sudah ada di SHS resmi, jadi tidak perlu diajukan lagi.</div>
       {:else if kurang.length > 0}<div class="kecil status kurang">Belum lengkap: {kurang.join(", ")}{#if b.rekening && !REKENING_SIPD.test(b.rekening)} (rekening harus berformat SIPD){/if}</div>{/if}
+      <KertasKerja bind:baris={usulan.baris[i]} bind:usulan={daftar[daftar.indexOf(usulan)]} tahunId={tahun.id} onubah={ubah} />
     </div>
   {/each}
 {/if}
 
 <PilihKode
-  open={memilihKode?.apa === "rekening"} judul="Pilih rekening" daftar={rekening}
+  open={memilihKode?.apa === "rekening" || memilihKode?.apa === "rekening2"} judul="Pilih rekening" daftar={rekening}
   onpilih={pilihKode} onclose={() => memilihKode = null} />
 <PilihKode
   open={memilihKode?.apa === "kode"} judul="Pilih kode kelompok aset" daftar={rujukan.daftar}

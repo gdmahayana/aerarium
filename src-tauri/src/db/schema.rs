@@ -158,6 +158,8 @@ pub fn create_tables(conn: &Connection) -> Result<()> {
             harga REAL NOT NULL DEFAULT 0,
             kode_rekening TEXT,
             created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            -- usulan_shs_item.unik, untuk SHS rencana yang berasal dari usulan
+            usulan_item TEXT,
             FOREIGN KEY (tahun_anggaran_id) REFERENCES tahun_anggaran(id)
         );
 
@@ -463,6 +465,8 @@ pub fn create_tables(conn: &Connection) -> Result<()> {
             opd TEXT NOT NULL DEFAULT '',
             singkatan TEXT NOT NULL DEFAULT '',
             diajukan INTEGER NOT NULL DEFAULT 0,
+            justifikasi REAL NOT NULL DEFAULT 1.1,
+            inflasi REAL NOT NULL DEFAULT 1.012,
             created_at TEXT DEFAULT CURRENT_TIMESTAMP,
             FOREIGN KEY (tahun_anggaran_id) REFERENCES tahun_anggaran(id)
         );
@@ -478,6 +482,10 @@ pub fn create_tables(conn: &Connection) -> Result<()> {
             harga REAL,
             rekening TEXT NOT NULL,
             kelompok TEXT NOT NULL,
+            -- Penanda tetap baris ini, karena semua baris ditulis ulang setiap disimpan
+            unik TEXT NOT NULL DEFAULT '',
+            rekening2 TEXT NOT NULL DEFAULT '',
+            kertas_kerja TEXT NOT NULL DEFAULT '{}',
             FOREIGN KEY (usulan_id) REFERENCES usulan_shs(id) ON DELETE CASCADE
         );
 

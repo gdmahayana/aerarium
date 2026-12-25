@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { page } from "$app/stores";
   import DaftarSatuan from "$lib/components/DaftarSatuan.svelte";
   import Modal from "$lib/components/Modal.svelte";
   import NamaRekening from "$lib/components/NamaRekening.svelte";
@@ -77,7 +78,7 @@
       if (tahunAktif) {
         anggaranId = (await invoke<{ id: number }>("get_anggaran", { tahunAnggaranId: tahunAktif.id })).id;
         ringkasan = await invoke<Ringkasan>("get_ringkasan_shs", { tahunAnggaranId: tahunAktif.id });
-        if (totalResmi > 0) tabAktif = "resmi";
+        if (totalResmi > 0 && $page.url.searchParams.get("sumber") !== "rencana") tabAktif = "resmi";
         await muatHalaman();
       }
     } catch(e) { toast.error(String(e)); }
