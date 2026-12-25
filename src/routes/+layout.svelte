@@ -57,6 +57,7 @@
     const segarkan = () => muatTahun();
     window.addEventListener("tahun-berubah", segarkan);
     segarkanCadangan().catch(console.error);
+    try { dilipat = JSON.parse(localStorage.getItem("aerarium-menu-dilipat") ?? "null") ?? dilipat; } catch { /* pakai bawaan */ }
     const saved = localStorage.getItem("aerarium-theme") || "dark";
     theme = saved as "dark"|"light";
     document.documentElement.setAttribute("data-theme", saved);
@@ -77,8 +78,9 @@
 
   // Halaman lain yang memakai isi ruang kerja cukup penanda saat isinya uji coba.
   // Halaman Anggaran menyebut uji cobanya sendiri di kartu Langkah berikutnya
-  // Anggaran kas mengikuti DPA atau anggaran utama, jadi uji coba tidak memengaruhinya
-  let halamanAnggaran = $derived(!halamanIsi && $page.url.pathname !== "/anggaran/kas" && ($page.url.pathname.startsWith("/anggaran/") || ["/alat/gaji", "/alat/prakiraan-maju"].includes($page.url.pathname)));
+  // Anggaran kas dan realisasi mengikuti DPA atau anggaran utama, jadi uji coba tidak memengaruhinya
+  const TANPA_UJI_COBA = ["/anggaran/kas", "/anggaran/keuangan", "/anggaran/fisik"];
+  let halamanAnggaran = $derived(!halamanIsi && !TANPA_UJI_COBA.includes($page.url.pathname) && ($page.url.pathname.startsWith("/anggaran/") || ["/alat/gaji", "/alat/prakiraan-maju"].includes($page.url.pathname)));
 
   function toggleTheme() {
     theme = theme === "dark" ? "light" : "dark";
@@ -86,7 +88,8 @@
     localStorage.setItem("aerarium-theme", theme);
   }
 
-  const navGroups: { label: string; items: { href: string; label: string; ikon: string }[] }[] = [
+  /** `juga` = halaman lain yang dibuka lewat tab di menu yang sama */
+  const navGroups: { label: string; items: { href: string; label: string; ikon: string; juga?: string }[] }[] = [
     {
       label: "Penyusunan",
       items: [
@@ -101,8 +104,7 @@
       label: "Pelaksanaan",
       items: [
         { href: "/anggaran/kas", label: "Anggaran Kas", ikon: "M4 5h16v15H4zM4 10h16M8 3v4M16 3v4M8 15h8" },
-        { href: "/anggaran/keuangan", label: "Realisasi Keuangan", ikon: "M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6zM9 12l2 2 4-4" },
-        { href: "/anggaran/fisik", label: "Realisasi Fisik", ikon: "M3 8l9-5 9 5v8l-9 5-9-5zM3 8l9 5 9-5M12 13v8" },
+        { href: "/anggaran/keuangan", juga: "/anggaran/fisik", label: "Realisasi", ikon: "M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6zM9 12l2 2 4-4" },
       ],
     },
     {
@@ -129,11 +131,20 @@
     const path = $page.url.pathname;
     let terbaik = "";
     for (const g of navGroups) for (const it of g.items) {
-      const cocok = path === it.href || path.startsWith(it.href + "/");
+      const cocok = path === it.href || path.startsWith(it.href + "/") || path === it.juga;
       if (cocok && it.href.length > terbaik.length) terbaik = it.href;
     }
     return terbaik;
   });
+
+  // Kelompok yang dilipat hanya menampilkan menu yang sedang dibuka. Data referensi jarang dibuka,
+  // jadi awalnya dilipat supaya semua menu muat di jendela tanpa digulir
+  let dilipat = $state<string[]>(["Data Referensi"]);
+
+  function lipat(label: string) {
+    dilipat = dilipat.includes(label) ? dilipat.filter(l => l !== label) : [...dilipat, label];
+    localStorage.setItem("aerarium-menu-dilipat", JSON.stringify(dilipat));
+  }
 </script>
 
 <div style="display:flex; height:100vh; overflow:hidden;">
@@ -169,8 +180,9 @@
 
     <nav style="flex:1; padding:8px 8px 12px; overflow-y:auto;">
       {#each navGroups as grup}
-        <div class="nav-grup">{grup.label}</div>
-        {#each grup.items as item}
+        {@const tutup = dilipat.includes(grup.label)}
+        <button class="nav-grup" aria-expanded={!tutup} onclick={() => lipat(grup.label)}>{grup.label}<span aria-hidden="true">{tutup ? "▸" : "▾"}</span></button>
+        {#each grup.items.filter(it => !tutup || it.href === hrefAktif) as item (item.href)}
           <a href={item.href} class="nav-item {hrefAktif === item.href ? 'active' : ''}" aria-current={hrefAktif === item.href ? "page" : undefined}>
             <svg class="nav-ikon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={item.ikon} /></svg>{item.label}
           </a>
