@@ -827,6 +827,23 @@ fn atur_cara_fisik(anggaran_id: i64, item_id: i64, cara: Option<commands::realis
 }
 
 #[tauri::command(async)]
+fn ekspor_laporan_realisasi(laporan: commands::laporan_realisasi::Laporan, path: String) -> Result<(), String> {
+    commands::laporan_realisasi::tulis(&laporan, &path)
+}
+
+#[tauri::command]
+fn simpan_penanda_tangan(penanda: commands::realisasi_fisik::Penanda) -> Result<(), String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::realisasi_fisik::simpan_penanda(&conn, &penanda)
+}
+
+#[tauri::command]
+fn atur_gabungan_fisik(cara: String) -> Result<(), String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::realisasi_fisik::atur_gabungan(&conn, &cara)
+}
+
+#[tauri::command(async)]
 fn buat_lembar_fisik(anggaran_id: i64, bulan: usize, folder: String) -> Result<Vec<String>, String> {
     baca(|conn| commands::realisasi_fisik::buat_lembar(conn, anggaran_id, bulan, &folder))
 }
@@ -1230,6 +1247,9 @@ pub fn run() {
             get_kredit,
             get_realisasi_fisik,
             atur_cara_fisik,
+            atur_gabungan_fisik,
+            simpan_penanda_tangan,
+            ekspor_laporan_realisasi,
             buat_lembar_fisik,
             masukkan_lembar_fisik,
             get_bidang,

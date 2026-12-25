@@ -431,6 +431,12 @@ pub fn create_tables(conn: &Connection) -> Result<()> {
             FOREIGN KEY (anggaran_id) REFERENCES anggaran(id) ON DELETE CASCADE
         );
 
+        -- Pilihan yang berlaku untuk seluruh aplikasi. Tanpa baris berarti bawaannya.
+        CREATE TABLE IF NOT EXISTS pengaturan (
+            kunci TEXT PRIMARY KEY,
+            nilai TEXT NOT NULL
+        );
+
         -- Cara menghitung realisasi fisik yang diganti dari bawaannya: A volume, B layanan per bulan,
         -- C persen selesai, E nilai yang diterima. target dan satuan diisi bila bukan menurut
         -- volume anggaran. selesai adalah bulan sejak item dinyatakan selesai di bawah pagu.

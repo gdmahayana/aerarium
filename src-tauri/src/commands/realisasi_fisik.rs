@@ -1,7 +1,8 @@
 //! Realisasi fisik per item: barang dan jasa yang benar-benar diterima, bukan yang dibayar.
 //! LPJ SIPD hanya memuat nominal, jadi fisiknya dikumpulkan lewat lembar Excel: Aerarium membuat
 //! satu lembar per bidang per bulan, bidang mengisi yang diterima, lalu lembarnya dimasukkan
-//! kembali. Persentasenya ditampilkan per item apa adanya, tanpa digabung atau dibobot.
+//! kembali. Persentasenya ditampilkan per item apa adanya. Laporan daerah meminta satu angka
+//! per sub kegiatan, dan cara menggabungkannya bisa diganti (lihat `GABUNGAN` dan fisik.ts).
 //!
 //! Metodenya mengikuti pedoman realisasi fisik OPD: A (volume), B (layanan per bulan), C (persen
 //! selesai), dan E (nilai yang diterima), ditebak dari satuan dan bisa diganti. Item dikenali dari id-nya, yang tetap walaupun rinciannya digeser. Daftar itemnya
@@ -12,7 +13,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
 
 use calamine::{open_workbook, Data, Range, Reader, Xlsx};
-use rusqlite::{params, Connection};
+use rusqlite::{params, Connection, OptionalExtension};
 use rust_xlsxwriter::*;
 use serde::{Deserialize, Serialize};
 
@@ -111,7 +112,32 @@ pub struct DaftarFisik {
     pub dasar: String,
     pub bidang: Vec<Bidang>,
     pub sub: Vec<SubFisik>,
+    /// Cara menggabungkan item menjadi satu angka per sub kegiatan, salah satu dari `GABUNGAN`
+    pub gabungan: String,
+    /// Menurut LPJ bulan ini; kosong bila belum diunggah
+    pub keuangan: Vec<KeuanganSub>,
+    pub penanda: Penanda,
 }
+
+/// Kepala dan tanda tangan laporan, dipakai lagi di laporan berikutnya
+#[derive(Debug, Serialize, Deserialize)]
+pub struct Penanda {
+    pub opd: String,
+    pub jabatan: String,
+    pub nama: String,
+}
+
+#[derive(Debug, Serialize)]
+pub struct KeuanganSub {
+    pub kode: String,
+    pub uraian: String,
+    pub pagu: f64,
+    /// Sampai bulan ini
+    pub realisasi: f64,
+}
+
+/// Bobot pagu, rata-rata biasa, atau tidak digabung. Yang pertama bawaannya.
+const GABUNGAN: [&str; 3] = ["pagu", "rata", "tidak"];
 
 /// Volume seluruhnya dan satuannya, misalnya 3 Orang / Hari x 10 Kali menjadi 30.
 fn volume_dan_satuan(i: &IsiItem) -> (f64, String) {
@@ -345,7 +371,41 @@ pub fn daftar(conn: &Connection, anggaran_id: i64, bulan: usize) -> Hasil<Daftar
         .into_iter()
         .map(|(nama, (sub, item))| Bidang { masuk: masuk.remove(&nama).unwrap_or_default(), nama, sub, item })
         .collect();
-    Ok(DaftarFisik { tahun, dasar: dasar.nama, bidang: ringkas, sub })
+    let gabungan = pengaturan(conn, "gabungan_fisik")?.unwrap_or_else(|| GABUNGAN[0].to_string());
+    let penanda = pengaturan(conn, "penanda_laporan")?.and_then(|p| serde_json::from_str(&p).ok()).unwrap_or_else(|| Penanda {
+        opd: "Dinas Pemberdayaan Masyarakat dan Desa".into(), jabatan: "Kepala Dinas".into(), nama: String::new(),
+    });
+    let keuangan = conn
+        .prepare(
+            "SELECT kode_sub_kegiatan, MAX(uraian_sub_kegiatan), SUM(pagu), SUM(sd_lalu + nominal) FROM realisasi_rekening
+             WHERE anggaran_id = ?1 AND bulan = ?2 GROUP BY kode_sub_kegiatan",
+        )
+        .and_then(|mut s| {
+            s.query_map(params![anggaran_id, bulan], |r| Ok(KeuanganSub { kode: r.get(0)?, uraian: r.get(1)?, pagu: r.get(2)?, realisasi: r.get(3)? }))?
+                .collect()
+        })
+        .map_err(e)?;
+    Ok(DaftarFisik { tahun, dasar: dasar.nama, bidang: ringkas, sub, gabungan, keuangan, penanda })
+}
+
+fn pengaturan(conn: &Connection, kunci: &str) -> Hasil<Option<String>> {
+    conn.query_row("SELECT nilai FROM pengaturan WHERE kunci = ?1", [kunci], |r| r.get(0)).optional().map_err(e)
+}
+
+fn simpan_pengaturan(conn: &Connection, kunci: &str, nilai: &str) -> Hasil<()> {
+    conn.execute("INSERT OR REPLACE INTO pengaturan (kunci, nilai) VALUES (?1, ?2)", [kunci, nilai]).map(|_| ()).map_err(e)
+}
+
+pub fn simpan_penanda(conn: &Connection, p: &Penanda) -> Hasil<()> {
+    simpan_pengaturan(conn, "penanda_laporan", &serde_json::to_string(p).map_err(e)?)
+}
+
+/// Ganti cara menggabungkan item, untuk semua tahun anggaran.
+pub fn atur_gabungan(conn: &Connection, cara: &str) -> Hasil<()> {
+    if !GABUNGAN.contains(&cara) {
+        return Err("Cara menggabungkan tidak dikenal".into());
+    }
+    simpan_pengaturan(conn, "gabungan_fisik", cara)
 }
 
 fn cari_rekening<'a>(sub: &'a mut SubFisik, kode: &str, uraian: &str) -> &'a mut RekeningFisik {
@@ -742,6 +802,11 @@ mod tests {
         conn.execute("INSERT INTO realisasi_rekening VALUES (1, ?1, ?2, 2, 900, 700, 0, '', '', '')", [SUB, ATK]).unwrap();
 
         let d = daftar(&conn, 1, 2).unwrap();
+        assert_eq!((d.keuangan.len(), d.keuangan[0].pagu, d.keuangan[0].realisasi), (1, 0.0, 1600.0));
+        assert_eq!(d.gabungan, "pagu");
+        atur_gabungan(&conn, "rata").unwrap();
+        assert!(atur_gabungan(&conn, "lain").is_err());
+        assert_eq!(daftar(&conn, 1, 2).unwrap().gabungan, "rata");
         let kertas = item(&d, 1);
         assert_eq!((kertas.volume, kertas.sd_lalu, kertas.bulan_ini), (10.0, 4.0, Some(7.0)));
         assert!((kertas.nilai - 1210.0).abs() < 0.001);

@@ -297,8 +297,10 @@ Status: ✅
 ### Realisasi Fisik
 Status: ✅
 
-- Persentase barang dan jasa yang sudah diterima, per item apa adanya. Tidak digabung ke sub
-  kegiatan atau OPD, dan tidak dibobot
+- Persentase barang dan jasa yang sudah diterima, per item apa adanya
+- Satu persentase per sub kegiatan untuk laporan daerah, bisa disalin ke Excel. Bawaannya
+  bobot pagu, dan bisa diganti ke rata-rata biasa atau tidak digabung
+- Laporan realisasi keuangan dan fisik dalam PDF atau Excel, dengan lampiran per item bila perlu
 - Metode ditebak dari satuan dan bisa diganti per item beserta alasannya: volume, layanan per
   bulan, persen selesai, atau nilai yang diterima. Gaji dihitung dari kali pembayarannya di LPJ
 - Volume item "1 Tahun" bisa dirinci sendiri, dan item yang terpenuhi di bawah pagu bisa

@@ -15,6 +15,7 @@ dependencies = [
  "calamine",
  "csv",
  "dirs 5.0.1",
+ "pdf-writer",
  "rusqlite",
  "rust_xlsxwriter",
  "serde",
@@ -2605,6 +2606,18 @@ dependencies = [
  "redox_syscall",
  "smallvec",
  "windows-link",
+]
+
+[[package]]
+name = "pdf-writer"
+version = "0.16.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4ebae694e2aa3805ba367e04697e9b41ebe8954ef86ae32b69534f4829899f3d"
+dependencies = [
+ "bitflags 2.13.2",
+ "itoa",
+ "memchr",
+ "ryu",
 ]
 
 [[package]]
