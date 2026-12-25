@@ -152,7 +152,7 @@
 {:else}
   <div class="card angka">
     <div><span>Pagu</span><b>{formatRp(total.pagu)}</b></div>
-    <div><span>Realisasi sampai {namaBulan(terakhir)}</span><b>{formatRp(total.realisasi)}</b> <span class="sebaris">({tulisPersen(total.realisasi, total.pagu)})</span></div>
+    <div><span>Realisasi sampai {namaBulan(terakhir)}</span><b>{formatRp(total.realisasi)}</b> <span class="sebaris">({tulisPersen(total.realisasi, total.pagu)})</span><a class="kecil" href="/anggaran/kas?lihat=realisasi">Bandingkan dengan anggaran kas</a></div>
     <div><span>Sisa pagu</span><b class:lebih={total.pagu - total.realisasi < -0.5}>{formatRp(total.pagu - total.realisasi)}</b></div>
     {#if adaRincian}
       <label>Pagu menurut
@@ -258,6 +258,7 @@
   .angka span, .angka label { display: block; font-size: 12px; color: var(--text-2); }
   .angka .sebaris { display: inline; }
   .angka b { font-size: 15px; }
+  .angka a { display: block; margin-top: 2px; color: var(--accent); }
   .angka label { margin-left: auto; }
   .angka select { width: auto; max-width: 260px; }
   .cara { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }

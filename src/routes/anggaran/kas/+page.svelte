@@ -8,6 +8,7 @@
   import { tulisAngka } from "$lib/angka";
   import { bacaIsian, PILIHAN_BULAN, rencanaKas } from "$lib/gaji";
   import { batasKas, bergeser, jumlah, kasKosong, selisihKas, sisaItem, type AnggaranKas, type BarisKas, type ItemKas } from "$lib/kas";
+  import BandingKas from "$lib/components/BandingKas.svelte";
   import InputRupiah from "$lib/components/InputRupiah.svelte";
   import MenuTombol from "$lib/components/MenuTombol.svelte";
   import Modal from "$lib/components/Modal.svelte";
@@ -22,7 +23,9 @@
   let memuat = $state(true);
   let anggaranId = $state<number | null>(null);
   let kas = $state<AnggaranKas | null>(null);
-  let perBulan = $state(false);
+  /** "realisasi" bisa dibuka langsung dari Realisasi Keuangan lewat ?lihat=realisasi */
+  let lihat = $state<"triwulan" | "bulan" | "realisasi">($page.url.searchParams.get("lihat") === "realisasi" ? "realisasi" : "triwulan");
+  const perBulan = $derived(lihat === "bulan");
   let sibuk = $state(false);
 
   /** Rekening yang sedang dibagi; kode null berarti semua rekening di sub kegiatan ini */
@@ -280,11 +283,14 @@
   </div>
 
   <div class="alat">
-    <button class="btn btn-ghost" class:dipilih={!perBulan} aria-pressed={!perBulan} onclick={() => perBulan = false}>Per triwulan</button>
-    <button class="btn btn-ghost" class:dipilih={perBulan} aria-pressed={perBulan} onclick={() => perBulan = true}>Per bulan</button>
-    {#if kas.nama_semula}<span class="info">Baris bertanda bergeser berbeda dari anggaran kas untuk {kas.nama_semula}.</span>{/if}
+    {#each [["triwulan", "Per triwulan"], ["bulan", "Per bulan"], ["realisasi", "Dibanding realisasi"]] as [id, label]}
+      <button class="btn btn-ghost" class:dipilih={lihat === id} aria-pressed={lihat === id} onclick={() => lihat = id as typeof lihat}>{label}</button>
+    {/each}
+    {#if kas.nama_semula && lihat !== "realisasi"}<span class="info">Baris bertanda bergeser berbeda dari anggaran kas untuk {kas.nama_semula}.</span>{/if}
   </div>
-  {#key perBulan}
+  {#if lihat === "realisasi"}
+    <BandingKas {anggaranId} {kosong} />
+  {:else}{#key perBulan}
     <div class="card gulir daftar">
       <table class="matriks" class:penuh={!perBulan}>
         <thead><tr>
@@ -311,7 +317,7 @@
         </tr></tfoot>
       </table>
     </div>
-  {/key}
+  {/key}{/if}
 
   {#if kas.catatan.length}
     <h3 class="judul-catatan">Sudah dicatat</h3>
