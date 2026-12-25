@@ -10,6 +10,7 @@
   } from "$lib/stores/ruang-kerja";
   import type { Penetapan, SuratEdaran } from "$lib/tag";
   import BeriTag from "$lib/components/BeriTag.svelte";
+  import MenuTombol from "$lib/components/MenuTombol.svelte";
   import LencanaTag from "$lib/components/LencanaTag.svelte";
 
   let anggaranId = $state<number | null>(null);
@@ -18,7 +19,6 @@
   let loading = $state(true);
   let sibuk = $state(false);
 
-  let pesan = $state("");
   let namaBaru = $state("");
   let dariRekam = $state<Rekam | null>(null);
   let inputNama = $state<HTMLInputElement | null>(null);
@@ -64,12 +64,6 @@
     catch(e) { toast.error(String(e)); }
     finally { sibuk = false; }
   }
-
-  const rekam = () => jalankan(async () => {
-    await invoke("rekam", { anggaranId, pesan: pesan || null });
-    pesan = "";
-    toast.success("Isi anggaran direkam");
-  });
 
   const buat = () => jalankan(async () => {
     await invoke("buat_uji_coba", { anggaranId, nama: namaBaru, dariRekamId: dariRekam?.id ?? null });
@@ -131,13 +125,12 @@
 {#snippet angka(r: Ringkasan, catatan: string)}
   <div style="text-align:right; font-variant-numeric:tabular-nums;">
     <div style="font-size:14px; font-weight:700;">{formatRp(r.total_rincian)}</div>
-    <div style="font-size:11px; color:var(--text-2);">{catatan}</div>
+    <div style="font-size:12px; color:var(--text-2);">{catatan}</div>
   </div>
 {/snippet}
 
 <div class="page-header">
   <h2>Rekam & Uji Coba {tahun || ""}</h2>
-  <p>Simpan isi anggaran kapan saja, dan coba berbagai skenario tanpa mengubah anggaran utama</p>
 </div>
 
 {#if loading}
@@ -147,26 +140,13 @@
     <a href="/tahun-anggaran" class="btn btn-primary">Atur Tahun Anggaran</a>
   </div>
 {:else}
-  <!-- Rekam -->
-  <form class="card" style="padding:16px; margin-bottom:24px;" onsubmit={(e) => { e.preventDefault(); rekam(); }}>
-    <div style="display:flex; justify-content:space-between; gap:12px; margin-bottom:10px; font-size:13px;">
-      <div>Sedang dikerjakan: <strong>{aktif ? aktif.nama : "Anggaran utama"}</strong></div>
-      <div style="color:var(--text-2);">{data.belum_direkam ? "Ada isi yang belum direkam" : "Semua sudah direkam"}</div>
-    </div>
-    <div style="display:flex; gap:8px;">
-      <input class="input" aria-label="Pesan rekam" bind:value={pesan} placeholder="Pesan, misalnya: honorarium dikurangi (boleh kosong)" />
-      <button class="btn btn-primary" disabled={sibuk || !data.belum_direkam}>Rekam</button>
-      <a href="/anggaran/sub" class="btn btn-ghost">Ubah isi</a>
-    </div>
-  </form>
-
   <!-- Uji coba -->
   <h3 style="font-size:14px; margin-bottom:10px;">Uji coba</h3>
   <div class="card" style="margin-bottom:12px;">
     <div class="baris">
       <div style="flex:1;">
         <div style="font-size:13px; font-weight:600;">Anggaran utama</div>
-        <div style="font-size:11px; color:var(--text-2);">{data.utama.jumlah_sub_kegiatan} sub kegiatan, {data.utama.jumlah_item} item</div>
+        <div style="font-size:12px; color:var(--text-2);">{data.utama.jumlah_sub_kegiatan} sub kegiatan, {data.utama.jumlah_item} item</div>
       </div>
       {@render angka(data.utama, "pagu " + formatRp(data.utama.total_pagu))}
       <div class="aksi">
@@ -188,7 +168,7 @@
             </form>
           {:else}
             <div style="font-size:13px; font-weight:600; overflow-wrap:anywhere;">{u.nama}</div>
-            <div style="font-size:11px; color:var(--text-2);">{u.ringkasan.jumlah_sub_kegiatan} sub kegiatan, {u.ringkasan.jumlah_item} item, dibuat {formatWaktu(u.created_at)}</div>
+            <div style="font-size:12px; color:var(--text-2);">{u.ringkasan.jumlah_sub_kegiatan} sub kegiatan, {u.ringkasan.jumlah_item} item, dibuat {formatWaktu(u.created_at)}</div>
           {/if}
         </div>
         {@render angka(u.ringkasan, selisih(u.ringkasan))}
@@ -199,8 +179,10 @@
             <button class="btn btn-ghost kecil" disabled={sibuk} onclick={() => pindah(u)}>Lanjutkan</button>
           {/if}
           <a class="btn btn-ghost kecil" href="/anggaran/uji-coba/terapkan?id={u.id}">Terapkan</a>
-          <button class="btn btn-ghost kecil" disabled={sibuk} onclick={() => { ubahNamaId = u.id; namaUbah = u.nama; }}>Ubah nama</button>
-          <button class="btn btn-danger kecil" disabled={sibuk} onclick={() => buang(u)}>Buang</button>
+          <MenuTombol ringkas label="Tindakan uji coba {u.nama}">
+            <button class="pilihan-menu" disabled={sibuk} onclick={() => { ubahNamaId = u.id; namaUbah = u.nama; }}>Ubah nama</button>
+            <button class="pilihan-menu bahaya" disabled={sibuk} onclick={() => buang(u)}>Buang uji coba</button>
+          </MenuTombol>
         </div>
       </div>
     {/each}
@@ -233,20 +215,22 @@
             {r.pesan ?? "(tanpa pesan)"}
             {#each tagRekam(r) as p (p.id)}<LencanaTag tag={p} />{" "}{/each}
           </div>
-          <div style="font-size:11px; color:var(--text-2);">
+          <div style="font-size:12px; color:var(--text-2);">
             {formatWaktu(r.created_at)}{r.jenis === "manual" ? "" : ", " + r.jenis}{semuaRekam ? ", " + cabangRekam(r) : ""}
           </div>
         </div>
         {@render angka(r.ringkasan, r.ringkasan.jumlah_item + " item")}
         <div class="aksi">
           <button class="btn btn-ghost kecil" disabled={sibuk} onclick={() => pulihkan(r)}>Pulihkan</button>
-          <button class="btn btn-ghost kecil" disabled={sibuk} onclick={() => cobaDari(r)}>Coba dari sini</button>
-          {#if r.uji_coba_id === null}
-            <button class="btn btn-ghost kecil" disabled={sibuk} onclick={() => rekamDitag = r}>Beri tag</button>
-          {/if}
-          {#if !tagRekam(r).length}
-            <button class="btn btn-danger kecil" disabled={sibuk} onclick={() => hapusRekam(r)}>Hapus</button>
-          {/if}
+          <MenuTombol ringkas label="Tindakan rekam {r.pesan ?? formatWaktu(r.created_at)}">
+            <button class="pilihan-menu" disabled={sibuk} onclick={() => cobaDari(r)}>Buat uji coba dari sini</button>
+            {#if r.uji_coba_id === null}
+              <button class="pilihan-menu" disabled={sibuk} onclick={() => rekamDitag = r}>Beri tag resmi</button>
+            {/if}
+            {#if !tagRekam(r).length}
+              <button class="pilihan-menu bahaya" disabled={sibuk} onclick={() => hapusRekam(r)}>Hapus rekam</button>
+            {/if}
+          </MenuTombol>
         </div>
       </div>
     {:else}
@@ -267,5 +251,5 @@
   .baris { display: flex; align-items: center; gap: 16px; padding: 12px 16px; }
   .baris + .baris { border-top: 1px solid var(--border); }
   .aksi { display: flex; justify-content: flex-end; align-items: center; gap: 6px; min-width: 350px; }
-  .kecil { font-size: 11px; padding: 4px 10px; }
+  .kecil { font-size:12px; padding: 4px 10px; }
 </style>

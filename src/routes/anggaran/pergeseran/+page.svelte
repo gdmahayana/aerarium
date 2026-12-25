@@ -319,7 +319,7 @@
 
 <style>
   .info { font-size: 13px; color: var(--text-2); }
-  .kecil { font-size: 11px; font-weight: 400; color: var(--text-2); }
+  .kecil { font-size:12px; font-weight: 400; color: var(--text-2); }
   .blok { display: block; }
   .tautan { color: var(--accent); }
   .pusat { padding: 32px; text-align: center; }

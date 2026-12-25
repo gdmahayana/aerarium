@@ -123,23 +123,18 @@
   }
 </script>
 
-<TabRealisasi />
-<div class="page-header kepala">
-  <div>
-    <h2>Realisasi Keuangan</h2>
-    <p>Belanja yang sudah dibayar menurut LPJ bulanan SIPD, beserta penjagaan kredit untuk rekening yang akan kurang sebelum akhir tahun.</p>
-  </div>
-  {#if data?.laporan.length}
-    <div class="aksi">
+<TabRealisasi>
+  {#snippet aksi()}
+    {#if data?.laporan.length}
       <MenuTombol label="Laporan ({data.laporan.length})">
         {#each data.laporan as l}
           <button class="pilihan-menu" onclick={() => hapus(l.bulan)}>Hapus {namaBulan(l.bulan)}<br /><span class="kecil">Diunggah {formatWaktu(l.diunggah)}</span></button>
         {/each}
       </MenuTombol>
       <button class="btn btn-primary" disabled={sibuk} onclick={unggah}>{sibuk ? "Membaca..." : "Unggah laporan"}</button>
-    </div>
-  {/if}
-</div>
+    {/if}
+  {/snippet}
+</TabRealisasi>
 
 {#if memuat}
   <p class="info">Memuat...</p>
@@ -193,7 +188,7 @@
               <td>
                 <button class="lipat" aria-expanded={terbuka(sub.kode_sub)} onclick={() => buka[sub.kode_sub] = !terbuka(sub.kode_sub)}>
                   <span class="panah" aria-hidden="true">{terbuka(sub.kode_sub) ? "▾" : "▸"}</span>
-                  <span><span class="kode">{sub.kode_sub}</span><br />{sub.uraian_sub}</span>
+                  <span>{sub.uraian_sub}<br /><span class="kode">{sub.kode_sub}</span></span>
                 </button>
               </td>
               <td class="kanan">{formatRp(j.pagu)}</td>
@@ -206,7 +201,7 @@
                 <tr>
                   <td class="anak">
                     <button class="lipat" title="Lihat realisasi per bulan" aria-expanded={bukaBulan === kunci(b)} onclick={() => bukaBulan = bukaBulan === kunci(b) ? null : kunci(b)}>
-                      <span><span class="kode">{b.kode}</span><br />{b.uraian}</span>
+                      <span>{b.uraian}<br /><span class="kode">{b.kode}</span></span>
                     </button>
                     {#if sumber === "sipd" && b.pagu_rincian !== null && Math.abs(b.pagu_rincian - b.pagu) >= 0.5}
                       <span class="kecil">Di rincian Aerarium {formatRp(b.pagu_rincian)}</span>
@@ -248,8 +243,6 @@
 {/if}
 
 <style>
-  .kepala { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; }
-  .aksi { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
   .info { font-size: 13px; color: var(--text-2); }
   .jarak { margin: 12px 0; }
   .kosong { padding: 40px; text-align: center; }

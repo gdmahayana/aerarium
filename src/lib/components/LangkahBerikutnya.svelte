@@ -69,8 +69,6 @@
 {/snippet}
 
 <section class="card" class:uji={aktif}>
-  <div class="kecil">Langkah berikutnya</div>
-
   {#if aktif}
     <h3>Lanjutkan {aktif.nama}</h3>
     <p>
@@ -162,12 +160,12 @@
   h3 { font-size: 16px; margin: 2px 0 4px; overflow-wrap: anywhere; }
   p { color: var(--text-2); }
   .aksi { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; }
-  .kecil { font-size: 11px; color: var(--text-2); }
+  .kecil { font-size:12px; color: var(--text-2); }
   .blok { display: block; }
   .tautan { font-size: 12px; color: var(--accent); }
   .tautan:hover { text-decoration: underline; }
   .baris { display: flex; align-items: center; gap: 8px; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--border); }
-  .baris .btn { font-size: 11px; padding: 4px 10px; }
+  .baris .btn { font-size:12px; padding: 4px 10px; }
   .nama { flex: 1; min-width: 0; overflow-wrap: anywhere; }
   form { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 12px; padding: 12px; border-radius: 8px; background: var(--surface-2); }
   form .input { flex: 1; min-width: 240px; background: var(--surface); }

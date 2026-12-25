@@ -1,4 +1,5 @@
 <script lang="ts">
+  import TabPengaturan from "$lib/components/TabPengaturan.svelte";
   import { tanya } from "$lib/stores/confirm";
   import { invoke } from "@tauri-apps/api/core";
   import { toast } from "$lib/stores/toast";
@@ -360,10 +361,7 @@
   }
 </script>
 
-<div class="page-header">
-  <h2>Master Data</h2>
-  <p>Program, kegiatan, sub kegiatan, bidang, sumber dana, dan rekening yang dipakai saat menyusun anggaran</p>
-</div>
+<TabPengaturan />
 
 
 {#if tahunDimuat}
@@ -472,11 +470,11 @@
             <span style="font-size:13px; font-weight:600; color:var(--text); flex:1;">{prog.uraian}</span>
           </button>
           <button
-            class="btn btn-ghost" style="font-size:11px; padding:3px 10px;"
+            class="btn btn-ghost" style="font-size:12px; padding:3px 10px;"
             onclick={() => toggleAktifProgram(prog.id)}
           >{prog.aktif ? "Nonaktifkan" : "Aktifkan"}</button>
           {#if !prog.aktif}
-            <span style="font-size:11px; color:var(--text-3); background:var(--surface-2); padding:2px 8px; border-radius:4px;">nonaktif</span>
+            <span style="font-size:12px; color:var(--text-3); background:var(--surface-2); padding:2px 8px; border-radius:4px;">nonaktif</span>
           {/if}
         </div>
 
@@ -487,16 +485,16 @@
               <div style="margin-bottom:4px;">
                 <div style="display:flex; align-items:center; gap:10px; padding:8px 12px; border-radius:6px; background:var(--surface-2);">
           <button class="lipat" aria-expanded={expandedKegiatan === keg.id} onclick={() => toggleKegiatan(keg.id)}>
-            <span style="font-size:11px; color:var(--text-3); width:16px;">{expandedKegiatan === keg.id ? "▾" : "▸"}</span>
-            <span style="font-size:11px; font-weight:600; color:var(--text-3); min-width:120px;">{keg.kode}</span>
+            <span style="font-size:12px; color:var(--text-3); width:16px;">{expandedKegiatan === keg.id ? "▾" : "▸"}</span>
+            <span style="font-size:12px; font-weight:600; color:var(--text-3); min-width:120px;">{keg.kode}</span>
             <span style="font-size:12px; font-weight:600; color:var(--text); flex:1;">{keg.uraian}</span>
           </button>
                   <button
-                    class="btn btn-ghost" style="font-size:11px; padding:2px 8px;"
+                    class="btn btn-ghost" style="font-size:12px; padding:2px 8px;"
                     onclick={() => toggleAktifKegiatan(keg.id, prog.id)}
                   >{keg.aktif ? "Nonaktifkan" : "Aktifkan"}</button>
                   {#if !keg.aktif}
-                    <span style="font-size:11px; color:var(--text-3);">nonaktif</span>
+                    <span style="font-size:12px; color:var(--text-3);">nonaktif</span>
                   {/if}
                 </div>
 
@@ -505,20 +503,20 @@
                   <div style="padding:6px 0 6px 32px;">
                     {#each (subKegiatanMap[keg.id] || []) as sub}
                       <div style="display:flex; align-items:center; gap:10px; padding:6px 12px; border-radius:4px;">
-                        <span style="font-size:11px; color:var(--text-3); min-width:140px;">{sub.kode}</span>
+                        <span style="font-size:12px; color:var(--text-3); min-width:140px;">{sub.kode}</span>
                         <div style="flex:1;">
                           <div style="font-size:12px; color:var(--text);">{sub.uraian}</div>
                           {#if sub.indikator || sub.satuan}
-                            <div style="font-size:11px; color:var(--text-3); margin-top:2px;">{sub.indikator ?? "—"} ({sub.satuan ?? "satuan kosong"})</div>
+                            <div style="font-size:12px; color:var(--text-3); margin-top:2px;">{sub.indikator ?? "—"} ({sub.satuan ?? "satuan kosong"})</div>
                           {/if}
                         </div>
-                        <button class="btn btn-ghost" style="font-size:11px; padding:2px 8px;" onclick={() => mulaiEditKinerja(sub)}>Ubah kinerja</button>
+                        <button class="btn btn-ghost" style="font-size:12px; padding:2px 8px;" onclick={() => mulaiEditKinerja(sub)}>Ubah kinerja</button>
                         <button
-                          class="btn btn-ghost" style="font-size:11px; padding:2px 8px;"
+                          class="btn btn-ghost" style="font-size:12px; padding:2px 8px;"
                           onclick={() => toggleAktifSubKegiatan(sub.id, keg.id)}
                         >{sub.aktif ? "Nonaktifkan" : "Aktifkan"}</button>
                         {#if !sub.aktif}
-                          <span style="font-size:11px; color:var(--text-3);">nonaktif</span>
+                          <span style="font-size:12px; color:var(--text-3);">nonaktif</span>
                         {/if}
                       </div>
                       {#if editKinerjaId === sub.id}
@@ -545,7 +543,7 @@
                         <button class="btn btn-ghost" style="font-size:12px;" onclick={() => showFormSubKegiatan = null}>Batal</button>
                       </div>
                     {:else}
-                      <button class="btn btn-ghost" style="font-size:11px; margin-top:4px;" onclick={() => { showFormSubKegiatan = keg.id; formSubKegiatan = { master_kegiatan_id: keg.id, kode: "", uraian: "" }; }}>+ Sub Kegiatan</button>
+                      <button class="btn btn-ghost" style="font-size:12px; margin-top:4px;" onclick={() => { showFormSubKegiatan = keg.id; formSubKegiatan = { master_kegiatan_id: keg.id, kode: "", uraian: "" }; }}>+ Sub Kegiatan</button>
                     {/if}
                   </div>
                 {/if}
@@ -620,7 +618,7 @@
         <div style="display:flex; align-items:center; gap:12px; padding:12px 20px; {i < Math.min(sumberDanaFiltered.length, BATAS) - 1 ? 'border-bottom:1px solid var(--border);' : ''}">
           <span style="font-size:12px; font-weight:600; font-family:monospace; color:var(--text-3); min-width:100px;">{sd.kode}</span>
           <span style="font-size:13px; color:var(--text); flex:1;">{sd.nama}</span>
-          {#if sd.dipakai}<span style="font-size:11px; color:var(--text-2);">dipakai</span>{/if}
+          {#if sd.dipakai}<span style="font-size:12px; color:var(--text-2);">dipakai</span>{/if}
         </div>
       {/each}
     </div>
@@ -722,18 +720,18 @@
                     {rek.uraian}
                   {/if}
                   {#if rek.kode.includes(".")}
-                    <div style="font-size:11px; color:var(--text-2); margin-top:2px;">{indukRekening(rek.kode, namaRekening)}</div>
+                    <div style="font-size:12px; color:var(--text-2); margin-top:2px;">{indukRekening(rek.kode, namaRekening)}</div>
                   {/if}
                 {/if}
               </td>
               <td style="padding:10px 16px; text-align:right;">
                 <div style="display:flex; gap:4px; justify-content:flex-end;">
                   {#if editRekeningId === rek.id}
-                    <button onclick={() => simpanEditRekening(rek.id)} disabled={submittingRekening} class="btn btn-primary" style="font-size:11px;">Simpan</button>
-                    <button onclick={() => editRekeningId = null} class="btn btn-ghost" style="font-size:11px;">Batal</button>
+                    <button onclick={() => simpanEditRekening(rek.id)} disabled={submittingRekening} class="btn btn-primary" style="font-size:12px;">Simpan</button>
+                    <button onclick={() => editRekeningId = null} class="btn btn-ghost" style="font-size:12px;">Batal</button>
                   {:else}
-                    <button onclick={() => { editRekeningId = rek.id; editRekeningUraian = rek.uraian; }} class="btn btn-ghost" style="font-size:11px;">Ubah</button>
-                    <button onclick={() => hapusRekeningMaster(rek.id)} class="btn btn-ghost" style="font-size:11px;">Hapus</button>
+                    <button onclick={() => { editRekeningId = rek.id; editRekeningUraian = rek.uraian; }} class="btn btn-ghost" style="font-size:12px;">Ubah</button>
+                    <button onclick={() => hapusRekeningMaster(rek.id)} class="btn btn-ghost" style="font-size:12px;">Hapus</button>
                   {/if}
                 </div>
               </td>

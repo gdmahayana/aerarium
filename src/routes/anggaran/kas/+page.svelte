@@ -174,7 +174,7 @@
 <div class="page-header">
   {#if sub}<div><a href="/anggaran/kas" style="font-size:12px; color:var(--text-2);">← Semua sub kegiatan</a></div>{/if}
   <h2>{sub ? sub.uraian : "Anggaran Kas"}</h2>
-  <p>{sub ? `${sub.kode}, rencana penarikan dana per bulan` : "Rencana penarikan dana per bulan, dasar penerbitan SPD."}</p>
+  {#if sub}<p>{sub.kode}</p>{/if}
 </div>
 
 {#if memuat}
@@ -204,7 +204,7 @@
           {#each sub.rekening as b (b.kode)}
             <tr class="rekening">
               <td class="tetap">
-                <span class="kode">{b.kode}</span><br />{b.uraian}
+                {b.uraian}<br /><span class="kode">{b.kode}</span>
                 <span class="aksi-baris">
                   <button class="tautan" disabled={sibuk} onclick={() => bukaBagi(b)}>Bagi per bulan</button>
                   {#if b.item.length}<button class="tautan" aria-expanded={terbuka(b)} onclick={() => buka[b.kode] = !terbuka(b)}>{terbuka(b) ? "Tutup" : "Buka"} {b.item.length} item</button>{/if}
@@ -283,11 +283,6 @@
     </div>
   </section>
 
-  <div class="card angka">
-    <div><span>Anggaran</span><b>{formatRp(totalAnggaran)}</b></div>
-    {#each perTriwulan(total) as n, t}<div><span>{TRIWULAN[t]}</span><b>{formatRp(n)}</b><span>{totalAnggaran ? Math.round((n / totalAnggaran) * 100) : 0}%</span></div>{/each}
-  </div>
-
   <div class="alat">
     <button class="btn btn-ghost" class:dipilih={!dibanding && !perBulan} aria-pressed={!dibanding && !perBulan} onclick={() => { dibanding = false; perBulan = false; }}>Per triwulan</button>
     <button class="btn btn-ghost" class:dipilih={!dibanding && perBulan} aria-pressed={!dibanding && perBulan} onclick={() => { dibanding = false; perBulan = true; }}>Per bulan</button>
@@ -307,10 +302,11 @@
           {#each kas.sub as s (s.kode)}
             {@const bulan = perBulanDari(s.rekening)}
             <tr>
-              <td class="tetap"><a href="?sub={s.kode}"><span class="kode">{s.kode}</span><br />{s.uraian}</a>{#if s.rekening.some(bergeser)}<br /><span class="semula kiri">bergeser</span>{/if}</td>
+              <td class="tetap"><a href="?sub={s.kode}">{s.uraian}<br /><span class="kode">{s.kode}</span></a>{#if s.rekening.some(bergeser)}<br /><span class="semula kiri">bergeser</span>{/if}</td>
               <td class="kanan">{formatRp(s.rekening.reduce((n, b) => n + b.anggaran, 0))}</td>
               <td class="sisa">
                 {#if s.rekening.every(b => b.sesuai)}<span class="beres">Sesuai</span>
+                {:else if bulan.every(n => !n)}<span class="info">Belum dibagi</span>
                 {:else}<span class="lebih">{s.rekening.filter(b => !b.sesuai).length} rekening selisih</span>{/if}
               </td>
               {#each perBulan ? bulan : perTriwulan(bulan) as n}<td class="kanan">{formatRp(n)}</td>{/each}
@@ -319,7 +315,7 @@
         </tbody>
         <tfoot><tr>
           <td class="tetap">Jumlah</td><td class="kanan">{formatRp(totalAnggaran)}</td><td></td>
-          {#each perBulan ? total : perTriwulan(total) as n}<td class="kanan">{formatRp(n)}</td>{/each}
+          {#each perBulan ? total : perTriwulan(total) as n}<td class="kanan">{formatRp(n)}{#if totalAnggaran}<span class="kecil blok">{Math.round((n / totalAnggaran) * 100)}%</span>{/if}</td>{/each}
         </tr></tfoot>
       </table>
     </div>
@@ -380,7 +376,7 @@
 <style>
   .info { font-size: 13px; color: var(--text-2); }
   .jarak { margin-top: 12px; }
-  .kecil { font-size: 11px; color: var(--text-2); }
+  .kecil { font-size:12px; color: var(--text-2); }
   .blok { display: block; }
   .tengah { padding: 40px; text-align: center; }
   .tengah .btn { margin-top: 12px; }
@@ -392,9 +388,6 @@
   .alat .info { margin-left: 6px; }
   .kanan-alat { display: flex; gap: 6px; margin-left: auto; }
   .dipilih { background: var(--surface-2); color: var(--text); border-color: var(--accent); }
-  .angka { display: flex; flex-wrap: wrap; gap: 12px 36px; padding: 14px 16px; margin-bottom: 12px; font-variant-numeric: tabular-nums; }
-  .angka span { display: block; font-size: 12px; color: var(--text-2); }
-  .angka b { font-size: 15px; }
   .isian { display: flex; flex-direction: column; gap: 12px; }
   .isian label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-2); }
   .isian .aksi, .isian .alat { margin: 0; }
@@ -409,7 +402,7 @@
   .item { padding-left: 22px; }
   .aksi-baris { display: flex; gap: 12px; }
   .nilai { display: block; margin-top: 2px; padding-right: 8px; text-align: right; font-variant-numeric: tabular-nums; }
-  .semula { display: block; margin-top: 2px; font-size: 11px; text-align: right; color: var(--warning); }
+  .semula { display: block; margin-top: 2px; font-size:12px; text-align: right; color: var(--warning); }
   .semula.kiri { display: inline; }
   .judul-catatan { font-size: 14px; margin: 20px 0 8px; }
   .catatan { padding: 0 16px; font-size: 13px; }

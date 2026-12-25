@@ -39,6 +39,8 @@
   let daftar = $state<{ sub: SubSipd; item: ItemSipd[] }[]>([]);
   let sembunyikan = $state(false);
   let menyimpan = $state("");
+  /** Item ubahan yang semua isiannya sedang ditampilkan */
+  let lengkap = $state<Record<string, boolean>>({});
 
   async function muat() {
     try {
@@ -139,7 +141,7 @@
 <div class="page-header">
   <div><a href={kembali.href} style="font-size:12px; color:var(--text-3); text-decoration:none;">← {kembali.label}</a></div>
   <h2>Lembar input SIPD</h2>
-  <p>Urutannya mengikuti formulir rincian belanja di SIPD. Klik isian untuk menyalinnya.</p>
+  <p>Klik isian untuk menyalinnya. Yang mengurangi belanja didahulukan supaya batasan pagu tidak terlewati.</p>
 </div>
 
 {#if loading}
@@ -162,7 +164,7 @@
     <label class="pilih"><input type="checkbox" bind:checked={sembunyikan} /> Sembunyikan yang sudah diketik</label>
   </div>
   <p class="kecil" style="margin-bottom:12px;">
-    {@render asal()} Yang mengurangi belanja didahulukan supaya batasan pagu tidak terlewati.
+    {@render asal()}
     {#if jumlahTerlihat === semua.length}<strong style="color:var(--success);">Semua sudah terlihat di ekspor SIPD.</strong>
     {:else if sisa.length === 0}<strong style="color:var(--success);">Semua sudah diketik. <a href="/anggaran/bandingkan/sipd?rencana={rencana}&dasar={dasar}">Unggah ekspor SIPD yang baru</a> untuk memastikannya.</strong>{/if}
   </p>
@@ -195,16 +197,30 @@
                 {#if i.dugaan}<div class="catatan">Dipasangkan karena mirip. Periksa apakah memang item yang sama di SIPD.</div>{/if}
                 {#if anggaranId !== null}<AnggapSama {anggaranId} kecil={kecilItem(i)} semua={semuaKecil} onubah={muat} />{/if}
                 {#if i.rencana}
-                  <dl>
-                    {#each isian(i) as f}
-                      <dt>{f.nama}</dt>
-                      <dd class:ubah={f.ubah && i.status === "berbeda"}>
-                        <button class="salin" title="Klik untuk menyalin" onclick={() => salin(f.salinan ?? f.nilai, f.nama)}>{f.nilai}</button>
-                        {#if f.lama}<span class="kecil">sekarang {f.lama}</span>{/if}
-                        {#if f.catatan}<div class="catatan">{f.catatan}</div>{/if}
-                      </dd>
+                  {@const semuaIsian = isian(i)}
+                  {@const letak = i.status === "berbeda" && !lengkap[i.kunci]}
+                  {#if letak}
+                    <!-- Item yang diubah sudah ada di SIPD, jadi cukup letaknya dan isian yang berganti -->
+                    <div class="letak">
+                      <button class="salin" title="Klik untuk menyalin kode rekening" onclick={() => salin(i.kode_rekening, "Rekening")}>{i.kode_rekening} {i.uraian_rekening}</button>
+                      › {i.kelompok}{i.keterangan.trim().toLowerCase() === i.kelompok.trim().toLowerCase() ? "" : ` › ${i.keterangan}`}
+                    </div>
+                  {/if}
+                  <dl class:baru={!letak}>
+                    {#each semuaIsian.filter(f => !letak || f.ubah) as f}
+                      <div>
+                        <dt>{f.nama}</dt>
+                        <dd class:ubah={f.ubah && i.status === "berbeda"}>
+                          <button class="salin" title="Klik untuk menyalin" onclick={() => salin(f.salinan ?? f.nilai, f.nama)}>{f.nilai}</button>
+                          {#if f.lama}<span class="kecil">sekarang {f.lama}</span>{/if}
+                          {#if f.catatan}<div class="catatan">{f.catatan}</div>{/if}
+                        </dd>
+                      </div>
                     {/each}
                   </dl>
+                  {#if i.status === "berbeda"}
+                    <button class="tautan" onclick={() => lengkap[i.kunci] = !lengkap[i.kunci]}>{letak ? "Lihat semua isian" : "Hanya yang berubah"}</button>
+                  {/if}
                 {:else}
                   <div class="kecil" style="margin-top:6px;">
                     Tidak ada di rencana. Letaknya di SIPD: {i.kode_rekening} {i.uraian_rekening} › # {i.kelompok} › {i.keterangan},
@@ -221,7 +237,7 @@
 {/if}
 
 <style>
-  .kecil { font-size: 11px; color: var(--text-3); }
+  .kecil { font-size:12px; color: var(--text-3); }
   .besar { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
   .ringkas { display: flex; align-items: center; gap: 32px; flex-wrap: wrap; padding: 14px 16px; margin-bottom: 8px; }
   .ringkas .pilih { margin-left: auto; }
@@ -231,15 +247,21 @@
   .item { padding: 12px 16px; border-top: 1px solid var(--border); }
   .kepala-item { display: flex; align-items: baseline; gap: 16px; font-size: 13px; }
   .kepala-item > :first-child { flex: 1; }
-  .tindakan { font-size: 11px; font-weight: 700; color: var(--accent); margin-right: 6px; }
+  .tindakan { font-size:12px; font-weight: 700; color: var(--accent); margin-right: 6px; }
   .nama { font-weight: 600; overflow-wrap: anywhere; }
   .selesai .nama, .selesai .pengaruh { color: var(--text-3); font-weight: 400; }
   .pengaruh { font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
-  dl { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 3px 12px; margin-top: 8px; font-size: 12px; }
+  .letak { margin-top: 4px; font-size: 12px; color: var(--text-2); }
+  dl { margin-top: 6px; font-size: 13px; }
+  dl > div { display: grid; grid-template-columns: 150px minmax(0, 1fr); gap: 12px; padding: 2px 0; }
+  dl.baru { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 24px; }
+  dl.baru > div { display: block; }
+  dl.baru dt { font-size: 12px; }
+  .tautan { margin-top: 4px; padding: 0; border: none; background: none; color: var(--accent); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
   dt { color: var(--text-3); }
   dd { color: var(--text-2); overflow-wrap: anywhere; }
   dd.ubah .salin { color: var(--warning); font-weight: 700; }
-  .catatan { font-size: 11px; color: var(--warning); }
+  .catatan { font-size:12px; color: var(--warning); }
   .salin {
     padding: 0 4px; margin-left: -4px; border: none; border-radius: 3px; background: none; color: inherit;
     font: inherit; text-align: left; cursor: copy; user-select: text;

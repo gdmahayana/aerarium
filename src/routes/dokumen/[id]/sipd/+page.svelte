@@ -160,34 +160,34 @@
           {#each rincian as rek}
             <!-- Header Rekening -->
             <div style="padding:8px 16px; background:#0ea5e908; border-top:1px solid var(--border); border-bottom:1px solid var(--border);">
-              <span style="font-size:11px; font-family:monospace; color:var(--text-3); margin-right:10px;">{rek.rekening_kode}</span>
+              <span style="font-size:12px; font-family:monospace; color:var(--text-3); margin-right:10px;">{rek.rekening_kode}</span>
               <span style="font-size:12px; font-weight:600; color:var(--text);">{rek.rekening_uraian}</span>
             </div>
 
             {#each rek.pengelompokanList as pg}
               <!-- Header Pengelompokan -->
               <div style="padding:6px 16px 6px 32px; border-bottom:1px solid var(--border); background:rgba(255,255,255,0.01);">
-                <span style="font-size:11px; color:var(--text-3); font-weight:600;"># {pg.label}</span>
+                <span style="font-size:12px; color:var(--text-3); font-weight:600;"># {pg.label}</span>
               </div>
 
               {#each pg.keteranganList as ket}
                 <!-- Header Keterangan -->
                 <div style="padding:5px 16px 5px 48px; border-bottom:1px solid var(--border); background:rgba(255,255,255,0.01);">
-                  <span style="font-size:11px; color:var(--text-3);">- {ket.label}</span>
+                  <span style="font-size:12px; color:var(--text-3);">- {ket.label}</span>
                 </div>
 
                 <!-- Item list -->
                 {#each ket.items as item, idx}
                   <div style="display:flex; align-items:flex-start; gap:12px; padding:10px 16px 10px 64px; border-bottom:1px solid var(--border); {idx % 2 === 0 ? '' : 'background:rgba(255,255,255,0.01);'}">
                     <!-- Nomor -->
-                    <div style="min-width:20px; font-size:11px; color:var(--text-3); padding-top:2px;">{idx + 1}</div>
+                    <div style="min-width:20px; font-size:12px; color:var(--text-3); padding-top:2px;">{idx + 1}</div>
 
                     <!-- Kode SHS -->
                     <div style="min-width:160px;">
                       {#if item.shs_kode}
-                        <div style="font-size:10px; font-family:monospace; background:var(--surface-2); border:1px solid var(--border); border-radius:3px; padding:2px 6px; color:var(--text-3); display:inline-block; margin-bottom:3px;" title="Kode SHS untuk input SIPD">{item.shs_kode}</div>
+                        <div style="font-size:11px; font-family:monospace; background:var(--surface-2); border:1px solid var(--border); border-radius:3px; padding:2px 6px; color:var(--text-3); display:inline-block; margin-bottom:3px;" title="Kode SHS untuk input SIPD">{item.shs_kode}</div>
                       {:else}
-                        <div style="font-size:10px; color:var(--text-3); font-style:italic; margin-bottom:3px;">— tanpa SHS</div>
+                        <div style="font-size:11px; color:var(--text-3); font-style:italic; margin-bottom:3px;">— tanpa SHS</div>
                       {/if}
                     </div>
 
@@ -195,9 +195,9 @@
                     <div style="flex:1;">
                       <div style="font-size:13px; font-weight:500; color:var(--text);">{item.uraian}</div>
                       {#if item.spesifikasi}
-                        <div style="font-size:11px; color:var(--text-3); margin-top:1px;">{item.spesifikasi}</div>
+                        <div style="font-size:12px; color:var(--text-3); margin-top:1px;">{item.spesifikasi}</div>
                       {/if}
-                      <div style="font-size:11px; color:var(--text-3); margin-top:3px; font-family:monospace;">
+                      <div style="font-size:12px; color:var(--text-3); margin-top:3px; font-family:monospace;">
                         {koefString(item)} × {formatRp(item.harga)}{item.ppn > 0 ? " +PPN" : ""}
                       </div>
                     </div>

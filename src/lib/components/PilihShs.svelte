@@ -72,14 +72,14 @@
           {formatRp(dipakai.harga)} / {dipakai.satuan} · <span style="font-family:monospace;">{dipakai.kode}</span>
         </div>
       </div>
-      <button type="button" class="btn btn-primary" style="font-size:11px;" onclick={mulai}>Ganti SHS</button>
-      <button type="button" class="btn btn-ghost" style="font-size:11px;" onclick={lepas} title="Item tetap ada, tetapi tidak terhubung ke SHS">Lepas</button>
+      <button type="button" class="btn btn-primary" style="font-size:12px;" onclick={mulai}>Ganti SHS</button>
+      <button type="button" class="btn btn-ghost" style="font-size:12px;" onclick={lepas} title="Item tetap ada, tetapi tidak terhubung ke SHS">Lepas</button>
     </div>
   {:else}
     <div style="display:flex; gap:8px;">
       <input class="input" style="flex:1;" aria-label="Cari SHS" bind:value={kata} oninput={() => cari()} placeholder="Cari nama, spesifikasi, atau kode SHS..." />
       {#if dipakai}
-        <button type="button" class="btn btn-ghost" style="font-size:11px;" onclick={() => { mencari = false; }}>Batal ganti</button>
+        <button type="button" class="btn btn-ghost" style="font-size:12px;" onclick={() => { mencari = false; }}>Batal ganti</button>
       {/if}
     </div>
     {#if hasil.length > 0}
@@ -107,11 +107,11 @@
 
 <style>
   .dipakai { display: flex; align-items: center; gap: 8px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 6px; background: var(--surface-2); }
-  .ket { font-size: 11px; color: var(--text-2); }
+  .ket { font-size:12px; color: var(--text-2); }
   .daftar { margin-top: 6px; max-height: 240px; overflow-y: auto; border: 1px solid var(--border); border-radius: 6px; }
   .baris { width: 100%; display: flex; gap: 12px; align-items: baseline; padding: 8px 12px; text-align: left; background: none; border: none; border-bottom: 1px solid var(--border); color: var(--text); font-family: inherit; cursor: pointer; }
   .baris:last-child { border-bottom: none; }
   .baris:hover, .baris:focus-visible, .baris.aktif { background: var(--surface-2); }
-  .lencana { font-size: 10px; padding: 1px 6px; border-radius: 3px; margin-right: 4px; border: 1px solid var(--warning); color: var(--warning); }
+  .lencana { font-size:11px; padding: 1px 6px; border-radius: 3px; margin-right: 4px; border: 1px solid var(--warning); color: var(--warning); }
   .lencana.resmi { border-color: var(--success); color: var(--success); }
 </style>

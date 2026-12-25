@@ -7,7 +7,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, Connection, OptionalExtension, Transaction, TransactionBehavior};
 use serde::Serialize;
 use serde_json::{json, Value};
 
@@ -574,6 +574,13 @@ struct Bahan {
     sumber_dana: HashMap<i64, String>,
 }
 
+/// Bahan dibaca dulu baru ditulis. Transaksi biasa yang naik dari baca ke tulis
+/// langsung gagal "database is locked" bila koneksi lain sempat menulis, jadi
+/// kuncinya diambil sejak awal supaya ikut menunggu busy_timeout.
+fn mulai_menulis(conn: &Connection) -> Hasil<Transaction<'_>> {
+    Transaction::new_unchecked(conn, TransactionBehavior::Immediate).map_err(|e| e.to_string())
+}
+
 impl Bahan {
     /// Pindah ke anggaran utama, lalu baca ketiga sisinya.
     fn siapkan(tx: &Connection, id: i64) -> Hasil<Bahan> {
@@ -628,7 +635,7 @@ impl Bahan {
 pub fn get_perubahan(conn: &Connection, id: i64) -> Hasil<DaftarPerubahan> {
     // Dibaca lewat jalur yang sama dengan `terapkan` supaya hasilnya pasti sama,
     // lalu transaksinya dibatalkan.
-    let bahan = Bahan::siapkan(&*conn.unchecked_transaction().map_err(|e| e.to_string())?, id)?;
+    let bahan = Bahan::siapkan(&*mulai_menulis(conn)?, id)?;
     let kosong = Isi::default();
     let p = bahan.bandingkan(&kosong);
     let mut item: HashMap<&str, Vec<Perubahan>> = HashMap::new();
@@ -671,7 +678,7 @@ pub fn get_perubahan(conn: &Connection, id: i64) -> Hasil<DaftarPerubahan> {
 /// di anggaran utama, tetap. Isi uji coba tidak berubah, dan isi anggaran utama
 /// sebelumnya tersimpan sebagai rekam.
 pub fn terapkan(conn: &Connection, id: i64, pilihan: &[String]) -> Hasil<HasilMuat> {
-    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    let tx = mulai_menulis(conn)?;
     let bahan = Bahan::siapkan(&tx, id)?;
     let kosong = Isi::default();
     let p = bahan.bandingkan(&kosong);

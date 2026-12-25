@@ -240,7 +240,6 @@
 <div class="page-header">
   {#if dariSub}<div><a href="/anggaran/sub/{dariSub.id}" style="font-size:12px; color:var(--text-2);">← {dariSub.uraian}</a></div>{/if}
   <h2>Gaji & TPP</h2>
-  <p>Alat bantu menghitung gaji per bulan dan menjaga kreditnya. Rincian anggaran tidak berubah kecuali Anda mengisinya dari sini.</p>
 </div>
 
 {#if memuat}
@@ -265,7 +264,7 @@
       <tbody>
         {#each hasil.baris as b (b.kode)}
           <tr class:redup={b.tindakan === "sama"}>
-            <td><span class="kode">{b.kode}</span><br />{b.uraian}</td>
+            <td>{b.uraian}<br /><span class="kode">{b.kode}</span></td>
             <td class="kanan">{formatRp(b.sekarang)}</td>
             <td class="kanan">{formatRp(b.tindakan === "lewati" ? b.sekarang : b.baru)}</td>
             <td class:lebih={b.tindakan === "lewati"}>{LABEL[b.tindakan]}{#if b.catatan}<br /><span class="kecil">{b.catatan}</span>{/if}</td>
@@ -273,7 +272,7 @@
         {/each}
         {#each hasil.di_luar_tempelan as b (b.kode)}
           <tr>
-            <td><span class="kode">{b.kode}</span><br />{b.uraian}</td>
+            <td>{b.uraian}<br /><span class="kode">{b.kode}</span></td>
             <td class="kanan">{formatRp(b.sekarang)}</td>
             <td class="kanan">{formatRp(b.sekarang)}</td>
             <td>Tidak diisi<br /><span class="kecil">Nominalnya dibiarkan</span></td>
@@ -308,7 +307,8 @@
   <!-- Isian tersimpan setiap kali pindah kotak -->
   <div onfocusout={simpan}>
     {#if tab === "rencana"}
-      <div class="card isian">
+      <details class="card isian">
+        <summary>Setelan: THR {isi.thr_bulan === "auto" ? (usulan ? namaBulan(usulan.bulan) : "Maret") : namaBulan(isi.thr_bulan)}, gaji ke-13 {namaBulan(isi.g13_bulan)}, cadangan dan tarif iuran</summary>
         <div class="kotak">
           {#each PERSEN as p}<label>{p.label}<InputRupiah awalan="" bind:value={isi[p.kunci]} /></label>{/each}
           <label>THR dibayar<select class="input" bind:value={isi.thr_bulan}><option value="auto">{usulan ? `Otomatis (${namaBulan(usulan.bulan)})` : "Belum dipilih (Maret)"}</option>{#each PILIHAN_BULAN as b}<option value={b.id}>{b.nama}</option>{/each}</select></label>
@@ -329,7 +329,7 @@
           <p class="info">Iuran kesehatan dihitung dari gaji pokok sampai tunjangan umum, ditambah iuran dari TPP sebulan. Iuran kecelakaan kerja dan kematian dihitung dari gaji pokok. Iuran tidak dibayar di THR dan gaji ke-13.</p>
         </details>
         <p class="info">Batas acress gaji 2,5% dari gaji pokok dan tunjangan (Permendagri 17/2026). Cadangan di atas itu tetap bisa dipakai, tetapi perlu dijelaskan sebagai kebutuhan nyata.</p>
-      </div>
+      </details>
 
       <div class="card daftar">
         <table>
@@ -337,7 +337,7 @@
           <tbody>
             {#each hitungan as b (b.kode)}
               <tr>
-                <td><span class="kode">{b.kode}</span><br />{b.uraian}</td>
+                <td>{b.uraian}<br /><span class="kode">{b.kode}</span></td>
                 <td class="kanan">{pagu.has(b.kode) ? formatRp(pagu.get(b.kode)!) : "-"}</td>
                 <td class="isi">
                   <InputRupiah aria-label="Sekali bayar {b.uraian}" bind:value={() => isi.sekali[b.kode] ?? "", v => isi.sekali[b.kode] = v} placeholder={b.otomatis === null ? "" : tulisAngka(b.otomatis)} />
@@ -370,7 +370,7 @@
           <tbody>
             {#each rekening as r (r.kode)}
               <tr>
-                <td class="tetap"><span class="kode">{r.kode}</span><br />{r.uraian}</td>
+                <td class="tetap">{r.uraian}<br /><span class="kode">{r.kode}</span></td>
                 {#each periode as p (p.id)}
                   {@const acuan = jenis === "bulan" ? hitunganPeriode(r.kode, p.id, isi) : rencanaPeriode(r.kode, p.id, isi)}
                   <td>
@@ -421,7 +421,7 @@
           <tbody>
             {#each penjagaan as b (b.kode)}
               <tr>
-                <td><span class="kode">{b.kode}</span><br />{b.uraian}</td>
+                <td>{b.uraian}<br /><span class="kode">{b.kode}</span></td>
                 <td class="kanan">{formatRp(b.pagu)}</td>
                 <td class="kanan">{formatRp(b.realisasi)}</td>
                 <td class="kanan">{b.tanpaRencana ? "-" : formatRp(b.sisa_kebutuhan)}</td>
@@ -496,7 +496,7 @@
   .cara .tempel { margin-left: auto; }
   .pilih-sub { width: auto; max-width: 320px; }
   .dipilih { background: var(--surface-2); color: var(--text); border-color: var(--accent); }
-  .isian { padding: 16px; margin-bottom: 12px; }
+  .isian { padding: 12px 16px; margin-bottom: 12px; }
   .info { font-size: 13px; color: var(--text-2); }
   .thr { margin-top: 12px; }
   .jarak { margin: 12px 0; }
@@ -504,6 +504,8 @@
   .kosong .btn { margin-top: 12px; }
   .kotak { display: grid; grid-template-columns: repeat(4, 1fr); align-items: end; gap: 12px; }
   .kotak label, .tempelan label { display: block; font-size: 12px; color: var(--text-2); }
+  .isian > summary { margin: 0; }
+  .isian[open] > summary { margin-bottom: 14px; }
   summary { margin: 14px 0 10px; font-size: 13px; color: var(--text-2); cursor: pointer; }
   details { margin-bottom: 10px; }
   details .info { margin-top: 10px; }

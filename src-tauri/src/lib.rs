@@ -174,7 +174,9 @@ fn ubah_nama_uji_coba(id: i64, nama: String) -> Result<(), String> {
 
 #[tauri::command(async)]
 fn get_perubahan_uji_coba(id: i64) -> Result<commands::terapkan::DaftarPerubahan, String> {
-    baca(|conn| commands::terapkan::get_perubahan(conn, id))
+    // Tidak lewat `baca`: perhitungannya memuat isi uji coba dalam transaksinya sendiri
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::terapkan::get_perubahan(&conn, id)
 }
 
 #[tauri::command]

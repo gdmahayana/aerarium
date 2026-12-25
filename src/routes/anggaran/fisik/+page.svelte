@@ -66,6 +66,7 @@
       .map(k => ({ ...k, ...fisikGaji(k, Number(bulan), isi), pagu: k.pagu_sipd ?? k.pagu_rincian ?? 0, dibayar: k.bulan.slice(0, Number(bulan)).reduce<number>((n, x) => n + (x ?? 0), 0) }));
   });
   const lpjKurang = $derived(PILIHAN_BULAN.slice(0, Number(bulan)).filter(b => !kredit?.laporan.some(l => l.bulan === Number(b.id))).map(b => b.nama));
+  const sebutLpj = $derived(lpjKurang.length > 3 ? `${lpjKurang.length} bulan` : lpjKurang.join(", "));
   const jumlah = $derived({
     ada: item.filter(ada).length, tanpa_bukti: item.filter(tanpaBukti).length, lebih: item.filter(lebih).length,
     beda: rekening.filter(beda).length, semua: item.length,
@@ -303,14 +304,9 @@
   }
 </script>
 
-<TabRealisasi />
-<div class="page-header kepala">
-  <div>
-    <h2>{lihatRekap ? "Rekap dan Laporan" : "Realisasi Fisik"}</h2>
-    <p>{lihatRekap ? "Realisasi keuangan dan fisik per bidang, program, kegiatan, dan sub kegiatan." : "Barang dan jasa yang sudah diterima, walaupun belum dibayar. Dikumpulkan dari lembar Excel yang diisi bidang dan sekretariat setiap bulan."}</p>
-  </div>
-  {#if data?.sub.length}
-    <div class="aksi">
+<TabRealisasi>
+  {#snippet aksi()}
+    {#if data?.sub.length}
       <select class="input bulan" aria-label="Bulan" bind:value={bulan} onchange={muatUlang}>{#each PILIHAN_BULAN as b}<option value={b.id}>{b.nama}</option>{/each}</select>
       {#if lihatRekap}
         <button class="btn btn-ghost" disabled={!rekapTampil.length} onclick={salinLaporan}>Salin</button>
@@ -319,9 +315,9 @@
         <button class="btn btn-ghost" disabled={sibuk || !data.bidang.length} onclick={buatLembar}>Buat lembar</button>
         <button class="btn btn-primary" disabled={sibuk} onclick={masukkan}>{sibuk ? "Memproses..." : "Masukkan lembar"}</button>
       {/if}
-    </div>
-  {/if}
-</div>
+    {/if}
+  {/snippet}
+</TabRealisasi>
 
 {#if memuat}
   <p class="info">Memuat...</p>
@@ -354,13 +350,13 @@
   <p class="info jarak">
     {#if saringan === "gaji"}
       Dihitung dari kali pembayaran di LPJ dibagi jumlah pembayaran setahun menurut <a class="tautan" href="/alat/gaji">Gaji & TPP</a>.
-      {#if lpjKurang.length}<span class="awas">LPJ {lpjKurang.join(", ")} belum diunggah, jadi pembayarannya belum terhitung.</span>{/if}
+      {#if lpjKurang.length}<span class="awas">LPJ {sebutLpj} belum diunggah, jadi pembayarannya belum terhitung.</span>{/if}
       TPP dihitung menurut bagian TPP pada THR dan gaji ke-13 di sana. Kalau daerah tidak membayarnya, isi 0%.
     {:else if saringan === "sub"}
       {GABUNGAN[data.gabungan].arti}
       {#if data.gabungan !== "tidak"}{tingkat === "sub" ? "Fisik di baris Jumlah" : `Fisik tiap ${TINGKAT[tingkat].toLowerCase()} dan jumlahnya`} digabung dari sub kegiatannya.{#if tanpaFisik} <span class="awas">{tanpaFisik} sub kegiatan belum punya angka fisik, jadi tidak ikut digabung.</span>{/if}{/if}
       Item menurut {data.dasar}, dan keuangan menurut LPJ {namaBulan(Number(bulan))}{adaLpj ? "" : " yang belum diunggah"}.
-      {#if lpjKurang.length && laporan.some(l => l.gaji)}<span class="awas">LPJ {lpjKurang.join(", ")} belum diunggah, jadi fisik gaji belum lengkap.</span>{/if}
+      {#if lpjKurang.length && laporan.some(l => l.gaji)}<span class="awas">LPJ {sebutLpj} belum diunggah, jadi fisik gaji belum lengkap.</span>{/if}
     {:else}
       Item menurut {data.dasar}. Persentase item apa adanya. Klik metodenya kalau cara hitungnya kurang tepat.
       {#if !adaLpj}Unggah LPJ {namaBulan(Number(bulan))} di <a class="tautan" href="/anggaran/keuangan">Realisasi Keuangan</a> untuk mencocokkan nilainya.{/if}
@@ -384,7 +380,7 @@
         <tbody>
           {#each barisRekap as l (l.kode || l.uraian)}
             <tr class:induk={l.tanpaGaji} class:jumlah={!l.kode && l.uraian === "Jumlah"}>
-              <td>{#if l.kode}<span class="kode">{l.kode}</span><br />{/if}{l.uraian}{#if l.sub}<br /><span class="kecil">{l.sub} sub kegiatan</span>{/if}</td>
+              <td>{l.uraian}{#if l.kode || l.sub}<br /><span class="kecil">{[l.kode, l.sub ? `${l.sub} sub kegiatan` : ""].filter(Boolean).join(" · ")}</span>{/if}</td>
               <td class="status">{tulisStatus(l.status)}</td>
               <td class="kanan">{formatRp(l.pagu)}{#if l.beda}<br /><span class="kecil awas">Rincian berbeda dengan LPJ</span>{/if}</td>
               {#if data.gabungan !== "tidak"}<td class="kanan"><b>{tulisAngka(l.fisik)}</b></td>{/if}
@@ -413,7 +409,7 @@
         <tbody>
           {#each barisGaji.filter(k => `${k.kode_sub} ${k.kode} ${k.uraian}`.toLowerCase().includes(cari.trim().toLowerCase())) as k (`${k.kode_sub}|${k.kode}`)}
             <tr>
-              <td><span class="kode">{k.kode}</span><br />{k.uraian}</td>
+              <td>{k.uraian}<br /><span class="kode">{k.kode}</span></td>
               <td class="kanan">{k.setahun} kali</td>
               <td class="kanan">{k.kali} kali</td>
               <td class="kanan"><b>{tulisPersen(k.kali, k.setahun)}</b></td>
@@ -436,7 +432,7 @@
               <td colspan="5">
                 <button class="lipat" aria-expanded={terbuka(s.kode)} onclick={() => buka[s.kode] = !terbuka(s.kode)}>
                   <span class="panah" aria-hidden="true">{terbuka(s.kode) ? "▾" : "▸"}</span>
-                  <span><span class="kode">{s.kode}</span> <span class="redup">{s.bidang ?? "Belum ada bidang"}</span><br />{s.uraian}<br /><span class="kecil">{l ? tulisStatus(l.status) : ""}</span></span>
+                  <span>{s.uraian}<br /><span class="kecil">{[s.kode, s.bidang ?? "Belum ada bidang", l ? tulisStatus(l.status) : ""].filter(Boolean).join(" · ")}</span></span>
                 </button>
               </td>
               <td class="kanan">{l && l.fisik !== null ? `${persenLaporan(l.fisik)}%` : ""}</td><td></td>
@@ -526,8 +522,6 @@
 </Modal>
 
 <style>
-  .kepala { display: flex; justify-content: space-between; align-items: flex-start; gap: 24px; }
-  .aksi { display: flex; align-items: center; gap: 8px; flex-shrink: 0; }
   .bulan { width: 130px; }
   .info { font-size: 13px; color: var(--text-2); }
   .jarak { margin: 12px 0; }

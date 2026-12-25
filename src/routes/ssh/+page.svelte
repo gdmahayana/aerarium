@@ -1,4 +1,5 @@
 <script lang="ts">
+  import TabHarga from "$lib/components/TabHarga.svelte";
   import { page } from "$app/stores";
   import DaftarSatuan from "$lib/components/DaftarSatuan.svelte";
   import Modal from "$lib/components/Modal.svelte";
@@ -299,10 +300,7 @@
       </div>
 </Modal>
 
-<div class="page-header">
-  <h2>Database SHS</h2>
-  <p>Standar Satuan Harga — referensi harga untuk penyusunan rincian belanja</p>
-</div>
+<TabHarga />
 
 
 {#if loading}
@@ -327,23 +325,16 @@
     <button
       onclick={() => bukaTab('rencana')}
       style="padding:10px 20px; font-size:13px; font-weight:600; background:none; border:none; cursor:pointer; border-bottom:2px solid {tabAktif === 'rencana' ? 'var(--accent)' : 'transparent'}; color:{tabAktif === 'rencana' ? 'var(--accent)' : 'var(--text-3)'};"
-    >SHS Rencana <span style="font-size:11px; margin-left:4px;">({totalRencana})</span></button>
+    >SHS Rencana <span style="font-size:12px; margin-left:4px;">({totalRencana})</span></button>
     <button
       onclick={() => bukaTab('resmi')}
       style="padding:10px 20px; font-size:13px; font-weight:600; background:none; border:none; cursor:pointer; border-bottom:2px solid {tabAktif === 'resmi' ? 'var(--accent)' : 'transparent'}; color:{tabAktif === 'resmi' ? 'var(--accent)' : 'var(--text-3)'};"
-    >SHS Resmi <span style="font-size:11px; margin-left:4px;">({totalResmi})</span></button>
+    >SHS Resmi <span style="font-size:12px; margin-left:4px;">({totalResmi})</span></button>
   </div>
 
-  <!-- Deskripsi tab -->
-  <div style="font-size:12px; color:var(--text-3); margin-bottom:16px; padding:10px 14px; background:var(--surface-2); border-radius:6px;">
-    {#if tabAktif === 'rencana'}
-      <strong style="color:var(--text-2);">SHS Rencana</strong> — harga yang belum terbit di SHS resmi. Bisa dipakai di semua tahap, termasuk pergeseran DPA dan DPPA.
-      Usulan yang sudah diajukan masuk ke sini dari <a href="/alat/usulan-shs" style="color:var(--accent);">Usulan SHS</a>, dan pindah ke SHS Resmi setelah terbit di impor SIPD. Perkiraan harga lain bisa ditambah manual.
-    {:else}
-      <strong style="color:var(--text-2);">SHS Resmi</strong> — harga yang telah ditetapkan BPKAD setelah survei.
-      Input manual mengikuti dokumen resmi, atau impor dari file Excel SIPD.
-    {/if}
-  </div>
+  {#if tabAktif === 'rencana'}
+    <p style="font-size:12px; color:var(--text-2); margin-bottom:12px;">Harga yang belum terbit di SHS resmi, dari usulan yang sudah diajukan atau ditambah manual.</p>
+  {/if}
 
   <!-- Toolbar -->
   <div style="display:flex; align-items:center; gap:10px; margin-bottom:16px; flex-wrap:wrap;">
@@ -449,25 +440,25 @@
       <table style="width:100%; border-collapse:collapse;">
         <thead>
           <tr style="border-bottom:1px solid var(--border);">
-            <th style="padding:10px; text-align:left; font-size:11px; font-weight:600; color:var(--text-3); text-transform:uppercase;">Jenis</th>
-            <th style="padding:10px; text-align:left; font-size:11px; font-weight:600; color:var(--text-3); text-transform:uppercase;">Kode</th>
-            <th style="padding:10px; text-align:left; font-size:11px; font-weight:600; color:var(--text-3); text-transform:uppercase;">Uraian</th>
-            <th style="padding:10px; text-align:left; font-size:11px; font-weight:600; color:var(--text-3); text-transform:uppercase;">Spesifikasi</th>
-            <th style="padding:10px; text-align:left; font-size:11px; font-weight:600; color:var(--text-3); text-transform:uppercase;">Satuan</th>
-            <th style="padding:10px; text-align:left; font-size:11px; font-weight:600; color:var(--text-3); text-transform:uppercase;">Rekening</th>
-            <th style="padding:10px; text-align:right; font-size:11px; font-weight:600; color:var(--text-3); text-transform:uppercase;">Harga</th>
+            <th style="padding:10px; text-align:left; font-size:12px; font-weight:600; color:var(--text-3); text-transform:uppercase;">Jenis</th>
+            <th style="padding:10px; text-align:left; font-size:12px; font-weight:600; color:var(--text-3); text-transform:uppercase;">Kode</th>
+            <th style="padding:10px; text-align:left; font-size:12px; font-weight:600; color:var(--text-3); text-transform:uppercase;">Uraian</th>
+            <th style="padding:10px; text-align:left; font-size:12px; font-weight:600; color:var(--text-3); text-transform:uppercase;">Spesifikasi</th>
+            <th style="padding:10px; text-align:left; font-size:12px; font-weight:600; color:var(--text-3); text-transform:uppercase;">Satuan</th>
+            <th style="padding:10px; text-align:left; font-size:12px; font-weight:600; color:var(--text-3); text-transform:uppercase;">Rekening</th>
+            <th style="padding:10px; text-align:right; font-size:12px; font-weight:600; color:var(--text-3); text-transform:uppercase;">Harga</th>
             <th style="padding:10px;"></th>
           </tr>
         </thead>
         <tbody>
           {#each hasil.baris as item, i}
             <tr style="border-bottom:1px solid var(--border); {i % 2 === 1 ? 'background:rgba(255,255,255,0.02);' : ''}">
-              <td style="padding:10px;"><span style="font-size:11px; font-weight:600; padding:2px 8px; border-radius:4px; {warnaBadgeJenis[item.jenis] || 'background:var(--surface-2); color:var(--text-2);'} ">{item.jenis}</span></td>
+              <td style="padding:10px;"><span style="font-size:12px; font-weight:600; padding:2px 8px; border-radius:4px; {warnaBadgeJenis[item.jenis] || 'background:var(--surface-2); color:var(--text-2);'} ">{item.jenis}</span></td>
               <td style="padding:10px; font-size:12px; color:var(--text-3); font-family:monospace;">{item.kode}</td>
               <td style="padding:10px; font-size:13px; color:var(--text);">{item.uraian}</td>
               <td style="padding:10px; font-size:12px; color:var(--text-3);">{item.spesifikasi || '—'}</td>
               <td style="padding:10px; font-size:12px; color:var(--text-2);">{item.satuan}</td>
-              <td style="padding:8px 10px; font-size:11px; color:var(--text-3);">
+              <td style="padding:8px 10px; font-size:12px; color:var(--text-3);">
                 {#if item.kode_rekening}
                   <div style="display:flex; flex-direction:column; gap:3px;">
                     {#each pisahKode(item.kode_rekening) as rek}
@@ -478,7 +469,7 @@
               </td>
               <td style="padding:10px; font-size:13px; color:var(--text); text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums;">{formatRp(item.harga)}</td>
               <td style="padding:10px;">
-                <button onclick={() => hapus(item.id, item.uraian)} class="btn btn-ghost" style="font-size:11px; color:var(--text-3);">Hapus</button>
+                <button onclick={() => hapus(item.id, item.uraian)} class="btn btn-ghost" style="font-size:12px; color:var(--text-3);">Hapus</button>
               </td>
             </tr>
           {/each}

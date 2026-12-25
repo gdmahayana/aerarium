@@ -67,20 +67,17 @@
 </script>
 
 {#if daftar.length > 0}
-  <div class="card" style="padding:12px 16px; margin-bottom:16px; display:flex; align-items:center; gap:12px; flex-wrap:wrap; font-size:13px;">
-    <span style="flex:1; min-width:240px;">
-      <strong>{daftar.length} item</strong> harganya berbeda dengan SHS
-      <span style="color:var(--text-2);">({diAtas} di atas, {daftar.length - diAtas} di bawah harga SHS)</span>
-    </span>
-    <button class="btn btn-ghost" style="font-size:12px;" onclick={() => terbuka = true}>Lihat selisih</button>
-  </div>
+  <p style="margin-bottom:12px; font-size:13px; color:var(--text-2);">
+    <span style="color:var(--warning);">{daftar.length} item</span> harganya berbeda dengan SHS.
+    <button style="border:none; background:none; color:var(--accent); font:inherit; font-weight:600; cursor:pointer;" onclick={() => terbuka = true}>Lihat selisih</button>
+  </p>
 {/if}
 
 <Modal open={terbuka} judul="Selisih harga dengan SHS" lebar={920} onclose={() => terbuka = false}>
   <p style="font-size:12px; color:var(--text-2); margin-bottom:12px;">Harga belum berubah. Centang item yang harganya ingin disamakan dengan SHS.</p>
   <div style="display:flex; gap:8px; margin-bottom:8px;">
-    <button class="btn btn-ghost" style="font-size:11px;" onclick={() => pilihSemua(true)}>Pilih semua</button>
-    <button class="btn btn-ghost" style="font-size:11px;" onclick={() => pilihSemua(false)}>Kosongkan pilihan</button>
+    <button class="btn btn-ghost" style="font-size:12px;" onclick={() => pilihSemua(true)}>Pilih semua</button>
+    <button class="btn btn-ghost" style="font-size:12px;" onclick={() => pilihSemua(false)}>Kosongkan pilihan</button>
   </div>
   <div style="max-height:52vh; overflow:auto; border:1px solid var(--border); border-radius:6px;">
     <table>
@@ -124,6 +121,6 @@
   th, td { padding: 7px 10px; border-bottom: 1px solid var(--border); vertical-align: top; }
   .n { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .sub td { background: var(--surface-2); font-weight: 600; }
-  .ket { font-size: 11px; color: var(--text-2); }
-  .awas { font-size: 11px; color: var(--warning); }
+  .ket { font-size:12px; color: var(--text-2); }
+  .awas { font-size:12px; color: var(--warning); }
 </style>

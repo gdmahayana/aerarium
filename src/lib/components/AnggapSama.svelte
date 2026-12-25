@@ -48,7 +48,7 @@
 <style>
   .tombol { display: flex; gap: 12px; margin-top: 3px; }
   button {
-    background: none; border: none; padding: 0; cursor: pointer; font: inherit; font-size: 11px; font-weight: 600;
+    background: none; border: none; padding: 0; cursor: pointer; font: inherit; font-size:12px; font-weight: 600;
     color: var(--accent); text-decoration: underline; text-underline-offset: 2px;
   }
   button:disabled { opacity: 0.5; cursor: default; }

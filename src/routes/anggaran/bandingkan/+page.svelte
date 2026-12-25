@@ -10,6 +10,7 @@
   import type { KodeShs as Kode } from "$lib/shs";
   import type { Kecil } from "$lib/anggap";
   import AnggapSama from "$lib/components/AnggapSama.svelte";
+  import MenuTombol from "$lib/components/MenuTombol.svelte";
   import KodeShs from "$lib/components/KodeShs.svelte";
 
   interface TahunAnggaran { id: number; tahun: number; aktif: boolean; }
@@ -137,13 +138,15 @@
     try {
       hasil = await invoke<Hasil>("bandingkan", { a: a.sumber, b: b.sumber });
       if (tetap) return;
-      // Buka otomatis sub kegiatan & rekening yang berubah
+      // Bila perubahannya sedikit, langsung terbuka sampai itemnya. Bila banyak, cukup daftar sub kegiatannya
+      const { tambah, hapus, ubah } = hasil.ringkasan_item;
       const buka = new Set<string>();
-      hasil.sub_kegiatan.forEach((s, i) => {
-        if (s.status === "sama") return;
-        buka.add(`${i}`);
-        s.anak.forEach((r, j) => { if (r.status !== "sama") buka.add(`${i}.${j}`); });
-      });
+      const jalan = (n: Simpul, path: string) => {
+        if (n.status === "sama" || !n.anak.length) return;
+        buka.add(path);
+        n.anak.forEach((a, i) => jalan(a, `${path}.${i}`));
+      };
+      if (tambah + hapus + ubah <= 40) hasil.sub_kegiatan.forEach((n, i) => jalan(n, `${i}`));
       terbuka = buka;
     } catch (e) {
       toast.error(String(e));
@@ -225,6 +228,12 @@
     sama: { label: "sama", warna: "#6b7280" },
   };
 
+  /** Keterangan tunggal yang namanya sama dengan pengelompokannya cukup tampil sekali */
+  function anakKembar(n: Simpul): Simpul | null {
+    const nama = (s: string) => s.replace(/^[#\-\s]+/, "").trim().toLowerCase();
+    return n.tingkat === "pengelompokan" && n.anak.length === 1 && nama(n.anak[0].label) === nama(n.label) ? n.anak[0] : null;
+  }
+
   const indentasi: Record<string, number> = { sub_kegiatan: 0, rekening: 1, pengelompokan: 2, keterangan: 3, item: 4 };
 
   let subTampil = $derived(
@@ -237,49 +246,50 @@
 </script>
 
 {#snippet baris(n: Simpul, path: string)}
-  {@const bisaBuka = n.anak.length > 0}
+  {@const tunggal = anakKembar(n)}
+  {@const anak = tunggal ? tunggal.anak : n.anak}
+  {@const pangkal = tunggal ? `${path}.0` : path}
+  {@const adaKode = n.tingkat === "item" && (!!n.shs || !!n.tanpa_shs)}
+  {@const bisaBuka = anak.length > 0 || adaKode}
   {@const buka = terbuka.has(path)}
   {@const st = statusConfig[n.status]}
-  {@const tebal = n.tingkat === "sub_kegiatan" || n.tingkat === "rekening"}
   <div class="baris" class:baris-sub={n.tingkat === "sub_kegiatan"} class:coret={n.status === "hapus"}>
-    <div class="sel-label" style="padding-left:{indentasi[n.tingkat] * 18 + 8}px;">
+    <div class="sel-label" style="padding-left:{indentasi[n.tingkat] * 16 + 12}px;">
       {#if bisaBuka}
-        <button class="panah" onclick={() => toggle(path)} aria-label={buka ? "Tutup" : "Buka"}>{buka ? "▾" : "▸"}</button>
+        <button class="panah" onclick={() => toggle(path)} aria-label={buka ? "Tutup" : "Buka"} aria-expanded={buka}>{buka ? "▾" : "▸"}</button>
       {:else}
         <span class="panah-kosong"></span>
       {/if}
-      <div style="min-width:0;">
-        <div class="uraian" style="font-weight:{tebal ? 600 : 400};">{n.label}</div>
-        {#if n.induk?.length}
-          <div class="keterangan">{barisInduk(n.induk)}</div>
-        {/if}
-        {#if (!buka || n.tingkat === "sub_kegiatan") && n.status === "ubah" && teksRingkasan(n.ringkasan)}
+      <div style="min-width:0;" title={n.induk?.length ? barisInduk(n.induk) : undefined}>
+        <div class="uraian" class:kepala-grup={n.tingkat === "sub_kegiatan" || n.tingkat === "rekening"}>{n.label}</div>
+        {#if !buka && n.status === "ubah" && teksRingkasan(n.ringkasan)}
           <div class="keterangan">{teksRingkasan(n.ringkasan)}</div>
         {/if}
-        {#each n.perubahan as p}
+        {#each [...n.perubahan, ...(tunggal?.perubahan ?? [])] as p}
           <div class="perubahan">{p}</div>
         {/each}
-        {#if anggaran}<AnggapSama anggaranId={anggaran.id} kecil={n.kecil} semua={semuaKecil} onubah={() => muatHasil(true)} />{/if}
-        {#if n.shs}
+        {#if anggaran}<AnggapSama anggaranId={anggaran.id} kecil={[...n.kecil, ...(tunggal?.kecil ?? [])]} semua={semuaKecil} onubah={() => muatHasil(true)} />{/if}
+        {#if buka && n.shs}
           <KodeShs shs={n.shs} />
-        {:else if n.tanpa_shs}
+        {:else if buka && n.tanpa_shs}
           <div class="keterangan">Belum terhubung ke SHS, jadi kodenya belum ada</div>
         {/if}
       </div>
     </div>
     <div class="sel-angka">{formatRp(n.a ?? 0)}</div>
     <div class="sel-angka">{formatRp(n.b ?? 0)}</div>
-    <div class="sel-angka" style="color:{warnaSelisih(n.selisih)}; font-weight:600;">{formatSelisih(n.selisih)}</div>
+    <div class="sel-angka selisih" style="color:{warnaSelisih(n.selisih)};">{formatSelisih(n.selisih)}</div>
     <div class="sel-status">
-      {#if n.status !== "sama"}
+      <!-- Saat hanya yang berubah yang tampil, cukup yang baru dan yang dihapus yang ditandai -->
+      {#if n.status !== "sama" && (n.status !== "ubah" || !hanyaBerubah)}
         <span class="lencana" style="background:{st.warna};">{st.label}</span>
       {/if}
     </div>
   </div>
   {#if buka}
-    {#each n.anak as anak, i}
-      {#if !hanyaBerubah || anak.status !== "sama"}
-        {@render baris(anak, `${path}.${i}`)}
+    {#each anak as a, i}
+      {#if !hanyaBerubah || a.status !== "sama"}
+        {@render baris(a, `${pangkal}.${i}`)}
       {/if}
     {/each}
   {/if}
@@ -287,7 +297,6 @@
 
 <div class="page-header">
   <h2>Bandingkan</h2>
-  <p>Kondisi sekarang, uji coba, rekam, atau tag resmi, sampai tingkat item</p>
 </div>
 
 {#if loading}
@@ -303,20 +312,18 @@
   </div>
 {:else}
   <!-- Pemilih A / B -->
-  <div class="card" style="padding:16px; margin-bottom:16px; display:flex; gap:12px; align-items:flex-end; flex-wrap:wrap;">
-    <div style="flex:1; min-width:260px;">
-      <label for="pilih-a" class="label" style="display:block; margin-bottom:4px;">Dari (A)</label>
-      <select id="pilih-a" class="input" bind:value={kunciA} onchange={() => muatHasil()}>
+  <div class="sisi-pilih">
+    <label>Dari
+      <select class="input" bind:value={kunciA} onchange={() => muatHasil()}>
         {#each pilihan as p}<option value={p.kunci}>{p.label}</option>{/each}
       </select>
-    </div>
-    <button onclick={tukar} class="btn btn-ghost" title="Tukar A dan B" style="margin-bottom:1px;">⇄</button>
-    <div style="flex:1; min-width:260px;">
-      <label for="pilih-b" class="label" style="display:block; margin-bottom:4px;">Ke (B)</label>
-      <select id="pilih-b" class="input" bind:value={kunciB} onchange={() => muatHasil()}>
+    </label>
+    <button onclick={tukar} class="btn btn-ghost" title="Tukar kedua sisi" aria-label="Tukar kedua sisi">⇄</button>
+    <label>Ke
+      <select class="input" bind:value={kunciB} onchange={() => muatHasil()}>
         {#each pilihan as p}<option value={p.kunci}>{p.label}</option>{/each}
       </select>
-    </div>
+    </label>
   </div>
 
   {#if kunciA === kunciB}
@@ -325,30 +332,14 @@
     <p style="font-size:13px; color:var(--text-3);">Membandingkan...</p>
   {:else if hasil}
     <!-- Ringkasan -->
-    <div style="display:grid; grid-template-columns:repeat(3,1fr); gap:12px; margin-bottom:16px;">
-      <div class="card" style="padding:14px 16px;">
-        <div class="ringkas-judul">Total pagu</div>
-        <div class="ringkas-nilai">{formatRp(hasil.total_pagu_b)}</div>
-        <div style="font-size:12px; color:{warnaSelisih(hasil.total_pagu_b - hasil.total_pagu_a)};">{teksSelisih(hasil.total_pagu_a, hasil.total_pagu_b)}</div>
-      </div>
-      <div class="card" style="padding:14px 16px;">
-        <div class="ringkas-judul">Total rincian</div>
-        <div class="ringkas-nilai">{formatRp(hasil.total_rincian_b)}</div>
-        <div style="font-size:12px; color:{warnaSelisih(hasil.total_rincian_b - hasil.total_rincian_a)};">{teksSelisih(hasil.total_rincian_a, hasil.total_rincian_b)}</div>
-      </div>
-      <div class="card" style="padding:14px 16px;">
-        <div class="ringkas-judul">Perubahan</div>
-        {#if hasil.sampai_item}
-          <div class="ringkas-nilai" style="font-size:15px;">
-            {teksRingkasan(hasil.ringkasan_item) || (jumlahSubBerubah ? "Hanya data di luar item" : "Tidak ada item yang berubah")}
-          </div>
-          <div style="font-size:12px; color:var(--text-3);">{jumlahSubBerubah ? `di ${jumlahSubBerubah} sub kegiatan` : "kedua sisi sama"}</div>
-        {:else}
-          <div class="ringkas-nilai" style="font-size:15px;">{jumlahSubBerubah} sub kegiatan</div>
-          <div style="font-size:12px; color:var(--text-3);">berubah</div>
-        {/if}
-      </div>
-    </div>
+    <p class="ringkas">
+      {#if hasil.sampai_item}
+        <strong>{teksRingkasan(hasil.ringkasan_item) || (jumlahSubBerubah ? "Hanya data di luar item yang berubah" : "Tidak ada item yang berubah")}</strong>{jumlahSubBerubah ? ` di ${jumlahSubBerubah} sub kegiatan` : ""}.
+      {:else}
+        <strong>{jumlahSubBerubah} sub kegiatan berubah.</strong>
+      {/if}
+      Rincian {formatRp(hasil.total_rincian_b)}, {teksSelisih(hasil.total_rincian_a, hasil.total_rincian_b)}. Pagu {formatRp(hasil.total_pagu_b)}, {teksSelisih(hasil.total_pagu_a, hasil.total_pagu_b)}.
+    </p>
 
     {#if !hasil.sampai_item}
       <div class="card" style="padding:10px 14px; margin-bottom:12px; border-color:var(--warning); font-size:12px; color:var(--text-2);">
@@ -367,16 +358,19 @@
           <button class:aktif={tampilan === "rekening"} onclick={() => tampilan = "rekening"}>Per rekening</button>
         </div>
       {/if}
-      {#if hasil.sampai_item && tampilan === "sub"}
-        <button onclick={() => bukaSemua(true)} class="btn btn-ghost" style="font-size:11px;">Buka semua</button>
-        <button onclick={() => bukaSemua(false)} class="btn btn-ghost" style="font-size:11px;">Tutup semua</button>
-      {/if}
-      <button onclick={ekspor} disabled={mengekspor} class="btn btn-ghost" style="font-size:11px; margin-left:auto;">Ekspor Excel</button>
+      {#if memuatHasil}<span style="font-size:12px; color:var(--text-2);">Memperbarui...</span>{/if}
+      <span style="flex:1;"></span>
+      <MenuTombol label="Lainnya">
+        {#if hasil.sampai_item && tampilan === "sub"}
+          <button class="pilihan-menu" onclick={() => bukaSemua(true)}>Buka semua baris</button>
+          <button class="pilihan-menu" onclick={() => bukaSemua(false)}>Tutup semua baris</button>
+        {/if}
+        <button class="pilihan-menu" disabled={mengekspor} onclick={ekspor}>Ekspor Excel</button>
+      </MenuTombol>
       {#if hasil.sampai_item && jumlahSubBerubah}
-        <a class="btn btn-ghost" style="font-size:11px;" href="/anggaran/bandingkan/input?a={kunciA}&b={kunciB}"
-          title="A dianggap isi SIPD sekarang, B yang akan diketik">Buka lembar input SIPD</a>
+        <a class="btn btn-primary" style="font-size:12px;" href="/anggaran/bandingkan/input?a={kunciA}&b={kunciB}"
+          title="Sisi Dari dianggap isi SIPD sekarang, sisi Ke yang akan diketik">Buka lembar input SIPD</a>
       {/if}
-      {#if memuatHasil}<span style="font-size:11px; color:var(--text-3);">Memperbarui...</span>{/if}
     </div>
 
     {#if hasil.dianggap.length && anggaran}
@@ -395,8 +389,8 @@
     <div class="card tabel">
       <div class="baris kepala">
         <div class="sel-label" style="padding-left:8px;">Uraian</div>
-        <div class="sel-angka sisi" title={hasil.label_a}>Dari (A)<span>{hasil.label_a}</span></div>
-        <div class="sel-angka sisi" title={hasil.label_b}>Ke (B)<span>{hasil.label_b}</span></div>
+        <div class="sel-angka" title={hasil.label_a}>Dari</div>
+        <div class="sel-angka" title={hasil.label_b}>Ke</div>
         <div class="sel-angka">Selisih</div>
         <div class="sel-status"></div>
       </div>
@@ -427,7 +421,6 @@
         {/each}
       {/if}
     </div>
-    <div style="font-size:11px; color:var(--text-3); margin-top:8px;">A = {hasil.label_a} · B = {hasil.label_b}</div>
   {/if}
 {/if}
 
@@ -437,9 +430,10 @@
   .satu { display: flex; justify-content: space-between; gap: 16px; padding: 8px 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
   .satu:first-of-type { margin-top: 8px; }
   .tabel { padding: 0; overflow: hidden; }
+  .baris:not(.kepala):hover { background: var(--surface-2); }
   .baris {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) 150px 150px 150px 80px;
+    grid-template-columns: minmax(0, 1fr) 136px 136px 136px 72px;
     align-items: start;
     border-top: 1px solid var(--border);
     font-size: 12px;
@@ -447,32 +441,35 @@
   .baris.kepala {
     border-top: none;
     background: var(--surface-2);
-    font-size: 11px;
+    font-size:12px;
     font-weight: 600;
     color: var(--text-3);
   }
+  .kepala-grup { font-weight: 600; }
+  .selisih { font-weight: 600; }
   .baris-sub { background: var(--surface-2); }
   .kepala .sel-label, .kepala .sel-angka { padding-top: 8px; padding-bottom: 8px; }
   .sel-label { display: flex; gap: 6px; padding: 7px 8px; min-width: 0; }
   .sel-angka { text-align: right; padding: 7px 10px; white-space: nowrap; font-variant-numeric: tabular-nums; }
-  .sisi span { display: block; overflow: hidden; text-overflow: ellipsis; font-weight: 400; }
   .sel-status { padding: 7px 8px; text-align: right; }
   .uraian { color: var(--text); overflow-wrap: anywhere; }
   .coret .uraian { text-decoration: line-through; color: var(--text-3); }
-  .keterangan { font-size: 11px; color: var(--text-2); margin-top: 2px; }
+  .keterangan { font-size:12px; color: var(--text-2); margin-top: 2px; }
   .pilih-tampilan { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
   .pilih-tampilan button {
     background: none; border: none; cursor: pointer; padding: 6px 12px;
-    font: inherit; font-size: 11px; font-weight: 600; color: var(--text-3);
+    font: inherit; font-size:12px; font-weight: 600; color: var(--text-3);
   }
   .pilih-tampilan button.aktif { background: var(--accent); color: var(--on-accent); }
-  .perubahan { font-size: 11px; color: var(--warning); margin-top: 2px; }
+  .perubahan { font-size:12px; color: var(--warning); margin-top: 2px; }
   .panah {
-    background: none; border: none; cursor: pointer; padding: 0; width: 14px;
-    color: var(--text-3); font-size: 11px; font-family: inherit; line-height: 18px;
+    align-self: flex-start; background: none; border: none; cursor: pointer; padding: 0; width: 14px;
+    color: var(--text-3); font-size:12px; font-family: inherit; line-height: 18px;
   }
   .panah-kosong { display: inline-block; width: 14px; flex-shrink: 0; }
-  .lencana { font-size: 10px; font-weight: 700; padding: 2px 6px; border-radius: 3px; color: #fff; white-space: nowrap; }
-  .ringkas-judul { font-size: 11px; color: var(--text-3); margin-bottom: 4px; }
-  .ringkas-nilai { font-size: 17px; font-weight: 700; margin-bottom: 2px; }
+  .lencana { font-size:11px; font-weight: 700; padding: 2px 6px; border-radius: 3px; color: #fff; white-space: nowrap; }
+  .sisi-pilih { display: flex; align-items: flex-end; gap: 10px; margin-bottom: 14px; }
+  .sisi-pilih label { flex: 1; min-width: 0; font-size: 12px; color: var(--text-2); }
+  .ringkas { margin-bottom: 14px; font-size: 13px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+  .ringkas strong { color: var(--text); }
 </style>

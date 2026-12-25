@@ -1,4 +1,5 @@
 <script lang="ts">
+  import TabHarga from "$lib/components/TabHarga.svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { onDestroy, onMount } from "svelte";
   import { formatRp } from "$lib/format";
@@ -149,6 +150,9 @@
 
   let memilihKode = $state<{ baris: BarisUsulan; apa: "kode" | "rekening" | "rekening2" } | null>(null);
 
+  /** Item yang dibuka atau ditutup sendiri; sisanya terbuka selama belum lengkap */
+  let terbuka = $state<Record<string, boolean>>({});
+
   function tambahKosong() {
     usulan!.baris.push(barisKosong());
     ubah();
@@ -263,10 +267,7 @@
 
 <DaftarSatuan />
 
-<div class="page-header">
-  <h2>Usulan SHS</h2>
-  <p>Ajukan item yang harganya belum ada di SHS resmi, lengkap dengan kode dan kertas kerjanya</p>
-</div>
+<TabHarga />
 
 {#if memuat}
   <p class="redup">Memuat...</p>
@@ -338,7 +339,16 @@
     {@const kurang = kekurangan(b)}
     {@const resmi = statusResmi(b)}
     {@const catatan = catatanKode(b)}
-    <div class="card item" oninput={ubah}>
+    {@const buka = terbuka[b.unik] ?? (kurang.length > 0 && resmi.apa !== "ada" && resmi.apa !== "dipilih")}
+    <div class="card item" oninput={() => { terbuka[b.unik] = true; ubah(); }}>
+      <button type="button" class="ringkas-item" aria-expanded={buka} onclick={() => terbuka[b.unik] = !buka}>
+        <span class="redup">{buka ? "▾" : "▸"}</span>
+        <span class="nomor">{i + 1}</span>
+        <strong>{b.uraian || "Item baru"}{#if b.spesifikasi && b.spesifikasi !== "-"}<span class="redup"> {b.spesifikasi}</span>{/if}</strong>
+        {#if kurang.length && resmi.apa !== "ada" && resmi.apa !== "dipilih"}<span class="kecil kurang">Belum lengkap</span>{/if}
+        <span class="harga">{b.harga === null ? "" : formatRp(b.harga)}{b.satuan ? ` / ${b.satuan}` : ""}</span>
+      </button>
+      {#if buka}
       <div class="isian">
         <span class="nomor">{i + 1}</span>
         <label style="flex:2.2;"><span>Uraian</span><textarea class="input" rows="2" bind:value={b.uraian} onkeydown={tanpaBarisBaru}></textarea></label>
@@ -405,6 +415,7 @@
       {/if}
       {#if resmi.apa !== "ada" && resmi.apa !== "dipilih" && kurang.length > 0}<div class="kecil status kurang">Belum lengkap: {kurang.join(", ")}{#if b.rekening && !REKENING_SIPD.test(b.rekening)} (rekening harus berformat SIPD){/if}</div>{/if}
       <KertasKerja bind:baris={usulan.baris[i]} bind:usulan={daftar[daftar.indexOf(usulan)]} tahunId={tahun.id} {namaKelompok} onubah={ubah} />
+      {/if}
     </div>
   {/each}
 {/if}
@@ -463,11 +474,16 @@
   .kosong p + :global(*) { margin-top: 16px; }
   .baris-atas { display: flex; align-items: center; gap: 10px; margin-bottom: 12px; }
   .kepala, .item { padding: 14px 16px; }
-  .item { margin-bottom: 10px; }
+  .item { margin-bottom: 8px; }
+  .item .isian:not(.bawah) { margin-top: 14px; }
+  .ringkas-item { display: flex; align-items: baseline; gap: 10px; width: 100%; padding: 0; border: none; background: none; color: var(--text); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+  .ringkas-item strong { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .ringkas-item strong .redup { font-weight: 400; }
+  .ringkas-item .nomor { padding: 0; }
   .isian { display: flex; gap: 12px; align-items: flex-end; }
   .item textarea { display: block; resize: none; line-height: 1.45; }
-  .item .isian:first-child { align-items: flex-start; }
-  .item .isian:first-child .nomor { padding-top: 24px; }
+  .item .isian:not(.bawah) { align-items: flex-start; }
+  .item .isian:not(.bawah) .nomor { padding-top: 24px; }
   .isian.bawah { margin-top: 10px; align-items: flex-start; }
   .isian label { min-width: 0; }
   .isian label > span, .judul-isian { display: block; margin-bottom: 4px; font-size: 12px; color: var(--text-2); }

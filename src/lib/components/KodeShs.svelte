@@ -27,10 +27,10 @@
 <style>
   .kode-shs { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 6px; margin-top: 4px; }
   button {
-    font-family: monospace; font-size: 11px; color: var(--text); cursor: pointer; user-select: text;
+    font-family: monospace; font-size:12px; color: var(--text); cursor: pointer; user-select: text;
     background: var(--surface-2); border: 1px solid var(--border); border-radius: 3px; padding: 1px 6px;
   }
   button:hover, button:focus-visible { border-color: var(--accent); }
-  .nama { font-family: "Plus Jakarta Sans", sans-serif; font-size: 10px; color: var(--text-2); margin-right: 5px; }
-  .ragu { font-size: 11px; color: var(--warning); }
+  .nama { font-family: "Plus Jakarta Sans", sans-serif; font-size:11px; color: var(--text-2); margin-right: 5px; }
+  .ragu { font-size:12px; color: var(--warning); }
 </style>

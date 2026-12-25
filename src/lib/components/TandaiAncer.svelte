@@ -129,10 +129,10 @@
   .alat label { display: flex; align-items: center; gap: 6px; white-space: nowrap; cursor: pointer; }
   .daftar { height: 46vh; overflow-y: auto; border: 1px solid var(--border); border-radius: 6px; }
   .baris { display: flex; align-items: center; gap: 12px; padding: 9px 12px; border-bottom: 1px solid var(--border); font-size: 13px; }
-  .baris .btn { font-size: 11px; padding: 3px 8px; }
+  .baris .btn { font-size:12px; padding: 3px 8px; }
   .item { padding-left: 38px; font-size: 12px; color: var(--text-2); cursor: pointer; background: var(--surface-2); }
   .isi { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-  .kecil { font-size: 11px; color: var(--text-2); }
+  .kecil { font-size:12px; color: var(--text-2); }
   .pindah { color: var(--warning); }
   .nominal { min-width: 120px; text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
   .kosong { padding: 32px; text-align: center; font-size: 13px; color: var(--text-2); }
