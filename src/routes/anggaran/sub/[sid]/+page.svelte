@@ -3,6 +3,7 @@
   import Modal from "$lib/components/Modal.svelte";
   import DaftarSatuan from "$lib/components/DaftarSatuan.svelte";
   import KodeShs from "$lib/components/KodeShs.svelte";
+  import PilihKode from "$lib/components/PilihKode.svelte";
   import PilihShs from "$lib/components/PilihShs.svelte";
   import { isiDariShs, type KodeShs as Kode, type Shs, type ShsDipakai } from "$lib/shs";
   import { tanya } from "$lib/stores/confirm";
@@ -99,7 +100,12 @@
   /** "" berarti belum diisi */
   let fPgDana = $state("");
   let editPgId = $state<number | null>(null);
-  let sumberDana = $state<{ id: number; kode: string; nama: string }[]>([]);
+  let sumberDana = $state.raw<{ id: number; kode: string; nama: string; dipakai: boolean }[]>([]);
+  let cariDana = $state(false);
+  // Daftar SIPD berisi ratusan sumber dana, jadi pilihannya cukup yang sudah dipakai; sisanya lewat pencarian
+  const pilihanDana = $derived(
+    sumberDana.length <= 20 ? sumberDana : sumberDana.filter(d => d.dipakai || String(d.id) === fPgDana),
+  );
 
   // Form keterangan
   let activePgId = $state<number | null>(null);
@@ -320,7 +326,7 @@
     const semua = rekeningList.flatMap(r => r.pengelompokanList);
     const dana = rekeningList.find(r => r.id === rekId)?.pengelompokanList.findLast(p => p.sumber_dana_id)
       ?? semua.findLast(p => p.sumber_dana_id);
-    fPgDana = String(dana?.sumber_dana_id ?? (sumberDana.length === 1 ? sumberDana[0].id : ""));
+    fPgDana = String(dana?.sumber_dana_id ?? (pilihanDana.length === 1 ? pilihanDana[0].id : ""));
     tutup[rekId] = false;
   }
 
@@ -783,18 +789,23 @@
     </div>
     <div style="width:240px;">
       <label class="label" for="pg-dana" style="display:block; margin-bottom:4px;">Sumber dana</label>
-      <select id="pg-dana" class="input" bind:value={fPgDana}>
+      <select id="pg-dana" class="input" bind:value={() => fPgDana, (v) => { if (v === "cari") cariDana = true; else fPgDana = v; }}>
         <option value="">Belum diisi</option>
-        {#each sumberDana as d (d.id)}<option value={String(d.id)}>{d.nama}</option>{/each}
+        {#each pilihanDana as d (d.id)}<option value={String(d.id)}>{d.kode === d.nama ? "" : d.kode + " "}{d.nama}</option>{/each}
+        {#if pilihanDana.length < sumberDana.length}<option value="cari">Cari sumber dana lain...</option>{/if}
       </select>
     </div>
     <button disabled={submitting || !fPgLabel.trim()} class="btn btn-primary">Simpan</button>
     <button type="button" onclick={batal} class="btn btn-ghost">Batal</button>
   </form>
   {#if sumberDana.length === 0}
-    <p style="font-size:12px; color:var(--text-2); margin-top:8px;">Daftar sumber dana tahun ini masih kosong. Tambahkan di <a href="/master-data" style="color:var(--accent);">Master Data</a>, tab Sumber Dana.</p>
+    <p style="font-size:12px; color:var(--text-2); margin-top:8px;">Daftar sumber dana tahun ini masih kosong. Impor dari SIPD atau tambahkan di <a href="/master-data" style="color:var(--accent);">Master Data</a>.</p>
   {/if}
 {/snippet}
+
+<PilihKode open={cariDana} judul="Pilih sumber dana" daftar={sumberDana.map(d => ({ kode: d.kode, uraian: d.nama }))}
+  onpilih={(kode) => { fPgDana = String(sumberDana.find(d => d.kode === kode)?.id ?? ""); cariDana = false; }}
+  onclose={() => cariDana = false} />
 
 <!-- Form Rekening -->
 {#if showFormRekening}

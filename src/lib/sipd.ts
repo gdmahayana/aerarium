@@ -29,6 +29,8 @@ export interface ItemSipd {
   kode_rekening: string;
   uraian_rekening: string;
   sumber_dana: string;
+  /** Kode sumber dana di SIPD, bila sudah diketahui */
+  kode_dana: string | null;
   kelompok: string;
   keterangan: string;
   uraian: string;

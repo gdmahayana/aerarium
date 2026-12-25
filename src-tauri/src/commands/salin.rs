@@ -12,6 +12,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::commands::bandingkan::{muat_snapshot, Sumber};
+use crate::commands::impor_rincian::cari_sumber_dana;
 use crate::commands::ruang_kerja;
 
 #[derive(Debug, Serialize)]
@@ -150,18 +151,28 @@ fn petakan_shs(conn: &Connection, shs_id: i64, tahun_tujuan: i64) -> Result<Opti
     cari("kode", &kode)
 }
 
-/// Sumber dana terikat tahun → cari kode yang sama di tahun tujuan.
+/// Sumber dana terikat tahun → cari kode yang sama di tahun tujuan, lalu namanya. Kodenya bisa
+/// berbeda bila daftar SIPD baru diimpor di salah satu tahun.
 fn petakan_sumber_dana(conn: &Connection, sd_id: Option<i64>, tahun_tujuan: i64) -> Result<Option<i64>, String> {
     let Some(id) = sd_id else { return Ok(None) };
-    conn.query_row(
-        "SELECT t.id FROM sumber_dana s
-         JOIN sumber_dana t ON t.kode = s.kode AND t.tahun_anggaran_id = ?2
-         WHERE s.id = ?1 LIMIT 1",
-        params![id, tahun_tujuan],
-        |r| r.get(0),
-    )
-    .optional()
-    .map_err(|e| e.to_string())
+    let kode = conn
+        .query_row(
+            "SELECT t.id FROM sumber_dana s
+             JOIN sumber_dana t ON t.kode = s.kode AND t.tahun_anggaran_id = ?2
+             WHERE s.id = ?1 LIMIT 1",
+            params![id, tahun_tujuan],
+            |r| r.get(0),
+        )
+        .optional()
+        .map_err(|e| e.to_string())?;
+    if kode.is_some() {
+        return Ok(kode);
+    }
+    let nama: Option<String> = conn
+        .query_row("SELECT nama FROM sumber_dana WHERE id = ?1", [id], |r| r.get(0))
+        .optional()
+        .map_err(|e| e.to_string())?;
+    nama.map_or(Ok(None), |n| cari_sumber_dana(conn, tahun_tujuan, &n)).map_err(|e| e.to_string())
 }
 
 fn t(v: &Value, k: &str) -> Option<String> {
@@ -389,6 +400,15 @@ mod tests {
         let realisasi_lama: f64 = conn.query_row(
             "SELECT realisasi FROM rincian_item WHERE id = 1", [], |r| r.get(0)).unwrap();
         assert_eq!(realisasi_lama, 300000.0);
+    }
+
+    #[test]
+    fn sumber_dana_berkode_sipd_dicari_lewat_nama() {
+        let conn = db_dua_tahun();
+        conn.execute("UPDATE sumber_dana SET kode = '1.1', nama = 'PENDAPATAN ASLI DAERAH (PAD)' WHERE id = 1", []).unwrap();
+        assert_eq!(petakan_sumber_dana(&conn, Some(1), 2).unwrap(), Some(2));
+        conn.execute("UPDATE sumber_dana SET nama = 'Lain', kode = 'Lain' WHERE id = 2", []).unwrap();
+        assert_eq!(petakan_sumber_dana(&conn, Some(1), 2).unwrap(), None);
     }
 
     #[test]

@@ -13,6 +13,8 @@ pub struct SumberDana {
     pub kode: String,
     pub nama: String,
     pub created_at: String,
+    /// Dipakai di rincian atau sub kegiatan
+    pub dipakai: bool,
 }
 
 #[derive(Debug, Serialize, Deserialize)]

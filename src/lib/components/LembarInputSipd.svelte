@@ -102,7 +102,7 @@
     const hasil: Isian[] = [];
     if (i.objek) hasil.push({ nama: "Objek belanja", nilai: i.objek, ubah: baru });
     hasil.push({ nama: "Rekening", nilai: `${i.kode_rekening} ${i.uraian_rekening}`, salinan: i.kode_rekening, ubah: baru });
-    hasil.push(satu("Sumber dana", i.sumber_dana || "(belum diisi di rencana)"));
+    hasil.push(satu("Sumber dana", i.kode_dana ? `${i.kode_dana} ${i.sumber_dana}` : i.sumber_dana || "(belum diisi di rencana)", "Sumber dana", i.kode_dana ? { salinan: i.kode_dana } : {}));
     if (baru) hasil.push({ nama: "Jenis pengelompokan", nilai: i.jenis_kelompok === "pemaketan" ? "Pemaketan Kerja" : "Pengelompokan Belanja", ubah: true });
     hasil.push(satu("Uraian pengelompokan", i.kelompok, "Kelompok"));
     const harga = { salinan: String(r.harga).replace(".", ",") };

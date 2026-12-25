@@ -2,10 +2,12 @@
   import { tanya } from "$lib/stores/confirm";
   import { invoke } from "@tauri-apps/api/core";
   import { toast } from "$lib/stores/toast";
+  import { tulisAngka } from "$lib/angka";
   import { bacaRekening, indukRekening } from "$lib/rekening";
   import { onMount } from "svelte";
   import { page } from "$app/stores";
   import Bidang from "./Bidang.svelte";
+  import ImporReferensi from "$lib/components/ImporReferensi.svelte";
 
   interface MasterProgram {
     id: number;
@@ -38,6 +40,7 @@
     tahun_anggaran_id: number;
     kode: string;
     nama: string;
+    dipakai: boolean;
   }
 
   interface Rekening {
@@ -50,7 +53,7 @@
   let tahunAktifId = $state(0);
   let tahunAktif = $state(0);
   let tahunDimuat = $state(false);
-  let rekeningList = $state<Rekening[]>([]);
+  let rekeningList = $state.raw<Rekening[]>([]);
   let showFormRekening = $state(false);
   let formRekening = $state({ kode: "", uraian: "" });
   let editRekeningId = $state<number | null>(null);
@@ -60,17 +63,13 @@
   let showImportRekening = $state(false);
   let importCsv = $state("");
   let importResult = $state("");
-  interface SumberDana {
-    id: number;
-    tahun_anggaran_id: number;
-    kode: string;
-    nama: string;
-  }
-
   let activeTab = $state<"program"|"bidang"|"sumber_dana"|"rekening">($page.url.searchParams.get("tab") === "bidang" ? "bidang" : "program");
 
   let programs = $state<MasterProgram[]>([]);
-  let sumberDanaList = $state<SumberDana[]>([]);
+  let sumberDanaList = $state.raw<SumberDana[]>([]);
+  let cariSD = $state("");
+  /** Baris yang ditampilkan sekaligus; daftar rekening dari SIPD berisi ribuan */
+  const BATAS = 200;
   let showFormSD = $state(false);
   let formSD = $state({ kode: "", nama: "" });
   let kegiatanMap = $state<Record<number, MasterKegiatan[]>>({});
@@ -152,13 +151,37 @@
     )
   );
 
+  let sumberDanaFiltered = $derived.by(() => {
+    const kata = cariSD.toLowerCase().split(/\s+/).filter(Boolean);
+    return sumberDanaList
+      .filter(d => kata.every(k => `${d.kode} ${d.nama}`.toLowerCase().includes(k)))
+      .toSorted((a, b) => Number(b.dipakai) - Number(a.dipakai));
+  });
+
+  async function muatSumberDana() {
+    if (tahunAktifId) sumberDanaList = await invoke<SumberDana[]>("get_sumber_dana", { tahunAnggaranId: tahunAktifId });
+  }
+
+  async function setelahImporReferensi() {
+    lupakanPohon();
+    await Promise.all([muatSumberDana(), loadPrograms(), loadRekening()]);
+  }
+
+  /** Kegiatan dan sub kegiatan dimuat ulang saat programnya dibuka lagi. */
+  function lupakanPohon() {
+    expandedProgram = null;
+    expandedKegiatan = null;
+    kegiatanMap = {};
+    subKegiatanMap = {};
+  }
+
   onMount(async () => {
     try {
       const tahunList = await invoke<any[]>("get_tahun_anggaran");
       const aktif = tahunList.find((t: any) => t.aktif);
       if (aktif) {
         [tahunAktifId, tahunAktif] = [aktif.id, aktif.tahun];
-        sumberDanaList = await invoke<SumberDana[]>("get_sumber_dana", { tahunAnggaranId: aktif.id });
+        await muatSumberDana();
       }
     } catch(e) { toast.error(String(e)); }
     tahunDimuat = true;
@@ -270,7 +293,7 @@
     if (!formSD.kode || !formSD.nama || !tahunAktifId) return;
     try {
       await invoke("tambah_sumber_dana", { input: { tahun_anggaran_id: tahunAktifId, kode: formSD.kode, nama: formSD.nama } });
-      sumberDanaList = await invoke<SumberDana[]>("get_sumber_dana", { tahunAnggaranId: tahunAktifId });
+      await muatSumberDana();
       formSD = { kode: "", nama: "" };
       showFormSD = false;
     } catch(e) { toast.error(String(e)); }
@@ -306,10 +329,7 @@
     try {
       const h = await invoke<HasilImpor>("impor_nomenklatur", { filePath: imporPath, timpa: imporTimpa });
       pratinjau = null;
-      expandedProgram = null;
-      expandedKegiatan = null;
-      kegiatanMap = {};
-      subKegiatanMap = {};
+      lupakanPohon();
       await loadPrograms();
       toast.success(`Impor selesai: ${h.sub_kegiatan_baru} sub kegiatan baru, ${h.dilengkapi} dilengkapi`);
     } catch (e) { toast.error(String(e)); }
@@ -346,6 +366,10 @@
 </div>
 
 
+{#if tahunDimuat}
+  <ImporReferensi tahunId={tahunAktifId} tahun={tahunAktif} onselesai={setelahImporReferensi} />
+{/if}
+
 <!-- Tab switcher -->
 <div style="display:flex; gap:0; border:1px solid var(--border); border-radius:8px; overflow:hidden; margin-bottom:24px; width:fit-content;">
   <button
@@ -363,7 +387,7 @@
   <button
     style="padding:8px 20px; font-size:12px; font-weight:600; border:none; cursor:pointer; font-family:inherit; background:{activeTab === 'rekening' ? 'var(--accent)' : 'transparent'}; color:{activeTab === 'rekening' ? 'var(--on-accent)' : 'var(--text-2)'}; border-left:1px solid var(--border);"
     onclick={() => activeTab = 'rekening'}
-  >Rekening {rekeningList.length > 0 ? '(' + rekeningList.length + ')' : ''}</button>
+  >Rekening {rekeningList.length > 0 ? '(' + tulisAngka(rekeningList.length) + ')' : ''}</button>
 </div>
 
 {#if activeTab === 'program'}
@@ -588,14 +612,21 @@
       <p style="font-size:12px; color:var(--text-3);">Belum ada sumber dana untuk tahun ini.</p>
     </div>
   {:else}
+    <div style="margin-bottom:12px; max-width:360px;">
+      <input class="input" aria-label="Cari sumber dana" bind:value={cariSD} placeholder="Cari kode atau nama..." />
+    </div>
     <div class="card">
-      {#each sumberDanaList as sd, i}
-        <div style="display:flex; align-items:center; gap:12px; padding:12px 20px; {i < sumberDanaList.length - 1 ? 'border-bottom:1px solid var(--border);' : ''}">
+      {#each sumberDanaFiltered.slice(0, BATAS) as sd, i (sd.id)}
+        <div style="display:flex; align-items:center; gap:12px; padding:12px 20px; {i < Math.min(sumberDanaFiltered.length, BATAS) - 1 ? 'border-bottom:1px solid var(--border);' : ''}">
           <span style="font-size:12px; font-weight:600; font-family:monospace; color:var(--text-3); min-width:100px;">{sd.kode}</span>
           <span style="font-size:13px; color:var(--text); flex:1;">{sd.nama}</span>
+          {#if sd.dipakai}<span style="font-size:11px; color:var(--text-2);">dipakai</span>{/if}
         </div>
       {/each}
     </div>
+    {#if sumberDanaFiltered.length > BATAS}
+      <p style="font-size:12px; color:var(--text-2); margin-top:8px;">Tampil {BATAS} dari {tulisAngka(sumberDanaFiltered.length)}. Cari kode atau nama untuk mempersempit.</p>
+    {/if}
   {/if}
 </div>
 
@@ -676,8 +707,8 @@
           </tr>
         </thead>
         <tbody>
-          {#each rekeningFiltered as rek, i}
-            <tr style="border-bottom:{i < rekeningFiltered.length - 1 ? '1px solid var(--border)' : 'none'};">
+          {#each rekeningFiltered.slice(0, BATAS) as rek, i (rek.id)}
+            <tr style="border-bottom:{i < Math.min(rekeningFiltered.length, BATAS) - 1 ? '1px solid var(--border)' : 'none'};">
               <td style="padding:10px 16px; font-family:monospace; color:var(--text-3); font-weight:600;"><a href="/kode?kode={rek.kode}" title="Lihat kode barang dan SHS terkait">{rek.kode}</a></td>
               <td style="padding:10px 16px; color:var(--text);">
                 {#if editRekeningId === rek.id}
@@ -711,6 +742,9 @@
         </tbody>
       </table>
     </div>
+    {#if rekeningFiltered.length > BATAS}
+      <p style="font-size:12px; color:var(--text-2); margin-top:8px;">Tampil {BATAS} dari {tulisAngka(rekeningFiltered.length)}. Cari kode atau uraian untuk mempersempit.</p>
+    {/if}
   {/if}
 </div>
 {/if}
