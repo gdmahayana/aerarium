@@ -11,6 +11,7 @@ use rusqlite::Connection;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
+use crate::commands::anggap_sama::{teks_barang, AnggapSama, Kecil};
 use crate::commands::rekening::{belum_bernama, Kamus};
 use crate::commands::tautan_shs::{kode_shs, rekening_gaji, KodeShs};
 use crate::commands::{anggaran, ruang_kerja};
@@ -216,11 +217,22 @@ pub(super) fn isi_item(v: &Value, baru: bool) -> Vec<String> {
 
 /// Daftar perubahan isian item, mis. "harga 50.000 → 55.000".
 pub(super) fn perubahan_item(a: &Value, b: &Value) -> Vec<String> {
+    isian_berubah(a, b).into_iter().map(|(_, teks)| teks).collect()
+}
+
+/// Satuan semua koefisien, seperti yang dibandingkan di Cocokkan SIPD.
+fn semua_satuan(v: &Value) -> String {
+    let koef = [("volume", "satuan"), ("koef2", "satuan2"), ("koef3", "satuan3"), ("koef4", "satuan4")];
+    koef.iter().filter(|(k, _)| v[*k].is_number()).map(|(_, s)| teks(v, s)).collect::<Vec<_>>().join("x")
+}
+
+/// Perubahan item beserta nama isiannya.
+fn isian_berubah(a: &Value, b: &Value) -> Vec<(&'static str, String)> {
     let mut out = Vec::new();
     for k in ["uraian", "spesifikasi", "satuan"] {
         let (x, y) = (teks(a, k), teks(b, k));
         if x != y {
-            out.push(format!("{} \"{}\" → \"{}\"", k, x, y));
+            out.push((k, format!("{} \"{}\" → \"{}\"", k, x, y)));
         }
     }
     let angka_field = [
@@ -236,7 +248,7 @@ pub(super) fn perubahan_item(a: &Value, b: &Value) -> Vec<String> {
         };
         if beda {
             let f = |v: Option<f64>| v.map(angka).unwrap_or_else(|| "—".into());
-            out.push(format!("{} {} → {}", nama, f(x), f(y)));
+            out.push((k, format!("{} {} → {}", nama, f(x), f(y))));
         }
     }
     out
@@ -247,6 +259,45 @@ pub struct Ringkasan {
     pub tambah: i64,
     pub hapus: i64,
     pub ubah: i64,
+}
+
+/// Perbedaan yang sudah dianggap sama, untuk ditampilkan dan dibatalkan.
+#[derive(Debug, Clone, Serialize)]
+pub struct Dianggap {
+    pub sub: String,
+    pub label: String,
+    #[serde(flatten)]
+    pub kecil: Kecil,
+}
+
+/// Keluarkan perbedaan yang sudah dianggap sama dari `n`, dan isi `kecil` dengan yang masih bisa.
+fn terapkan_anggap(n: &mut Value, sub: &str, rekening: &str, anggap: &AnggapSama, hasil: &mut Vec<Dianggap>) {
+    let kode = teks(n, "kode");
+    let (sub, rekening) = match n["tingkat"].as_str() {
+        Some("sub_kegiatan") => (kode.as_str(), rekening),
+        Some("rekening") => (sub, kode.as_str()),
+        _ => (sub, rekening),
+    };
+    let mut ada_beda = false;
+    for a in n["anak"].as_array_mut().into_iter().flatten() {
+        terapkan_anggap(a, sub, rekening, anggap, hasil);
+        ada_beda |= a["status"] != "sama";
+    }
+    let mentah: Vec<[String; 4]> = serde_json::from_value(n["kecil"].take()).unwrap_or_default();
+    let (sudah, belum): (Vec<Kecil>, Vec<Kecil>) = mentah
+        .into_iter()
+        .map(|[isian, x, y, teks]| Kecil::baru(sub, rekening, &isian, &x, &y, teks))
+        .partition(|k| anggap.berlaku(k));
+    if let Some(p) = n["perubahan"].as_array_mut() {
+        p.retain(|t| !sudah.iter().any(|k| *t == k.teks));
+        ada_beda |= !p.is_empty();
+    }
+    if n["status"] == "ubah" && !ada_beda && n["selisih"].as_f64().unwrap_or(0.0).abs() <= 0.5 {
+        n["status"] = json!("sama");
+    }
+    n["kecil"] = json!(belum);
+    let label = teks(n, "label");
+    hasil.extend(sudah.into_iter().map(|kecil| Dianggap { sub: sub.into(), label: label.clone(), kecil }));
 }
 
 /// Jumlah item yang berubah di bawah tiap simpul, dicatat di `ringkasan` simpul itu.
@@ -300,6 +351,11 @@ fn lengkapi_dana(data: &mut Value, dana: &HashMap<i64, (String, String)>) {
             rek["pengelompokan"].as_array_mut().into_iter().flatten().for_each(isi);
         }
     }
+}
+
+fn hapus_kecil(n: &mut Value) {
+    n["kecil"] = json!([]);
+    n["anak"].as_array_mut().into_iter().flatten().for_each(hapus_kecil);
 }
 
 fn beda_dana(a: &Value, b: &Value) -> Option<String> {
@@ -459,15 +515,31 @@ fn simpul(
     };
 
     let mut perubahan = Vec::new();
+    // Perbedaan yang boleh dianggap sama: [isian, nilai A, nilai B, teks]
+    let mut kecil: Vec<[String; 4]> = Vec::new();
     if tingkat == 4 {
         perubahan = match (va, vb) {
-            (Some(a), Some(b)) => perubahan_item(a, b),
+            (Some(a), Some(b)) => {
+                let barang = |v: &Value| teks_barang(&teks(v, "uraian"), &teks(v, "spesifikasi"));
+                let barang_sama = barang(a) == barang(b);
+                let mut isian = isian_berubah(a, b);
+                isian.retain(|(k, _)| !barang_sama || !matches!(*k, "uraian" | "spesifikasi"));
+                kecil.extend(isian.iter().filter_map(|(k, t)| match *k {
+                    "satuan" => Some([k.to_string(), semua_satuan(a), semua_satuan(b), t.clone()]),
+                    "uraian" | "spesifikasi" => Some([k.to_string(), teks(a, k), teks(b, k), t.clone()]),
+                    _ => None,
+                }));
+                isian.into_iter().map(|(_, t)| t).collect()
+            }
             _ => isi_item(wakil, va.is_none()),
         };
     }
     if let (2 | 3, Some(a), Some(b)) = (tingkat, va, vb) {
         if teks(a, "label") != teks(b, "label") {
-            perubahan.push(format!("nama \"{}\" → \"{}\"", teks(a, "label"), teks(b, "label")));
+            let t = format!("nama \"{}\" → \"{}\"", teks(a, "label"), teks(b, "label"));
+            let isian = if tingkat == 2 { "kelompok" } else { "keterangan" };
+            kecil.push([isian.into(), teks(a, "label"), teks(b, "label"), t.clone()]);
+            perubahan.push(t);
         }
     }
     // Nama kelompok yang berganti adalah perubahan uraian; sumber dana dan jenisnya bukan
@@ -507,6 +579,7 @@ fn simpul(
         "selisih": total_b.unwrap_or(0.0) - total_a.unwrap_or(0.0),
         "status": status,
         "perubahan": perubahan,
+        "kecil": kecil,
         "anak": anak,
     });
     if tingkat == 2 || tingkat == 3 {
@@ -538,6 +611,8 @@ pub struct HasilBandingkan {
     pub total_rincian_a: f64,
     pub total_rincian_b: f64,
     pub ringkasan_item: Ringkasan,
+    /// Perbedaan yang tidak ditampilkan karena sudah dianggap sama
+    pub dianggap: Vec<Dianggap>,
     pub sub_kegiatan: Vec<Value>,
     /// Kosong bila `sampai_item` false
     pub rekap_rekening: Vec<RekapRekening>,
@@ -551,10 +626,19 @@ fn jumlah(data: &Value, k: &str) -> f64 {
 }
 
 pub fn bandingkan(conn: &Connection, a: Sumber, b: Sumber) -> Result<HasilBandingkan, String> {
-    bandingkan_sisi(conn, muat_sisi(conn, &a)?, muat_sisi(conn, &b)?)
+    let (sa, sb) = (muat_sisi(conn, &a)?, muat_sisi(conn, &b)?);
+    let anggap = AnggapSama::muat(conn, sb.anggaran_id).map_err(|e| e.to_string())?;
+    // Konfirmasi tersimpan per anggaran, jadi tidak berlaku antar tahun
+    let anggap = (sa.anggaran_id == sb.anggaran_id).then_some(&anggap);
+    bandingkan_dengan(conn, sa, sb, anggap)
 }
 
-pub(super) fn bandingkan_sisi(conn: &Connection, mut sa: Sisi, mut sb: Sisi) -> Result<HasilBandingkan, String> {
+/// Tanpa konfirmasi "anggap sama", untuk pergeseran resmi yang harus memuat semua perubahan.
+pub(super) fn bandingkan_sisi(conn: &Connection, sa: Sisi, sb: Sisi) -> Result<HasilBandingkan, String> {
+    bandingkan_dengan(conn, sa, sb, None)
+}
+
+fn bandingkan_dengan(conn: &Connection, mut sa: Sisi, mut sb: Sisi, anggap: Option<&AnggapSama>) -> Result<HasilBandingkan, String> {
     let kamus = Kamus::muat(conn).map_err(|e| e.to_string())?;
     lengkapi_nama(&mut sa.data, &kamus);
     lengkapi_nama(&mut sb.data, &kamus);
@@ -578,7 +662,12 @@ pub(super) fn bandingkan_sisi(conn: &Connection, mut sa: Sisi, mut sb: Sisi) -> 
     id_shs(&sub, &mut ids);
     let kode = kode_shs(conn, &ids).map_err(|e| e.to_string())?;
     let mut ringkasan = Ringkasan::default();
+    let mut dianggap = Vec::new();
     for s in &mut sub {
+        match anggap {
+            Some(anggap) => terapkan_anggap(s, "", "", anggap, &mut dianggap),
+            None => hapus_kecil(s),
+        }
         lengkapi_shs(s, &kode, true);
         let n = hitung_item(s);
         ringkasan.tambah += n.tambah;
@@ -601,6 +690,7 @@ pub(super) fn bandingkan_sisi(conn: &Connection, mut sa: Sisi, mut sb: Sisi) -> 
         total_rincian_a: jumlah(&sa.data, "total_rincian"),
         total_rincian_b: jumlah(&sb.data, "total_rincian"),
         ringkasan_item: ringkasan,
+        dianggap,
         sub_kegiatan: sub,
         rekap_rekening,
     })
@@ -641,6 +731,44 @@ mod tests {
             return Some(n);
         }
         n["anak"].as_array()?.iter().find_map(|a| cari(a, label_awal))
+    }
+
+    #[test]
+    fn perbedaan_kecil_bisa_dianggap_sama() {
+        let conn = db_berisi();
+        let id = ruang_kerja::rekam(&conn, 1, Some("awal".into())).unwrap();
+        conn.execute_batch(
+            "UPDATE rincian_item SET satuan = 'pak' WHERE uraian = 'Map';
+             UPDATE rincian_item SET satuan = 'pak', harga = 1 WHERE uraian = 'Pena';
+             UPDATE rincian_item SET uraian = 'Kertas', spesifikasi = 'A4 Spesifikasi : -' WHERE uraian = 'Kertas A4';",
+        ).unwrap();
+        let banding = || bandingkan(&conn, Sumber::Rekam { id }, Sumber::Sekarang { anggaran_id: 1 }).unwrap();
+        let h = banding();
+        assert_eq!((h.ringkasan_item.ubah, h.dianggap.len()), (3, 0));
+        let map = cari(&h.sub_kegiatan[0], "Map").unwrap();
+        let kunci = map["kecil"][0]["kunci"].as_str().unwrap().to_string();
+        crate::commands::anggap_sama::atur(&conn, 1, &[kunci.clone()], true).unwrap();
+
+        let h = banding();
+        assert_eq!(cari(&h.sub_kegiatan[0], "Map").unwrap()["status"], "sama");
+        // Pasangan satuannya sama, tetapi harganya tetap tampil
+        assert_eq!(cari(&h.sub_kegiatan[0], "Pena").unwrap()["perubahan"], json!(["harga 3.000 → 1"]));
+        assert_eq!((h.ringkasan_item.ubah, h.dianggap.len()), (2, 2));
+
+        conn.execute("UPDATE rincian_item SET satuan = 'dus' WHERE uraian = 'Map'", []).unwrap();
+        assert_eq!(cari(&banding().sub_kegiatan[0], "Map").unwrap()["status"], "ubah");
+        crate::commands::anggap_sama::atur(&conn, 1, &[kunci], false).unwrap();
+        assert_eq!(banding().dianggap.len(), 0);
+    }
+
+    #[test]
+    fn uraian_dan_spesifikasi_yang_hanya_beda_potongan_tidak_berubah() {
+        let conn = db_berisi();
+        conn.execute("UPDATE rincian_item SET uraian = 'PDU', spesifikasi = 'Lengkap Spesifikasi : -' WHERE uraian = 'Map'", []).unwrap();
+        let id = ruang_kerja::rekam(&conn, 1, Some("awal".into())).unwrap();
+        conn.execute("UPDATE rincian_item SET uraian = 'PDU Spesifikasi : Lengkap', spesifikasi = NULL WHERE uraian = 'PDU'", []).unwrap();
+        let h = bandingkan(&conn, Sumber::Rekam { id }, Sumber::Sekarang { anggaran_id: 1 }).unwrap();
+        assert_eq!((h.ringkasan_item, h.sub_kegiatan[0]["status"].as_str()), (Ringkasan::default(), Some("sama")));
     }
 
     #[test]

@@ -225,6 +225,9 @@ Sudah ada: bandingkan kondisi sekarang, uji coba, rekam, atau tag resmi sampai l
 Setiap item menampilkan kode SHS dan kode kelompok barangnya untuk pencarian di SIPD.
 Sumber dana dan jenis pengelompokan ikut dibandingkan.
 Hasilnya bisa dibuka sebagai lembar input SIPD: A dianggap isi SIPD sekarang, B yang diketik.
+Perbedaan kecil yang nominalnya sama (uraian, spesifikasi, satuan, nama kelompok, keterangan) bisa dikonfirmasi
+"Anggap sama", satu per satu atau semua yang sejenis. Berlaku juga di Cocokkan SIPD dan lembar input, bisa dibatalkan,
+dan perbedaannya muncul lagi bila salah satu isinya berubah. Pergeseran resmi tetap memuat semua perubahan.
 
 Bandingkan dua versi dokumen secara terstruktur:
 - RKA-SKPD v1 vs v2 — perubahan antar SE

@@ -489,6 +489,9 @@ fn buku_bandingkan(h: &HasilBandingkan, hanya_berubah: bool) -> Result<Workbook,
         lembar.write_with_format(0, 0, nama, &judul)?;
         lembar.write(1, 0, format!("A = {}", h.label_a))?;
         lembar.write(2, 0, format!("B = {}", h.label_b))?;
+        if !h.dianggap.is_empty() {
+            lembar.write(3, 0, format!("{} perbedaan kecil yang sudah dianggap sama tidak ditampilkan", h.dianggap.len()))?;
+        }
         for (i, (k, lebar)) in kolom.iter().enumerate() {
             lembar.write_with_format(4, i as u16, *k, &kepala)?;
             lembar.set_column_width(i as u16, *lebar)?;

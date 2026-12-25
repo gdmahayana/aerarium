@@ -1,4 +1,5 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { Kecil } from "$lib/anggap";
 import type { KodeShs } from "$lib/shs";
 import type { PilihanSumber } from "$lib/sumber";
 
@@ -34,7 +35,10 @@ export interface ItemSipd {
   spesifikasi: string;
   rencana: SisiSipd | null;
   sipd: SisiSipd | null;
-  beda: { isian: string; sipd: string; rencana: string }[];
+  /** `kecil` terisi bila perbedaannya boleh dianggap sama */
+  beda: { isian: string; sipd: string; rencana: string; kecil: Kecil | null }[];
+  /** Perbedaan yang sudah dikonfirmasi sama */
+  dianggap: Kecil[];
 }
 
 export interface SubSipd {
@@ -60,6 +64,9 @@ export function cocokkanSipd(pilihan: PilihanSumber[], rencana: string, dasar: s
   const cari = (kunci: string) => pilihan.find(p => p.kunci === kunci)?.sumber ?? null;
   return invoke<HasilSipd>("cocokkan_sipd", { rencana: cari(rencana), dasar: cari(dasar) });
 }
+
+/** Perbedaan di item ini yang boleh dianggap sama. */
+export const kecilItem = (i: ItemSipd) => i.beda.flatMap(b => b.kecil ?? []);
 
 /** Waktu setempat dalam bentuk isian datetime-local, `YYYY-MM-DDTHH:MM`. */
 export function isianWaktu(ms: number) {

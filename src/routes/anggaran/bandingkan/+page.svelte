@@ -8,6 +8,8 @@
   import type { Penetapan } from "$lib/tag";
   import { barisInduk, type Jenjang } from "$lib/rekening";
   import type { KodeShs as Kode } from "$lib/shs";
+  import type { Kecil } from "$lib/anggap";
+  import AnggapSama from "$lib/components/AnggapSama.svelte";
   import KodeShs from "$lib/components/KodeShs.svelte";
 
   interface TahunAnggaran { id: number; tahun: number; aktif: boolean; }
@@ -28,6 +30,8 @@
     selisih: number;
     status: "tambah" | "hapus" | "ubah" | "sama";
     perubahan: string[];
+    /** Perubahan yang boleh dianggap sama */
+    kecil: Kecil[];
     anak: Simpul[];
     /** Hanya di tingkat selain item */
     ringkasan?: Ringkasan;
@@ -58,6 +62,7 @@
     total_rincian_a: number;
     total_rincian_b: number;
     ringkasan_item: Ringkasan;
+    dianggap: (Kecil & { sub: string; label: string })[];
     sub_kegiatan: Simpul[];
     rekap_rekening: Rekap[];
   }
@@ -122,7 +127,8 @@
     }
   });
 
-  async function muatHasil() {
+  /** `tetap`: biarkan baris yang sedang terbuka, untuk perbandingan yang sama */
+  async function muatHasil(tetap = false) {
     const a = pilihan.find(p => p.kunci === kunciA);
     const b = pilihan.find(p => p.kunci === kunciB);
     if (!a || !b) return;
@@ -130,6 +136,7 @@
     memuatHasil = true;
     try {
       hasil = await invoke<Hasil>("bandingkan", { a: a.sumber, b: b.sumber });
+      if (tetap) return;
       // Buka otomatis sub kegiatan & rekening yang berubah
       const buka = new Set<string>();
       hasil.sub_kegiatan.forEach((s, i) => {
@@ -224,6 +231,8 @@
     hasil ? hasil.sub_kegiatan.map((n, i) => ({ n, i })).filter(({ n }) => !hanyaBerubah || n.status !== "sama") : []
   );
   let rekapTampil = $derived(hasil ? hasil.rekap_rekening.filter(r => !hanyaBerubah || r.berubah) : []);
+  const kumpulkan = (n: Simpul): Kecil[] => [...n.kecil, ...n.anak.flatMap(kumpulkan)];
+  let semuaKecil = $derived(hasil ? hasil.sub_kegiatan.flatMap(kumpulkan) : []);
   let jumlahSubBerubah = $derived(hasil ? hasil.sub_kegiatan.filter(n => n.status !== "sama").length : 0);
 </script>
 
@@ -250,6 +259,7 @@
         {#each n.perubahan as p}
           <div class="perubahan">{p}</div>
         {/each}
+        {#if anggaran}<AnggapSama anggaranId={anggaran.id} kecil={n.kecil} semua={semuaKecil} onubah={() => muatHasil(true)} />{/if}
         {#if n.shs}
           <KodeShs shs={n.shs} />
         {:else if n.tanpa_shs}
@@ -296,14 +306,14 @@
   <div class="card" style="padding:16px; margin-bottom:16px; display:flex; gap:12px; align-items:flex-end; flex-wrap:wrap;">
     <div style="flex:1; min-width:260px;">
       <label for="pilih-a" class="label" style="display:block; margin-bottom:4px;">Dari (A)</label>
-      <select id="pilih-a" class="input" bind:value={kunciA} onchange={muatHasil}>
+      <select id="pilih-a" class="input" bind:value={kunciA} onchange={() => muatHasil()}>
         {#each pilihan as p}<option value={p.kunci}>{p.label}</option>{/each}
       </select>
     </div>
     <button onclick={tukar} class="btn btn-ghost" title="Tukar A dan B" style="margin-bottom:1px;">⇄</button>
     <div style="flex:1; min-width:260px;">
       <label for="pilih-b" class="label" style="display:block; margin-bottom:4px;">Ke (B)</label>
-      <select id="pilih-b" class="input" bind:value={kunciB} onchange={muatHasil}>
+      <select id="pilih-b" class="input" bind:value={kunciB} onchange={() => muatHasil()}>
         {#each pilihan as p}<option value={p.kunci}>{p.label}</option>{/each}
       </select>
     </div>
@@ -369,6 +379,18 @@
       {#if memuatHasil}<span style="font-size:11px; color:var(--text-3);">Memperbarui...</span>{/if}
     </div>
 
+    {#if hasil.dianggap.length && anggaran}
+      <details class="card dianggap">
+        <summary>{hasil.dianggap.length} perbedaan kecil dianggap sama, jadi tidak ditampilkan</summary>
+        {#each hasil.dianggap as d}
+          <div class="satu">
+            <div style="min-width:0;"><strong>{d.label}</strong> <span class="keterangan">{d.sub}</span><div class="keterangan">{d.teks}</div></div>
+            <AnggapSama anggaranId={anggaran.id} kecil={[d]} batal onubah={() => muatHasil()} />
+          </div>
+        {/each}
+      </details>
+    {/if}
+
     <!-- Tabel -->
     <div class="card tabel">
       <div class="baris kepala">
@@ -410,6 +432,10 @@
 {/if}
 
 <style>
+  .dianggap { padding: 8px 14px; margin-bottom: 8px; font-size: 12px; color: var(--text-2); }
+  .dianggap summary { cursor: pointer; }
+  .satu { display: flex; justify-content: space-between; gap: 16px; padding: 8px 0; border-top: 1px solid var(--border); overflow-wrap: anywhere; }
+  .satu:first-of-type { margin-top: 8px; }
   .tabel { padding: 0; overflow: hidden; }
   .baris {
     display: grid;

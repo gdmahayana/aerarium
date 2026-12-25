@@ -946,6 +946,12 @@ fn centang_sipd(anggaran_id: i64, kunci: String, waktu: Option<String>) -> Resul
 }
 
 #[tauri::command]
+fn atur_anggap_sama(anggaran_id: i64, kunci: Vec<String>, sama: bool) -> Result<(), String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::anggap_sama::atur(&conn, anggaran_id, &kunci, sama)
+}
+
+#[tauri::command]
 fn export_bandingkan(
     a: commands::bandingkan::Sumber, b: commands::bandingkan::Sumber, hanya_berubah: bool, output_path: String,
 ) -> Result<(), String> {
@@ -1306,6 +1312,7 @@ pub fn run() {
             hapus_ekspor_sipd,
             cocokkan_sipd,
             centang_sipd,
+            atur_anggap_sama,
             pratinjau_salin,
             salin_anggaran,
             get_ringkasan_sub_kegiatan,
