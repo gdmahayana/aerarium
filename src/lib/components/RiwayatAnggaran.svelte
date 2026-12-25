@@ -1,6 +1,4 @@
 <script lang="ts">
-  import { invoke } from "@tauri-apps/api/core";
-  import { toast } from "$lib/stores/toast";
   import { formatRp, formatWaktu } from "$lib/format";
   import type { Rekam, RuangKerja } from "$lib/stores/ruang-kerja";
   import { adalahPergeseran, barisDasar, type Penetapan } from "$lib/tag";
@@ -8,18 +6,14 @@
   import LencanaTag from "./LencanaTag.svelte";
 
   interface Props {
-    anggaranId: number;
     ruang: RuangKerja;
     penetapan: Penetapan[];
     onberitag: (rekam: Rekam) => void;
-    onberubah: () => Promise<void>;
   }
-  let { anggaranId, ruang, penetapan, onberitag, onberubah }: Props = $props();
+  let { ruang, penetapan, onberitag }: Props = $props();
 
-  const TAMPIL = 8;
+  const TAMPIL = 4;
 
-  let pesan = $state("");
-  let sibuk = $state(false);
   let semua = $state(false);
 
   let aktif = $derived(ruang.uji_coba.find(u => u.id === ruang.uji_coba_aktif_id) ?? null);
@@ -33,18 +27,6 @@
       .map(p => ({ kunci: `p${p.id}`, waktu: p.created_at, rekam: null as Rekam | null, tag: [p] })),
   ].toSorted((a, b) => b.waktu.localeCompare(a.waktu) || (b.rekam?.id ?? 0) - (a.rekam?.id ?? 0)));
 
-  async function rekam() {
-    if (sibuk || !ruang.belum_direkam) return;
-    sibuk = true;
-    try {
-      await invoke("rekam", { anggaranId, pesan: pesan.trim() || null });
-      pesan = "";
-      toast.success("Isi anggaran direkam");
-      await onberubah();
-    } catch (e) { toast.error(String(e)); }
-    finally { sibuk = false; }
-  }
-
   function selisih(r: Rekam) {
     const sebelum = ruang.rekam.find(s => s.id === r.induk_id);
     if (!sebelum) return "rekam pertama";
@@ -55,17 +37,8 @@
 
 <section class="card">
   <h3>Riwayat</h3>
-  <p class="kecil">Rekam menyimpan salinan penuh isi anggaran, jadi Anda selalu bisa kembali ke sana. Tag menandai rekam yang sudah punya dasar hukum.</p>
-
-  {#if (aktif?.ringkasan ?? ruang.utama).jumlah_sub_kegiatan}
-    <form onsubmit={(e) => { e.preventDefault(); rekam(); }}>
-      <input class="input" aria-label="Catatan rekam" bind:value={pesan} disabled={!ruang.belum_direkam}
-        placeholder={ruang.belum_direkam ? "Catatan, misalnya: sebelum asistensi TAPD (boleh kosong)" : "Semua perubahan sudah direkam"} />
-      <button class="btn btn-primary" disabled={sibuk || !ruang.belum_direkam}>Rekam</button>
-    </form>
-    <p class="kecil">
-      {aktif ? "Uji coba ini" : "Anggaran utama"} {ruang.belum_direkam ? "punya perubahan yang belum direkam." : "belum berubah sejak rekam terakhir, jadi belum ada yang perlu direkam."}
-    </p>
+  {#if ruang.belum_direkam && (aktif?.ringkasan ?? ruang.utama).jumlah_sub_kegiatan}
+    <p class="kecil">{aktif ? "Uji coba ini" : "Anggaran utama"} punya perubahan yang belum direkam. Tekan Rekam di bilah kiri untuk menyimpannya.</p>
   {/if}
 
   {#each semua ? baris : baris.slice(0, TAMPIL) as b (b.kunci)}
@@ -110,8 +83,7 @@
 <style>
   section { padding: 16px; font-size: 13px; }
   h3 { font-size: 13px; font-weight: 600; }
-  form { display: flex; gap: 8px; margin: 12px 0 4px; }
-  .kecil { font-size: 11px; color: var(--text-2); }
+  .kecil { font-size:12px; color: var(--text-2); }
   .blok { display: block; }
   .kosong { margin-top: 12px; }
   .baris { display: flex; align-items: center; gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--border); }
@@ -120,7 +92,7 @@
   .angka { text-align: right; white-space: nowrap; font-weight: 700; font-variant-numeric: tabular-nums; }
   .angka .kecil { font-weight: 400; }
   .aksi { display: flex; justify-content: flex-end; gap: 6px; min-width: 130px; }
-  .aksi .btn, .bawah .btn { font-size: 11px; padding: 4px 10px; }
+  .aksi .btn, .bawah .btn { font-size:12px; padding: 4px 10px; }
   .bawah { display: flex; align-items: center; gap: 12px; margin-top: 10px; }
   .bawah a { font-size: 12px; color: var(--accent); }
 </style>

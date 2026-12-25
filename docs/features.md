@@ -108,7 +108,7 @@ Status: ✅
 ### Prakiraan Maju
 Status: ✅
 
-Perkiraan kebutuhan tahun berikutnya per sub kegiatan (menu Alat Bantu → Prakiraan Maju), untuk isian
+Perkiraan kebutuhan tahun berikutnya per sub kegiatan (menu Susun → Prakiraan Maju), untuk isian
 Alokasi Tahun +1 di RKA. Dasarnya Permendagri 77/2020 tentang penyusunan RKA-SKPD.
 
 - Hitungannya pagu ditambah persen kenaikan belanja pegawai, barang dan jasa, modal, dan lainnya, menurut susunan rincian tiap sub kegiatan. Persennya diisi perencana, tidak ada bawaan
@@ -120,8 +120,8 @@ Alokasi Tahun +1 di RKA. Dasarnya Permendagri 77/2020 tentang penyusunan RKA-SKP
 ### Halaman Anggaran
 Status: ✅
 
-Dari atas ke bawah: posisi sekarang (Bebas → PPAS → RKA → APBD → DPA → DPPA), langkah berikutnya,
-angka penting, dan riwayat.
+Dari atas ke bawah: total rincian dan pagu, langkah berikutnya, posisi sekarang
+(Bebas → PPAS → RKA → APBD → DPA → DPPA), dan riwayat.
 
 - Posisi adalah langkah terjauh menurut kolom `tahap` dan tag resmi; centang berarti tagnya punya dasar hukum lengkap (`src/lib/tahap.ts`)
 - Klik satu langkah untuk membaca artinya, pindah ke sana, atau mengelola tagnya. Surat Edaran ada di langkah RKA
@@ -131,12 +131,15 @@ angka penting, dan riwayat.
 Status: ✅
 
 - Tautan kembali (←) hanya ada di halaman yang tidak punya menu sendiri, dan mengarah ke halaman pembukanya
-- Bilah di atas Rincian Belanja menunjukkan yang sedang diisi (anggaran utama atau uji coba). Dari sana bisa
+- Menu mengikuti urutan kerja: Susun, Periksa, Laksanakan. Yang jarang dibuka (Master Data, Tahun Anggaran,
+  Cadangan Data) ada di Pengaturan, dan SHS serta rujukan kode menjadi tab di Harga & Kode (`TabHalaman.svelte`)
+- Kotak "Sedang mengisi" di bilah samping menunjukkan yang sedang diisi (anggaran utama atau uji coba). Dari sana bisa
   merekam, berganti atau membuat uji coba, dan membuka penerapannya tanpa pindah halaman (`BilahKerja.svelte`)
 - Sebelumnya dan Berikutnya di halaman rincian mengikuti pencarian dan saringan di daftar sub kegiatan
 - Tahun anggaran dikelola lewat pilihan tahun di kiri atas
-- Kelompok menu bisa dilipat dan pilihannya diingat; Data Referensi awalnya dilipat supaya menunya muat tanpa digulir
 - Realisasi satu menu dengan tab Keuangan, Fisik, serta Rekap dan laporan (`TabRealisasi.svelte`)
+- Isi halaman dibuka bertahap: baris menampilkan nama dan angka, sedangkan kode, spesifikasi, dan tindakan yang
+  jarang dipakai ada di rincian baris atau menu ⋯ (`MenuTombol.svelte`)
 
 ### Tag Resmi (tag)
 Status: ✅
@@ -180,7 +183,7 @@ Lampiran, hlm. 332–334:
 ### Anggaran Kas
 Status: ✅
 
-Rencana penarikan dana per bulan tiap rekening (menu Pelaksanaan → Anggaran Kas). Dasarnya PP 12/2019
+Rencana penarikan dana per bulan tiap rekening (menu Laksanakan → Anggaran Kas). Dasarnya PP 12/2019
 pasal 134 dan Permendagri 77/2020, Lampiran, hlm. 225–228:
 
 - Dihitung dari tag DPA, DPPA, atau pergeseran terakhir. Sebelum ada DPA, dari anggaran utama. Uji coba tidak memengaruhinya
@@ -266,7 +269,7 @@ Status: 📋
 ### Import Reconciliation Engine
 Status: 🚧
 
-Sudah ada (menu Penyusunan → Cocokkan SIPD):
+Sudah ada (menu Periksa → Cocokkan SIPD):
 - Unggah ekspor Excel RKA-Belanja SIPD per sub kegiatan, atau ZIP "Semua RKA Rincian Excel" sekaligus. Berkas ditolak bila ada jumlah yang tidak cocok
 - Tiap item berstatus Belum diinput, Berbeda, Hanya di SIPD, atau Selesai, beserta isian yang berbeda
 - Cek cepat dari batasan pagu dan total rincian di SIPD tanpa mengunggah berkas
@@ -276,7 +279,7 @@ Sudah ada (menu Penyusunan → Cocokkan SIPD):
   Dibuka dari Cocokkan SIPD atau Bandingkan, dan tandanya sama di keduanya. Sub kegiatan yang punya ekspor selalu memakai ekspornya
 - Perubahan yang sudah ada di ekspor tercentang sendiri di lembar input. Tanda manual yang belum terbukti di ekspor berikutnya gugur dan diberi peringatan
 
-Alat bantu gaji dan TPP (menu Alat Bantu → Gaji & TPP), terpisah dari rincian:
+Alat bantu gaji dan TPP (menu Susun → Gaji & TPP), terpisah dari rincian:
 - Rencana per bulan, THR, dan gaji ketiga belas per rekening. Iuran jaminan dan cadangan dihitung sendiri
 - Yang tampil hanya rekening gaji di rincian belanja, ditambah rekening lain yang sudah punya isian. Selama rincian gajinya masih kosong, yang tampil rekening gaji dari katalog bawaan
 - Bulan THR diusulkan dari tanggal Idul Fitri tahun anggaran itu dan bisa diganti
@@ -285,7 +288,7 @@ Alat bantu gaji dan TPP (menu Alat Bantu → Gaji & TPP), terpisah dari rincian:
 - Hasilnya bisa diisikan ke rincian sub kegiatan gaji setelah diperiksa. Hanya jumlah per rekening, tanpa data pegawai
 - Rincian direkam sebelum dan sesudah diisi. Rekening yang tidak ditempel tidak diubah
 
-Usulan SHS (menu Alat Bantu → Usulan SHS), satu usulan menjadi satu berkas Excel:
+Usulan SHS (menu Susun → Harga & Kode → Usulan SHS), satu usulan menjadi satu berkas Excel:
 - Item diambil dari rincian yang harganya tidak ada di SHS resmi, atau ditambah sendiri. Gaji dan sub kegiatan bebas SHS tidak ikut
 - Kode kelompok aset terisi otomatis hanya bila daftar kodefikasi (`src-tauri/src/data/kelompok-aset.csv`) memasangkannya dengan rekening itu. Selain itu dipilih sendiri, dengan saran dari SHS resmi dan usulan lain
 - Ekspor mengikuti format usulan DPMD: Kode, Uraian, Spesifikasi, Satuan, Harga, Rekening 1, Rekening 2 (bila dipakai), Kelompok (1 SSH, 2 HSPK, 3 ASB, 4 SBU)

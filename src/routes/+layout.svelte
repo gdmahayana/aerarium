@@ -7,7 +7,7 @@
   import { onMount } from "svelte";
   import { afterNavigate, goto } from "$app/navigation";
   import BilahKerja from "$lib/components/BilahKerja.svelte";
-  import { adaDpa, ujiCobaAktif, segarkanUjiCobaAktif } from "$lib/stores/ruang-kerja";
+  import { segarkanUjiCobaAktif } from "$lib/stores/ruang-kerja";
   import { cadanganOtomatis, cadanganTerakhir, jalankanCadanganOtomatis, segarkanCadangan, umurCadangan } from "$lib/stores/cadangan";
   import { invoke } from "@tauri-apps/api/core";
 
@@ -61,7 +61,6 @@
     segarkanCadangan().catch(console.error);
     cadangkan();
     setInterval(cadangkan, 3_600_000);
-    try { dilipat = JSON.parse(localStorage.getItem("aerarium-menu-dilipat") ?? "null") ?? dilipat; } catch { /* pakai bawaan */ }
     const saved = localStorage.getItem("aerarium-theme") || "dark";
     theme = saved as "dark"|"light";
     document.documentElement.setAttribute("data-theme", saved);
@@ -75,16 +74,8 @@
     segarkanUjiCobaAktif().catch(console.error);
   });
 
-  // Di tempat isi anggaran diubah, bilah kerja menunjukkan yang sedang diisi dan tombol Rekam
-  let halamanIsi = $derived(/^\/anggaran\/sub(\/\d+)?$/.test($page.url.pathname));
   /** Dinaikkan supaya halaman yang terbuka dimuat ulang setelah isi ruang kerja berganti */
   let versiIsi = $state(0);
-
-  // Halaman lain yang memakai isi ruang kerja cukup penanda saat isinya uji coba.
-  // Halaman Anggaran menyebut uji cobanya sendiri di kartu Langkah berikutnya
-  // Anggaran kas dan realisasi mengikuti DPA atau anggaran utama, jadi uji coba tidak memengaruhinya
-  const TANPA_UJI_COBA = ["/anggaran/kas", "/anggaran/keuangan", "/anggaran/fisik"];
-  let halamanAnggaran = $derived(!halamanIsi && !TANPA_UJI_COBA.includes($page.url.pathname) && ($page.url.pathname.startsWith("/anggaran/") || ["/alat/gaji", "/alat/prakiraan-maju"].includes($page.url.pathname)));
 
   function toggleTheme() {
     theme = theme === "dark" ? "light" : "dark";
@@ -93,41 +84,41 @@
   }
 
   /** `juga` = halaman lain yang dibuka lewat tab di menu yang sama */
-  const navGroups: { label: string; items: { href: string; label: string; ikon: string; juga?: string }[] }[] = [
+  interface Menu { href: string; label: string; ikon: string; juga?: string[] }
+  // Urutannya mengikuti pekerjaan setahun: menyusun, memeriksa dan memasukkan ke SIPD, lalu melaksanakan
+  const navGroups: { label: string; items: Menu[] }[] = [
     {
-      label: "Penyusunan",
+      label: "",
       items: [
         { href: "/anggaran", label: "Anggaran", ikon: "M4 20V10M10 20V4M16 20v-7M21 20H3" },
+      ],
+    },
+    {
+      label: "Susun",
+      items: [
         { href: "/anggaran/sub", label: "Rincian Belanja", ikon: "M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01" },
+        { href: "/alat/gaji", label: "Gaji & TPP", ikon: "M3 6h18v12H3zM12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM6 9h.01M18 15h.01" },
+        { href: "/ssh", juga: ["/alat/usulan-shs", "/anggaran/petakan", "/kode"], label: "Harga & Kode", ikon: "M20 13l-7 7-9-9V4h7zM8 8h.01" },
+        { href: "/alat/prakiraan-maju", label: "Prakiraan Maju", ikon: "M4 17l6-6 4 4 6-8M15 7h5v5" },
+      ],
+    },
+    {
+      label: "Periksa",
+      items: [
         { href: "/anggaran/uji-coba", label: "Rekam & Uji Coba", ikon: "M6 4v16M6 9c0 4 12 1 12-4M18 5h.01" },
         { href: "/anggaran/bandingkan", label: "Bandingkan", ikon: "M4 8h15l-4-4M20 16H5l4 4" },
         { href: "/anggaran/bandingkan/sipd", label: "Cocokkan SIPD", ikon: "M4 12l5 5L20 6" },
       ],
     },
     {
-      label: "Pelaksanaan",
+      label: "Laksanakan",
       items: [
         { href: "/anggaran/kas", label: "Anggaran Kas", ikon: "M4 5h16v15H4zM4 10h16M8 3v4M16 3v4M8 15h8" },
-        { href: "/anggaran/keuangan", juga: "/anggaran/fisik", label: "Realisasi", ikon: "M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6zM9 12l2 2 4-4" },
-      ],
-    },
-    {
-      label: "Alat Bantu",
-      items: [
-        { href: "/alat/gaji", label: "Gaji & TPP", ikon: "M3 6h18v12H3zM12 9.5a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5zM6 9h.01M18 15h.01" },
-        { href: "/alat/prakiraan-maju", label: "Prakiraan Maju", ikon: "M4 17l6-6 4 4 6-8M15 7h5v5" },
-        { href: "/alat/usulan-shs", label: "Usulan SHS", ikon: "M6 3h9l4 4v14H6zM15 3v4h4M12.5 11v6M9.5 14h6" },
-      ],
-    },
-    {
-      label: "Data Referensi",
-      items: [
-        { href: "/kode", label: "Rujukan Kode", ikon: "M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM21 21l-5-5" },
-        { href: "/ssh", label: "Database SHS", ikon: "M20 13l-7 7-9-9V4h7zM8 8h.01" },
-        { href: "/master-data", label: "Master Data", ikon: "M4 6c0-4 16-4 16 0s-16 4-16 0v12c0 4 16 4 16 0V6M4 12c0 4 16 4 16 0" },
+        { href: "/anggaran/keuangan", juga: ["/anggaran/fisik"], label: "Realisasi", ikon: "M12 3l8 3v6c0 5-4 8-8 9-4-1-8-4-8-9V6zM9 12l2 2 4-4" },
       ],
     },
   ];
+  const PENGATURAN = ["/master-data", "/tahun-anggaran", "/cadangan"];
 
   // Menu aktif = href terpanjang yang menjadi awalan path saat ini,
   // jadi /anggaran/sub/12 tetap menyorot "Rincian Belanja".
@@ -135,42 +126,20 @@
     const path = $page.url.pathname;
     let terbaik = "";
     for (const g of navGroups) for (const it of g.items) {
-      const cocok = path === it.href || path.startsWith(it.href + "/") || path === it.juga;
+      if (it.juga?.includes(path)) return it.href;
+      const cocok = path === it.href || path.startsWith(it.href + "/");
       if (cocok && it.href.length > terbaik.length) terbaik = it.href;
     }
     return terbaik;
   });
-
-  // Kelompok yang dilipat hanya menampilkan menu yang sedang dibuka. Data referensi jarang dibuka,
-  // jadi awalnya dilipat supaya semua menu muat di jendela tanpa digulir
-  let dilipat = $state<string[]>(["Data Referensi"]);
-
-  function lipat(label: string) {
-    dilipat = dilipat.includes(label) ? dilipat.filter(l => l !== label) : [...dilipat, label];
-    localStorage.setItem("aerarium-menu-dilipat", JSON.stringify(dilipat));
-  }
 </script>
 
 <div style="display:flex; height:100vh; overflow:hidden;">
   <aside class="sidebar" style="width:220px; display:flex; flex-direction:column; flex-shrink:0;">
-    <div style="padding:20px 16px 16px; border-bottom:1px solid var(--border);">
-      <div class="sidebar-header">
-        <div style="font-size:16px; font-weight:700; letter-spacing:-0.02em;">Aerarium</div>
-        <div class="subtitle" style="font-size:11px; margin-top:2px; font-weight:500;">Ruang kerja anggaran</div>
-      </div>
-    </div>
-
-    <div style="padding:12px 16px; border-bottom:1px solid var(--border);">
-      <label for="pilih-tahun" class="sidebar-label" style="display:block; font-size:11px; font-weight:500; margin-bottom:6px;">Tahun anggaran aktif</label>
+    <div class="kepala-samping sidebar-header">
+      <strong>Aerarium</strong>
       {#if tahunList.length > 0}
-        <select
-          id="pilih-tahun"
-          class="input sidebar-tahun"
-          style="width:100%; font-size:13px; font-weight:600;"
-          value={tahunAktifId ?? ""}
-          onchange={pilihTahun}
-          disabled={gantiTahun}
-        >
+        <select class="input sidebar-tahun" aria-label="Tahun anggaran aktif" title="Tahun anggaran aktif" value={tahunAktifId ?? ""} onchange={pilihTahun} disabled={gantiTahun}>
           {#if tahunAktifId === null}<option value="">Pilih tahun...</option>{/if}
           {#each tahunList as t}
             <option value={t.id}>{t.tahun}</option>
@@ -178,15 +147,15 @@
           <option value="kelola">Kelola tahun...</option>
         </select>
       {:else}
-        <a href="/tahun-anggaran" style="font-size:12px; color:var(--accent);">+ Buat tahun anggaran</a>
+        <a href="/tahun-anggaran" style="font-size:12px; color:var(--accent);">+ Buat tahun</a>
       {/if}
     </div>
+    <BilahKerja onganti={() => versiIsi++} />
 
     <nav style="flex:1; padding:8px 8px 12px; overflow-y:auto;">
       {#each navGroups as grup}
-        {@const tutup = dilipat.includes(grup.label)}
-        <button class="nav-grup" aria-expanded={!tutup} onclick={() => lipat(grup.label)}>{grup.label}<span aria-hidden="true">{tutup ? "▸" : "▾"}</span></button>
-        {#each grup.items.filter(it => !tutup || it.href === hrefAktif) as item (item.href)}
+        {#if grup.label}<div class="nav-grup">{grup.label}</div>{/if}
+        {#each grup.items as item (item.href)}
           <a href={item.href} class="nav-item {hrefAktif === item.href ? 'active' : ''}" aria-current={hrefAktif === item.href ? "page" : undefined}>
             <svg class="nav-ikon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d={item.ikon} /></svg>{item.label}
           </a>
@@ -194,41 +163,23 @@
       {/each}
     </nav>
 
-    <a href="/cadangan" class="nav-item tautan-cadangan {$page.url.pathname === '/cadangan' ? 'active' : ''}" aria-current={$page.url.pathname === "/cadangan" ? "page" : undefined}>
-      <span>Cadangan data</span>
+    <div class="kaki-samping">
+      <a href="/master-data" class="nav-item {PENGATURAN.includes($page.url.pathname) ? 'active' : ''}" aria-current={PENGATURAN.includes($page.url.pathname) ? "page" : undefined}>
+        <svg class="nav-ikon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h2M10 17h10M16 5v4M8 15v4" /></svg>Pengaturan
+      </a>
       {#if $cadanganTerakhir !== undefined}
         {@const umur = umurCadangan($cadanganTerakhir)}
         {@const gagal = !!$cadanganOtomatis?.gagal}
-        <span class="umur-cadangan" class:perlu={umur.perlu || gagal}>{gagal ? "gagal" : umur.teks}</span>
+        <a href="/cadangan" class="umur-cadangan" class:perlu={umur.perlu || gagal}>Cadangan: {gagal ? "gagal" : umur.teks}</a>
       {/if}
-    </a>
-
-    <div style="padding:12px 16px; border-top:1px solid var(--border); display:flex; align-items:center; justify-content:space-between;">
-      <div style="font-size:11px; color:var(--text-3); font-weight:500;">v0.4.0-dev · AGPL-3.0</div>
-      <button
-        onclick={toggleTheme}
-        style="background:none; border:1px solid var(--border); border-radius:6px; padding:4px 8px; cursor:pointer; font-size:12px; color:var(--text-3); font-family:inherit; display:flex; align-items:center; gap:4px;"
-        title={theme === 'dark' ? 'Ganti ke tema terang' : 'Ganti ke tema gelap'}
-        aria-label={theme === 'dark' ? 'Ganti ke tema terang' : 'Ganti ke tema gelap'}
-      >{theme === 'dark' ? 'Terang' : 'Gelap'}</button>
+      <div class="versi">
+        <span>v0.4.0-dev · AGPL</span>
+        <button onclick={toggleTheme} title={theme === 'dark' ? 'Ganti ke tema terang' : 'Ganti ke tema gelap'}>{theme === 'dark' ? 'Terang' : 'Gelap'}</button>
+      </div>
     </div>
   </aside>
 
-  <main bind:this={isi} style="flex:1; overflow:auto; padding:32px;">
-    {#if $ujiCobaAktif && halamanAnggaran}
-      <div class="penanda-uji-coba">
-        <span>Uji coba: <strong>{$ujiCobaAktif.nama}</strong>. Anggaran utama tidak ikut berubah.</span>
-        <span style="display:flex; gap:6px;">
-          {#if $adaDpa && $page.url.pathname !== "/anggaran/pergeseran"}
-            <a href="/anggaran/pergeseran" class="btn btn-ghost" style="font-size:11px; padding:4px 10px;">Cek pergeseran</a>
-          {/if}
-          {#if $page.url.pathname !== "/anggaran/uji-coba"}
-            <a href="/anggaran/uji-coba" class="btn btn-ghost" style="font-size:11px; padding:4px 10px;">Rekam atau ganti</a>
-          {/if}
-        </span>
-      </div>
-    {/if}
-    {#if halamanIsi}<BilahKerja onganti={() => versiIsi++} />{/if}
+  <main bind:this={isi} style="flex:1; overflow:auto; padding:24px 32px 32px;">
     {#key versiIsi}{@render children()}{/key}
   </main>
 </div>
@@ -236,8 +187,14 @@
 <ConfirmDialog />
 
 <style>
-  .tautan-cadangan { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 0 8px 8px; }
-  .umur-cadangan { white-space: nowrap; font-size: 11px; font-weight: 500; color: var(--text-3); }
+  .kepala-samping { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 12px 12px 20px; }
+  .kepala-samping strong { font-size: 16px; letter-spacing: -0.02em; }
+  .kepala-samping select { width: 88px; flex-shrink: 0; padding: 4px 24px 4px 10px; font-size: 13px; font-weight: 600; }
+  .kaki-samping { padding: 8px; border-top: 1px solid var(--border); font-size: 12px; color: var(--text-3); }
+  .umur-cadangan { display: block; padding: 2px 12px 6px 38px; white-space: nowrap; color: var(--text-3); }
+  .umur-cadangan:hover { text-decoration: underline; }
   /* Bilah samping gelap di kedua tema, jadi warnanya tidak ikut --warning tema terang */
   .umur-cadangan.perlu { color: #fbbf24; }
+  .versi { display: flex; white-space: nowrap; align-items: center; justify-content: space-between; padding: 4px 8px 4px 12px; }
+  .versi button { padding: 2px 8px; border: 1px solid var(--border); border-radius: 6px; background: none; color: inherit; font: inherit; cursor: pointer; }
 </style>

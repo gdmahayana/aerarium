@@ -51,6 +51,7 @@
       kunciRencana = minta("rencana") ?? "sekarang";
       kunciDasar = minta("dasar") ?? "";
       await cocokkan();
+      bukaYangPerlu();
     } catch (e) {
       toast.error(String(e));
     } finally {
@@ -68,6 +69,11 @@
     } finally {
       memuat = false;
     }
+  }
+
+  /** Bila yang perlu dikerjakan sedikit, itemnya langsung terlihat */
+  function bukaYangPerlu() {
+    terbuka = new Set(semuaItem.filter(perlu).length <= 40 ? berdata.filter(s => s.item.some(perlu)).map(s => s.kode) : []);
   }
 
   // ─── Unggah
@@ -115,7 +121,9 @@
       berkas = null;
       await cocokkan();
       // Langsung tunjukkan sub kegiatan yang baru diunggah
-      terbuka = new Set(kode.length <= 3 ? (hasil?.sub_kegiatan ?? []).filter(s => kode.some(k => samaKode(k, s.kode))).map(s => s.kode) : []);
+      baruDiunggah = kode.length <= 3 ? (hasil?.sub_kegiatan ?? []).filter(s => kode.some(k => samaKode(k, s.kode))).map(s => s.kode) : [];
+      bukaYangPerlu();
+      for (const k of baruDiunggah) terbuka = new Set([...terbuka, k]);
       toast.success(`${n} ekspor SIPD tersimpan`);
     } catch (e) {
       toast.error(String(e), 10000);
@@ -169,8 +177,12 @@
 
   const itemTampil = (s: Sub) =>
     s.item.filter(i => saring === "perlu" ? perlu(i) : saring === "diketik" ? i.diketik : saring === "dianggap" ? i.dianggap.length > 0 : i.status === saring && !i.diketik);
+  /** Tetap tampil setelah diunggah, walaupun ternyata sudah sama */
+  let baruDiunggah = $state<string[]>([]);
+  let sudahSama = $derived(berdata.filter(s => !s.item.some(perlu)).length);
+  let perluInput = $derived(semuaItem.some(i => i.status !== "selesai" || i.terlihat) || berdata.some(s => s.terhapus.length));
   let subTampil = $derived(
-    saring === "tanpa_data" ? tanpaData : saring === "perlu" ? berdata.filter(s => s.unggahan || s.item.some(perlu)) : berdata.filter(s => itemTampil(s).length > 0),
+    saring === "tanpa_data" ? tanpaData : saring === "perlu" ? berdata.filter(s => s.item.some(perlu) || baruDiunggah.includes(s.kode)) : berdata.filter(s => itemTampil(s).length > 0),
   );
 
   /** Item berurutan yang rekeningnya sama ditulis di bawah satu judul. */
@@ -230,9 +242,17 @@
   {/if}
 {/snippet}
 
-<div class="page-header">
+<div class="page-header kepala">
   <h2>Cocokkan dengan SIPD</h2>
-  <p>Isi SIPD menurut ekspor Excel-nya, dibandingkan dengan rencana per item</p>
+  {#if anggaranId !== null}
+    <label>Rencana
+      <select class="input" bind:value={kunciRencana} onchange={cocokkan} disabled={memuat}>
+        {#each pilihan as p (p.kunci)}<option value={p.kunci}>{p.label}</option>{/each}
+      </select>
+    </label>
+    {#if perluInput}<a class="btn btn-ghost" href="/anggaran/bandingkan/sipd/input?{alamat}">Buka lembar input</a>{/if}
+    <button class="btn btn-primary" onclick={pilihBerkas} disabled={memeriksa}>{memeriksa ? "Memeriksa..." : "Unggah ekspor SIPD"}</button>
+  {/if}
 </div>
 
 {#if loading}
@@ -242,92 +262,53 @@
     <a href="/tahun-anggaran" class="btn btn-primary">Atur Tahun Anggaran</a>
   </div>
 {:else}
-  <div class="card" style="padding:16px; margin-bottom:12px; display:flex; gap:12px; align-items:flex-end; flex-wrap:wrap;">
-    <div style="flex:1; min-width:260px;">
-      <label for="pilih-rencana" class="label" style="display:block; margin-bottom:4px;">Rencana yang dicocokkan</label>
-      <select id="pilih-rencana" class="input" bind:value={kunciRencana} onchange={cocokkan} disabled={memuat}>
-        {#each pilihan as p (p.kunci)}<option value={p.kunci}>{p.label}</option>{/each}
-      </select>
-    </div>
-    <div style="flex:1; min-width:260px;">
-      <label for="pilih-dasar" class="label" style="display:block; margin-bottom:4px;">Isi SIPD bila ekspornya belum diunggah</label>
-      <select id="pilih-dasar" class="input" bind:value={kunciDasar} onchange={cocokkan} disabled={memuat}>
-        <option value="">Belum diketahui</option>
-        {#each pilihan.filter(p => p.kunci !== kunciRencana) as p (p.kunci)}<option value={p.kunci}>Sama dengan {p.label}</option>{/each}
-      </select>
-    </div>
-    <button class="btn btn-primary" onclick={pilihBerkas} disabled={memeriksa}>{memeriksa ? "Memeriksa..." : "Unggah ekspor SIPD"}</button>
-  </div>
-
   {#if hasil}
-    <div class="card" style="padding:16px; margin-bottom:16px;">
-      <div style="font-size:13px; font-weight:600;">Cek cepat tanpa unggah</div>
-      <div class="kecil" style="margin-bottom:10px;">Salin dua angka dari halaman SIPD. Total rencana: <strong>{formatRp(hasil.total_rencana)}</strong>.</div>
-      <div style="display:flex; gap:12px; flex-wrap:wrap;">
-        <div style="flex:0 1 240px;">
-          <label for="cek-batasan" class="label" style="display:block; margin-bottom:4px;">Batasan pagu di SIPD</label>
-          <InputRupiah id="cek-batasan" bind:value={batasan} placeholder="0" />
-        </div>
-        <div style="flex:0 1 240px;">
-          <label for="cek-rincian" class="label" style="display:block; margin-bottom:4px;">Total rincian di SIPD</label>
-          <InputRupiah id="cek-rincian" bind:value={rincianSipd} placeholder="0" />
-        </div>
-      </div>
-      {#if cek.length}
-        <dl class="cek">
-          {#each cek as c}
-            <dt class:anak={c.teks.startsWith(" ")}>{c.teks.trim()}</dt>
-            <dd style="color:{c.perlu ? 'var(--warning)' : 'var(--success)'};">{c.nilai}</dd>
-          {/each}
-        </dl>
-      {/if}
-    </div>
+    {#if kunciDasar || tanpaData.length}
+      <label class="dasar">Isi SIPD bila ekspornya belum diunggah
+        <select class="input" bind:value={kunciDasar} onchange={cocokkan} disabled={memuat}>
+          <option value="">Belum diketahui</option>
+          {#each pilihan.filter(p => p.kunci !== kunciRencana) as p (p.kunci)}<option value={p.kunci}>Sama dengan {p.label}</option>{/each}
+        </select>
+      </label>
+    {/if}
 
     {#if berdata.length === 0}
       <div class="card" style="padding:40px; text-align:center; font-size:13px; color:var(--text-2);">
         <p style="margin-bottom:4px;">Belum ada ekspor SIPD untuk tahun {tahun}.</p>
         <p>Di SIPD, buka Sub Kegiatan Belanja, pilih Cetak RKA lalu Semua RKA Rincian Excel (ZIP), dan unggah ZIP-nya di sini tanpa diekstrak. Excel per sub kegiatan juga bisa.</p>
-        {#if pilihan.length > 1}<p>Atau pilih rekam yang isinya sama dengan SIPD sekarang di isian atas.</p>{/if}
+        {#if pilihan.length > 1}<p>Atau pilih rekam yang isinya sama dengan SIPD sekarang di isian "Isi SIPD bila ekspornya belum diunggah".</p>{/if}
       </div>
     {:else}
       <div class="saringan">
-        {#each cip as c (c.kunci)}
+        {#each cip.filter(c => c.jumlah || c.kunci === "perlu" || c.kunci === saring) as c (c.kunci)}
           <button class="cip" class:aktif={saring === c.kunci} aria-pressed={saring === c.kunci}
             disabled={c.jumlah === 0 && saring !== c.kunci} onclick={() => saring = c.kunci}>{c.label} <span>{c.jumlah}</span></button>
         {/each}
-        {#if semuaItem.some(i => i.status !== "selesai" || i.terlihat) || berdata.some(s => s.terhapus.length)}
-          <a class="btn btn-ghost" style="font-size:12px; margin-left:auto;" href="/anggaran/bandingkan/sipd/input?{alamat}">Buka lembar input</a>
-        {/if}
       </div>
 
       {#if saring === "tanpa_data"}
         <p class="kecil" style="margin-bottom:8px;">Ekspornya belum diunggah, jadi belum diketahui sama atau tidak dengan SIPD.</p>
       {/if}
 
-      <div style="display:flex; flex-direction:column; gap:8px;">
+      {#if subTampil.length}
+      <div class="card daftar">
+        <div class="kepala-sub judul">
+          <span></span><span class="angka">Di SIPD</span><span class="angka">Rencana</span><span class="angka">Selisih</span>
+        </div>
         {#each subTampil as s (s.kode)}
           {@const buka = terbuka.has(s.kode)}
-          <div class="card" style="overflow:hidden;">
+          <div class="sub">
             <div class="kepala-sub">
               <button class="buka" onclick={() => toggle(s.kode)} aria-expanded={buka} disabled={s.total_sipd === null}>
                 <span class="panah">{s.total_sipd !== null ? (buka ? "▾" : "▸") : ""}</span>
-                <span style="min-width:0;">
-                  <span class="kode">{s.kode}</span>
+                <span style="min-width:0;" title={s.unggahan ? `Menurut ekspor ${tulisWaktu(s.unggahan.waktu_ekspor)}` : undefined}>
                   <span class="nama">{s.uraian}</span>
-                  <span class="kecil" style="display:block;">
-                    {#if s.unggahan}
-                      {ringkas(s)} · ekspor {tulisWaktu(s.unggahan.waktu_ekspor)}{s.di_rencana ? "" : " · tidak ada di rencana"}
-                    {:else if s.total_sipd !== null}
-                      {ringkas(s)} · tanpa ekspor, memakai kondisi yang dianggap sama
-                    {:else}
-                      Belum ada data SIPD
-                    {/if}
-                  </span>
+                  <span class="kecil">{s.kode} · {#if s.total_sipd === null}belum ada data SIPD{:else}{ringkas(s)}{s.unggahan ? (s.di_rencana ? "" : ", tidak ada di rencana") : ", tanpa ekspor"}{/if}</span>
                 </span>
               </button>
-              <div class="angka"><div class="kecil">Di SIPD</div>{s.total_sipd === null ? "—" : formatRp(s.total_sipd)}</div>
-              <div class="angka"><div class="kecil">Rencana</div>{formatRp(s.total_rencana)}</div>
-              <div class="angka"><div class="kecil">Selisih</div>{s.total_sipd === null ? "—" : selisih(s.total_rencana - s.total_sipd)}</div>
+              <div class="angka">{s.total_sipd === null ? "—" : formatRp(s.total_sipd)}</div>
+              <div class="angka">{formatRp(s.total_rencana)}</div>
+              <div class="angka">{s.total_sipd === null ? "—" : selisih(s.total_rencana - s.total_sipd)}</div>
             </div>
             {#if buka && s.total_sipd !== null}
               {#each perRekening(itemTampil(s)) as g}
@@ -335,8 +316,7 @@
                 {#each g.item as i}
                   <div class="item">
                     <div style="min-width:0;">
-                      <div class="uraian">{i.uraian}{#if i.spesifikasi && i.spesifikasi !== "-"}<span class="kecil"> ({i.spesifikasi})</span>{/if}</div>
-                      <div class="kecil"># {i.kelompok} › {i.keterangan}{i.sumber_dana ? ` · ${i.sumber_dana}` : ""}</div>
+                      <div class="uraian" title="# {i.kelompok} › {i.keterangan}{i.sumber_dana ? ` · ${i.sumber_dana}` : ''}">{i.uraian}{#if i.spesifikasi && i.spesifikasi !== "-"}<span class="kecil"> ({i.spesifikasi})</span>{/if}</div>
                       {#each i.beda as b}
                         <div class="beda">{b.isian}: di SIPD {b.sipd}, rencana <strong>{b.rencana}</strong></div>
                       {/each}
@@ -359,17 +339,44 @@
               {#if s.unggahan}
                 <div class="kaki">
                   <span class="kecil">{s.unggahan.nama_berkas}</span>
-                  <button class="btn btn-ghost" style="font-size:11px;" onclick={() => hapus(s)}>Hapus ekspor ini</button>
+                  <button class="hapus-ekspor" onclick={() => hapus(s)}>Hapus ekspor ini</button>
                 </div>
               {/if}
             {/if}
           </div>
         {/each}
       </div>
-      <p class="kecil" style="margin-top:10px;">
-        Realisasi dan jenis pengelompokan tidak ada di ekspor SIPD, jadi tidak ikut dicocokkan.
-      </p>
+      {/if}
+      {#if saring === "perlu" && sudahSama}
+        <p class="kecil" style="margin-top:12px;">
+          {#if !subTampil.length}<strong style="color:var(--success);">Semua sudah sama dengan SIPD.</strong>{/if}
+          {sudahSama} sub kegiatan tidak ada yang perlu dikerjakan. Pilih Selesai untuk melihat itemnya.
+        </p>
+      {/if}
     {/if}
+
+    <details class="cek-cepat" open={berdata.length === 0}>
+      <summary>Cek cepat dengan dua angka dari SIPD</summary>
+      <div class="kecil" style="margin:8px 0 10px;">Salin dua angka dari halaman SIPD. Total rencana: <strong>{formatRp(hasil.total_rencana)}</strong>.</div>
+      <div style="display:flex; gap:12px; flex-wrap:wrap;">
+        <div style="flex:0 1 240px;">
+          <label for="cek-batasan" class="label" style="display:block; margin-bottom:4px;">Batasan pagu di SIPD</label>
+          <InputRupiah id="cek-batasan" bind:value={batasan} placeholder="0" />
+        </div>
+        <div style="flex:0 1 240px;">
+          <label for="cek-rincian" class="label" style="display:block; margin-bottom:4px;">Total rincian di SIPD</label>
+          <InputRupiah id="cek-rincian" bind:value={rincianSipd} placeholder="0" />
+        </div>
+      </div>
+      {#if cek.length}
+        <dl class="cek">
+          {#each cek as c}
+            <dt class:anak={c.teks.startsWith(" ")}>{c.teks.trim()}</dt>
+            <dd style="color:{c.perlu ? 'var(--warning)' : 'var(--success)'};">{c.nilai}</dd>
+          {/each}
+        </dl>
+      {/if}
+    </details>
   {/if}
 {/if}
 
@@ -436,7 +443,7 @@
 </Modal>
 
 <style>
-  .kecil { font-size: 11px; font-weight: 400; color: var(--text-3); }
+  .kecil { font-size:12px; font-weight: 400; color: var(--text-3); }
   .cek { display: grid; grid-template-columns: max-content max-content; gap: 4px 24px; margin-top: 12px; font-size: 12px; }
   .cek dt { color: var(--text-2); }
   .cek dt.anak { padding-left: 16px; }
@@ -450,28 +457,38 @@
   .cip.aktif { background: var(--accent); border-color: var(--accent); color: var(--on-accent); font-weight: 600; }
   .cip.aktif span { color: inherit; }
   .cip:disabled { opacity: 0.5; cursor: default; }
+  .kepala { display: flex; align-items: flex-end; gap: 10px; }
+  .kepala h2 { flex: 1; }
+  .kepala label { width: 300px; font-size: 12px; color: var(--text-2); }
+  .dasar { display: block; max-width: 420px; margin-bottom: 14px; font-size: 12px; color: var(--text-2); }
+  .cek-cepat { margin-top: 20px; font-size: 13px; color: var(--text-2); }
+  .daftar { overflow: hidden; }
+  .sub + .sub { border-top: 1px solid var(--border); }
+  .kepala-sub.judul { padding: 8px 14px; background: var(--surface-2); font-size: 12px; font-weight: 600; color: var(--text-2); }
   .kepala-sub, .item { display: grid; align-items: start; gap: 12px; padding: 10px 14px; }
   .kepala-sub { grid-template-columns: minmax(0, 1fr) 130px 130px 130px; font-size: 13px; font-weight: 600; }
-  .item { grid-template-columns: minmax(0, 1fr) 170px 170px 96px; border-top: 1px solid var(--border); font-size: 12px; padding-left: 34px; }
+  .item { grid-template-columns: minmax(0, 1fr) 170px 170px 96px; font-size: 12px; padding: 6px 14px 6px 34px; }
   .buka {
     display: flex; gap: 6px; text-align: left; background: none; border: none; padding: 0; min-width: 0;
     font: inherit; color: var(--text); cursor: pointer;
   }
   .buka:disabled { cursor: default; }
-  .panah { flex: 0 0 14px; color: var(--text-3); font-size: 11px; line-height: 20px; }
+  .panah { flex: 0 0 14px; color: var(--text-3); font-size:12px; line-height: 20px; }
   .kode { font-size: 12px; font-weight: 400; font-family: monospace; color: var(--text-3); }
   .nama { display: block; }
   .angka { text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
   .total { font-weight: 600; }
-  .status { text-align: right; font-size: 11px; font-weight: 700; }
-  .rekening { padding: 6px 14px 6px 34px; border-top: 1px solid var(--border); background: var(--surface-2); font-size: 11px; font-weight: 600; color: var(--text-2); }
+  .status { text-align: right; font-size:12px; font-weight: 700; }
+  .rekening { padding: 10px 14px 2px 34px; font-size:12px; font-weight: 600; color: var(--text-2); }
   .uraian { font-size: 12px; font-weight: 600; color: var(--text); overflow-wrap: anywhere; }
-  .beda { font-size: 11px; color: var(--warning); }
+  .beda { font-size:12px; color: var(--warning); }
   .tolak { font-size: 12px; color: var(--danger); overflow-wrap: anywhere; }
   details { margin-top: 8px; }
   summary { cursor: pointer; }
   .isi-zip { display: flex; justify-content: space-between; gap: 16px; padding: 4px 0; font-size: 12px; }
   .isi-zip .angka { flex: 0 0 auto; }
   .kosong { padding: 16px 34px; border-top: 1px solid var(--border); font-size: 12px; color: var(--text-2); }
-  .kaki { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 8px 14px 8px 34px; border-top: 1px solid var(--border); }
+  .kaki { display: flex; align-items: center; gap: 12px; padding: 2px 14px 10px 34px; }
+  .hapus-ekspor { padding: 0; border: 0; background: none; color: var(--text-3); font: inherit; font-size: 12px; text-decoration: underline; cursor: pointer; }
+  .hapus-ekspor:hover { color: var(--danger); }
 </style>

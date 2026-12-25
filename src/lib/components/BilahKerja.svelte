@@ -2,8 +2,9 @@
   import { invoke } from "@tauri-apps/api/core";
   import { goto } from "$app/navigation";
   import { page } from "$app/stores";
-  import { onMount } from "svelte";
+  import { untrack } from "svelte";
   import { toast } from "$lib/stores/toast";
+  import Modal from "./Modal.svelte";
   import {
     adaDpa, kabariHasilMuat, segarkanUjiCobaAktif, ujiCobaAktif,
     type HasilMuat, type RuangKerja, type UjiCoba,
@@ -18,11 +19,17 @@
   let teks = $state("");
   let sibuk = $state(false);
 
-  onMount(() => { muat().catch(e => toast.error(String(e))); });
+  const MUAT_SETELAH_REKAM = ["/anggaran", "/anggaran/uji-coba"];
+
+  // Tahun dan uji coba juga bisa berubah dari halaman lain, jadi daftarnya mengikuti
+  $effect(() => {
+    $page.url.pathname; $ujiCobaAktif;
+    untrack(() => muat().catch(console.error));
+  });
 
   async function muat() {
     const t = (await invoke<{ id: number; aktif: boolean }[]>("get_tahun_anggaran")).find(t => t.aktif);
-    if (!t) return;
+    if (!t) { anggaranId = null; return; }
     const { id } = await invoke<{ id: number }>("get_anggaran", { tahunAnggaranId: t.id });
     ujiCoba = (await invoke<RuangKerja>("get_ruang_kerja", { anggaranId: id })).uji_coba;
     anggaranId = id;
@@ -67,7 +74,7 @@
   }
 
   function buka(apa: "rekam" | "baru") {
-    mengisi = mengisi === apa ? null : apa;
+    mengisi = apa;
     teks = "";
   }
 
@@ -75,6 +82,8 @@
     if (mengisi === "rekam") {
       await invoke("rekam", { anggaranId, pesan: teks.trim() || null });
       toast.success("Isi anggaran direkam");
+      // Halaman yang menampilkan daftar rekam ikut diperbarui
+      if (MUAT_SETELAH_REKAM.includes($page.url.pathname)) onganti();
     } else {
       const nama = teks.trim();
       await gantiIsi(async () => {
@@ -89,47 +98,47 @@
 {#if anggaranId !== null}
   <div class="bilah" class:uji={$ujiCobaAktif}>
     <label for="sedang-mengisi">Sedang mengisi</label>
-    <select id="sedang-mengisi" class="input" value={String($ujiCobaAktif?.id ?? "")} onchange={pilih} disabled={sibuk}>
+    <select id="sedang-mengisi" class="input sidebar-tahun" value={String($ujiCobaAktif?.id ?? "")} onchange={pilih} disabled={sibuk}
+      title={$ujiCobaAktif ? "Uji coba. Anggaran utama tidak ikut berubah" : "Anggaran utama"}>
       <option value="">Anggaran utama</option>
       {#each ujiCoba as u (u.id)}<option value={String(u.id)}>Uji coba: {u.nama}</option>{/each}
       <option value="baru">+ Uji coba baru...</option>
     </select>
-    <span class="ket">{$ujiCobaAktif ? "Anggaran utama tidak ikut berubah" : ""}</span>
-    {#if $ujiCobaAktif}
-      {#if $adaDpa}<a href="/anggaran/pergeseran" class="btn btn-ghost">Cek pergeseran</a>{/if}
-      <a href="/anggaran/uji-coba/terapkan?id={$ujiCobaAktif.id}" class="btn btn-ghost">Terapkan ke utama</a>
-    {/if}
-    <button class="btn btn-ghost" disabled={sibuk} aria-expanded={mengisi === "rekam"} onclick={() => buka("rekam")}>Rekam</button>
-
-    {#if mengisi}
-      <form onsubmit={(e) => { e.preventDefault(); simpan(); }}>
-        {#key mengisi}
-          <!-- svelte-ignore a11y_autofocus -->
-          <input class="input" autofocus bind:value={teks} disabled={sibuk}
-            onkeydown={(e) => { if (e.key === "Escape") mengisi = null; }}
-            aria-label={mengisi === "rekam" ? "Catatan rekam" : "Nama uji coba baru"}
-            placeholder={mengisi === "rekam" ? "Catatan, misalnya: honorarium dikurangi (boleh kosong)" : "Nama uji coba, misalnya: perjalanan dinas −10%"} />
-        {/key}
-        <button class="btn btn-primary" disabled={sibuk || (mengisi === "baru" && !teks.trim())}>{mengisi === "rekam" ? "Simpan rekam" : "Buat uji coba"}</button>
-        <button type="button" class="btn btn-ghost" disabled={sibuk} onclick={() => mengisi = null}>Batal</button>
-      </form>
-    {/if}
+    <div class="aksi">
+      <button disabled={sibuk} onclick={() => buka("rekam")} title="Simpan salinan isi sekarang supaya bisa kembali ke sini">Rekam</button>
+      {#if $ujiCobaAktif}
+        <a href="/anggaran/uji-coba/terapkan?id={$ujiCobaAktif.id}">Terapkan ke utama</a>
+        {#if $adaDpa}<a href="/anggaran/pergeseran">Cek pergeseran</a>{/if}
+      {/if}
+    </div>
   </div>
 {/if}
 
+<Modal open={mengisi !== null} judul={mengisi === "rekam" ? "Rekam isi anggaran" : "Uji coba baru"} lebar={480} onclose={() => mengisi = null}>
+  <form onsubmit={(e) => { e.preventDefault(); simpan(); }}>
+    <p>
+      {#if mengisi === "rekam"}Menyimpan salinan penuh {$ujiCobaAktif ? `uji coba "${$ujiCobaAktif.nama}"` : "anggaran utama"} saat ini.
+      {:else}Disalin dari isi yang sedang dibuka. Anggaran utama tidak ikut berubah.{/if}
+    </p>
+    <input class="input" bind:value={teks} disabled={sibuk}
+      aria-label={mengisi === "rekam" ? "Catatan rekam" : "Nama uji coba baru"}
+      placeholder={mengisi === "rekam" ? "Catatan, misalnya: honorarium dikurangi (boleh kosong)" : "Nama, misalnya: perjalanan dinas −10%"} />
+    <div class="tombol">
+      <button type="button" class="btn btn-ghost" disabled={sibuk} onclick={() => mengisi = null}>Batal</button>
+      <button class="btn btn-primary" disabled={sibuk || (mengisi === "baru" && !teks.trim())}>{mengisi === "rekam" ? "Rekam" : "Buat uji coba"}</button>
+    </div>
+  </form>
+</Modal>
+
 <style>
-  .bilah {
-    /* <main> berjarak dalam 32px. Ringkasan di halaman rincian menempel tepat di bawah bilah ini */
-    position: sticky; top: -32px; z-index: 15; min-height: 54px;
-    display: flex; align-items: center; gap: 8px; flex-wrap: wrap;
-    margin-bottom: 20px; padding: 8px 12px; font-size: 12px;
-    border: 1px solid var(--border); border-radius: 8px; background: var(--surface);
-  }
-  .bilah.uji { border-color: var(--warning); }
-  label { color: var(--text-2); }
-  select { width: auto; max-width: 360px; font-size: 13px; font-weight: 600; }
-  .ket { flex: 1; color: var(--text-2); }
-  .btn { font-size: 12px; }
-  form { display: flex; gap: 8px; flex-basis: 100%; }
-  form .input { flex: 1; }
+  .bilah { margin: 0 12px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 8px; }
+  /* Bilah samping gelap di kedua tema, jadi warnanya tidak ikut --warning tema terang */
+  .bilah.uji { border-color: #fbbf24; background: #fbbf2414; }
+  label { display: block; margin-bottom: 4px; font-size: 12px; color: var(--text-3); }
+  select { padding: 5px 26px 5px 10px; font-size: 13px; font-weight: 600; text-overflow: ellipsis; }
+  .aksi { display: flex; flex-wrap: wrap; gap: 2px 14px; margin-top: 6px; }
+  .aksi button, .aksi a { padding: 2px 0; border: none; background: none; color: var(--accent); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
+  .aksi button:hover, .aksi a:hover { text-decoration: underline; }
+  form p { margin-bottom: 12px; font-size: 13px; color: var(--text-2); }
+  .tombol { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 </style>

@@ -130,7 +130,7 @@
                             {#each p.calon as c (c.kode)}<option value={c.kode}>{c.kode} {c.nama} · {c.akun}</option>{/each}
                             <option value="">Biarkan, jangan dipasangkan</option>
                           </select>
-                          {#if p.calon.length > 1}<div style="font-size:11px; color:var(--warning); margin-top:4px;">Ada {p.calon.length} kode bernama sama di SIPD</div>{/if}
+                          {#if p.calon.length > 1}<div style="font-size:12px; color:var(--warning); margin-top:4px;">Ada {p.calon.length} kode bernama sama di SIPD</div>{/if}
                         {:else}
                           <span class="ket">Tidak ada nama yang cocok, jadi dibiarkan</span>
                         {/if}

@@ -69,7 +69,6 @@
 </script>
 
 <section class="card">
-  <h3>Posisi sekarang</h3>
   <ol>
     {#each LANGKAH as l, i (l.kunci)}
       {@const k = keadaan(l)}
@@ -163,7 +162,6 @@
 
 <style>
   section { padding: 16px; margin-bottom: 16px; font-size: 13px; }
-  h3 { font-size: 13px; font-weight: 600; margin-bottom: 12px; }
   ol { display: grid; grid-template-columns: repeat(6, 1fr); list-style: none; }
   li { position: relative; }
   li + li::before {
@@ -186,8 +184,8 @@
   .bulat.kurang { border-color: var(--warning); color: var(--warning); background: var(--surface); }
   .kini .nama-langkah { color: var(--text); font-weight: 700; }
   .dilihat .nama-langkah { color: var(--text); text-decoration: underline; text-underline-offset: 4px; }
-  .rinci { margin-top: 8px; padding: 12px 14px; border-radius: 8px; background: var(--surface-2); }
-  .kecil { font-size: 11px; color: var(--text-2); }
+  .rinci { margin-top: 8px; padding: 10px 4px 0; border-top: 1px solid var(--border); }
+  .kecil { font-size:12px; color: var(--text-2); }
   .kecil a { color: var(--accent); }
   .blok { display: block; }
   .perhatian { color: var(--warning); }
@@ -196,9 +194,8 @@
   .kepala { font-size: 12px; font-weight: 600; }
   .isi { padding: 6px 0; }
   .nama { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: 12px; }
-  .btn { font-size: 11px; padding: 4px 10px; }
+  .btn { font-size:12px; padding: 4px 10px; }
   form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; margin: 8px 0; }
-  label { display: flex; flex-direction: column; gap: 4px; font-size: 11px; color: var(--text-2); }
+  label { display: flex; flex-direction: column; gap: 4px; font-size:12px; color: var(--text-2); }
   .lebar { flex: 1; min-width: 180px; }
-  .rinci .input { background-color: var(--surface); }
 </style>

@@ -1,4 +1,5 @@
 <script lang="ts">
+  import TabHarga from "$lib/components/TabHarga.svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { onMount, untrack } from "svelte";
   import { goto } from "$app/navigation";
@@ -211,10 +212,7 @@
   {/each}
 {/snippet}
 
-<div class="page-header">
-  <h2>Rujukan Kode</h2>
-  <p>Rekening, kode barang, dan SHS dalam satu susunan kode. Pilih satu kode untuk melihat semua yang terhubung.</p>
-</div>
+<TabHarga />
 
 {#if loading}
   <p class="pudar">Memuat...</p>
@@ -273,7 +271,7 @@
           <div style="display:flex; gap:8px; align-items:center;">
             <span class="kode" style="font-size:13px;">{kode}</span>
             {@render lencana(rinci.jenis)}
-            {#if idBarang !== undefined}<button class="btn btn-ghost" style="margin-left:auto; font-size:11px; padding:4px 10px;" onclick={hapusBarang}>Hapus</button>{/if}
+            {#if idBarang !== undefined}<button class="btn btn-ghost" style="margin-left:auto; font-size:12px; padding:4px 10px;" onclick={hapusBarang}>Hapus</button>{/if}
           </div>
           <div style="font-size:16px; font-weight:700; margin-top:4px;">{rinci.jenjang.at(-1)?.uraian ?? "(nama belum ada)"}</div>
           {#if simpul && !rinci.jenjang.at(-1)?.uraian}
@@ -323,22 +321,22 @@
 <style>
   .dua-kolom { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
   .panel { padding: 0; overflow: auto; max-height: calc(100vh - 230px); font-size: 12px; }
-  .judul { padding: 8px 16px; background: var(--surface-2); font-size: 11px; font-weight: 700; color: var(--text-2); border-bottom: 1px solid var(--border); }
+  .judul { padding: 8px 16px; background: var(--surface-2); font-size:12px; font-weight: 700; color: var(--text-2); border-bottom: 1px solid var(--border); }
   .simpul { display: flex; align-items: flex-start; border-bottom: 1px solid var(--border); }
   .simpul .tautan { border-bottom: none; padding-left: 4px; }
   .dipilih { background: var(--surface-2); box-shadow: inset 3px 0 0 var(--accent); }
-  .panah { width: 18px; flex-shrink: 0; padding: 7px 0; background: none; border: none; color: var(--text-2); cursor: pointer; font-size: 11px; line-height: 18px; }
+  .panah { width: 18px; flex-shrink: 0; padding: 7px 0; background: none; border: none; color: var(--text-2); cursor: pointer; font-size:12px; line-height: 18px; }
   .tautan { display: flex; gap: 10px; align-items: baseline; width: 100%; padding: 7px 16px; background: none; border: none; border-bottom: 1px solid var(--border); text-align: left; font: inherit; color: var(--text); cursor: pointer; }
   .tautan:hover, .cip:hover { color: var(--accent); }
-  .kode { font-family: monospace; font-size: 11px; font-weight: 600; color: var(--text-2); white-space: nowrap; }
+  .kode { font-family: monospace; font-size:12px; font-weight: 600; color: var(--text-2); white-space: nowrap; }
   .nama { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-  .ekor { color: var(--text-2); white-space: nowrap; font-size: 11px; }
+  .ekor { color: var(--text-2); white-space: nowrap; font-size:12px; }
   .tambah { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin-bottom: 16px; padding: 16px; }
   .tambah label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-2); }
-  .pudar { color: var(--text-2); font-size: 11px; }
+  .pudar { color: var(--text-2); font-size:12px; }
   .kosong { padding: 10px 16px; color: var(--text-2); }
   .shs { padding: 8px 16px; border-bottom: 1px solid var(--border); }
-  .cip { font-family: monospace; font-size: 10px; padding: 1px 6px; border: none; border-radius: 3px; background: var(--surface-2); color: var(--text-2); cursor: pointer; }
-  .lencana { font-size: 10px; font-weight: 700; padding: 1px 7px; border-radius: 3px; color: #fff; background: #6b21a8; }
+  .cip { font-family: monospace; font-size:11px; padding: 1px 6px; border: none; border-radius: 3px; background: var(--surface-2); color: var(--text-2); cursor: pointer; }
+  .lencana { font-size:11px; font-weight: 700; padding: 1px 7px; border-radius: 3px; color: #fff; background: #6b21a8; }
   .lencana.rekening { background: #1d4ed8; }
 </style>

@@ -158,7 +158,7 @@
 
 <div class="page-header">
   <h2>Prakiraan maju{tahun ? ` ${tahun + 1}` : ""}</h2>
-  <p>Perkiraan kebutuhan tahun berikutnya per sub kegiatan{tahun ? `, untuk isian Alokasi ${tahun + 1} di RKA ${tahun}` : ""}</p>
+  <p>{tahun ? `Untuk isian Alokasi ${tahun + 1} di RKA ${tahun}` : ""}</p>
 </div>
 
 {#if memuat}

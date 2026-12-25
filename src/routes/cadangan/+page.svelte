@@ -1,6 +1,6 @@
 <script lang="ts">
+  import TabPengaturan from "$lib/components/TabPengaturan.svelte";
   import { onMount } from "svelte";
-  import { afterNavigate } from "$app/navigation";
   import { invoke } from "@tauri-apps/api/core";
   import { toast } from "$lib/stores/toast";
   import { formatRp, formatWaktu } from "$lib/format";
@@ -20,12 +20,8 @@
   let sibuk = $state<"cadangkan" | "otomatis" | "periksa" | "pulihkan" | null>(null);
   /** Cadangan yang sudah diperiksa dan menunggu persetujuan untuk dipulihkan */
   let calon = $state<{ path: string; isi: IsiData } | null>(null);
-  let kembali = $state("/anggaran");
 
   // Halaman ini bisa dibuka dari mana saja lewat bilah samping
-  afterNavigate(({ from }) => {
-    if (from?.url && from.url.pathname !== "/cadangan") kembali = from.url.pathname + from.url.search;
-  });
 
   onMount(muat);
 
@@ -148,11 +144,7 @@
   <p class="redup" style="margin-top:8px;">{angka(isi.jumlah_rekam)} rekam · {angka(isi.jumlah_shs)} SHS</p>
 {/snippet}
 
-<div><a href={kembali} style="font-size:12px; color:var(--text-2);">← Kembali</a></div>
-<div class="page-header">
-  <h2>Cadangan Data</h2>
-  <p>Satu file cadangan memuat semuanya: seluruh tahun, rincian, rekam, uji coba, tag, dan SHS.</p>
-</div>
+<TabPengaturan />
 
 {#if galat}
   <div class="card" style="padding:16px 20px; border-color:var(--danger); font-size:13px;">Data tidak bisa dibaca: {galat}</div>
@@ -245,7 +237,7 @@
   .jalur { display: block; overflow-wrap: anywhere; }
   .baris { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 10px 0; border-top: 1px solid var(--border); }
   table { width: 100%; border-collapse: collapse; font-size: 13px; }
-  th { text-align: left; font-size: 11px; color: var(--text-3); font-weight: 600; }
+  th { text-align: left; font-size:12px; color: var(--text-3); font-weight: 600; }
   th, td { padding: 4px 0; }
   .kanan { text-align: right; font-variant-numeric: tabular-nums; }
 </style>

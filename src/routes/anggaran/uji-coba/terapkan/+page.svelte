@@ -232,9 +232,9 @@
   .baris:not(.terpilih) .tengah > div:first-child { color: var(--text-2); }
   .baris input { margin-top: 4px; }
   .tengah { flex: 1; min-width: 0; overflow-wrap: anywhere; }
-  .jenis { display: inline-block; min-width: 54px; font-size: 11px; font-weight: 700; }
+  .jenis { display: inline-block; min-width: 54px; font-size:12px; font-weight: 700; }
   .angka { text-align: right; font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
-  .kecil { font-size: 11px; color: var(--text-2); }
+  .kecil { font-size:12px; color: var(--text-2); }
   .isi { color: var(--text); }
   .peringatan { color: var(--warning); }
   .lebih { color: var(--danger); }

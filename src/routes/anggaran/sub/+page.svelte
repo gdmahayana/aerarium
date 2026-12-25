@@ -75,6 +75,7 @@
       tahunAktif = semuaTahun.find(t => t.aktif) || null;
       if (tahunAktif) {
         anggaran = await invoke<Anggaran>("get_anggaran", { tahunAnggaranId: tahunAktif.id });
+        namaProgram = Object.fromEntries((await invoke<{ kode: string; uraian: string }[]>("get_master_program")).map(p => [p.kode, p.uraian]));
         if (anggaran) await muat();
         tahapAwal = (await invoke<{ tahap_awal: boolean }>("get_ancer_ancer", { anggaranId: anggaran.id })).tahap_awal;
       }
@@ -121,6 +122,17 @@
       const teks = `${ringkasan[a.id]?.kode ?? ""} ${ringkasan[a.id]?.uraian ?? ""}`.toLowerCase();
       return cocok(a) && kata.every(k => teks.includes(k));
     });
+  });
+
+  let namaProgram = $state<Record<string, string>>({});
+  /** Tiga bagian pertama kode sub kegiatan adalah kode programnya */
+  let perProgram = $derived.by(() => {
+    const grup = new Map<string, AnggaranSubKegiatan[]>();
+    for (const a of subTampil) {
+      const kode = (ringkasan[a.id]?.kode ?? "").split(".").slice(0, 3).join(".");
+      grup.set(kode, [...(grup.get(kode) ?? []), a]);
+    }
+    return [...grup].map(([kode, isi]) => ({ kode, isi, nama: namaProgram[kode] ?? kode, pagu: isi.reduce((n, a) => n + a.pagu, 0) }));
   });
 
   // Tombol sebelumnya dan berikutnya di halaman rincian mengikuti daftar yang sedang disaring
@@ -378,15 +390,18 @@
     return { sub: s.length, item: s.reduce((a, x) => a + x.jumlah_item, 0), total: s.reduce((a, x) => a + x.total_rincian, 0) };
   });
 
-  function persen(rincian: number, pagu: number) {
-    if (pagu <= 0) return rincian > 0 ? 100 : 0;
-    return Math.min(100, (rincian / pagu) * 100);
-  }
 </script>
 
 <div class="page-header">
   <h2>Rincian Belanja</h2>
-  <p>Sub kegiatan tahun {tahunAktif?.tahun ?? ""} dan rinciannya</p>
+  {#if anggaran && askList.length}
+    <p style="font-variant-numeric:tabular-nums;">
+      <strong style="color:var(--text);">{formatRp(totalRincian)}</strong> dirinci dari pagu {formatRp(totalPagu)},
+      {#if Math.abs(totalPagu - totalRincian) >= 1}
+        <span style="{totalRincian > totalPagu ? 'color:var(--danger); font-weight:600;' : ''}">{totalRincian > totalPagu ? "melebihi" : "sisa"} {formatRp(Math.abs(totalPagu - totalRincian))}</span>
+      {:else}tanpa sisa{/if}
+    </p>
+  {/if}
 </div>
 
 {#if loading}
@@ -396,27 +411,25 @@
     <a href="/tahun-anggaran" class="btn btn-primary">Atur Tahun Anggaran</a>
   </div>
 {:else}
-  <!-- Ringkasan + aksi -->
-  <div style="display:flex; align-items:flex-end; justify-content:space-between; gap:16px; margin-bottom:16px; flex-wrap:wrap;">
-    <div style="display:flex; gap:28px; flex-wrap:wrap;">
-      <div><div class="kecil">Total pagu</div><div class="angka-besar">{formatRp(totalPagu)}</div></div>
-      <div><div class="kecil">Total rincian</div><div class="angka-besar">{formatRp(totalRincian)}</div></div>
-      <div>
-        <div class="kecil">{totalRincian > totalPagu + 0.5 ? "Melebihi pagu" : "Sisa pagu"}</div>
-        <div class="angka-besar" style="color:{totalRincian > totalPagu + 0.5 ? 'var(--danger)' : 'var(--text)'};">{formatRp(Math.abs(totalPagu - totalRincian))}</div>
-      </div>
-    </div>
-    <div style="display:flex; gap:8px;">
-      {#if tahapAwal}<a href="/anggaran/sub/ancer-ancer" class="btn btn-ghost" style="font-size:12px;">Ancer-ancer pagu</a>{/if}
-      <MenuTombol label="Impor dan salin">
+  {#if askList.length}
+    <div class="saringan">
+      <input class="input" type="search" style="width:260px;" aria-label="Cari sub kegiatan di anggaran" bind:value={daftarSub.cari} placeholder="Cari kode atau nama" />
+      {#each SARINGAN as s (s.kunci)}
+        {@const jumlah = askList.filter(s.cocok).length}
+        {#if jumlah || daftarSub.saring === s.kunci}
+          <button class="cip" class:aktif={daftarSub.saring === s.kunci} aria-pressed={daftarSub.saring === s.kunci} onclick={() => daftarSub.saring = s.kunci}>{s.label} <span>{jumlah}</span></button>
+        {/if}
+      {/each}
+      <span style="flex:1;"></span>
+      <MenuTombol label="Lainnya">
+        {#if tahapAwal}<a class="pilihan-menu" href="/anggaran/sub/ancer-ancer">Ancer-ancer pagu</a>{/if}
         {#if semuaTahun.length > 1}<button class="pilihan-menu" onclick={bukaSalin}>Salin dari tahun lain</button>{/if}
         <button class="pilihan-menu" onclick={pilihFilePagu}>Impor pagu (CSV)</button>
         <button class="pilihan-menu" onclick={pilihFileRincian}>Impor rincian (CSV)</button>
-        <a class="pilihan-menu" href="/anggaran/petakan?dari=sub">Ganti SHS rencana ke SHS resmi</a>
       </MenuTombol>
-      <button onclick={() => showForm = !showForm} class="btn btn-primary" style="font-size:12px;">+ Tambah Sub Kegiatan</button>
+      <button onclick={() => showForm = !showForm} class="btn btn-primary" style="font-size:12px;">+ Sub kegiatan</button>
     </div>
-  </div>
+  {/if}
 
   {#if pratinjauImpor}
     <div class="card" style="padding:16px; margin-bottom:16px; border:1px solid var(--accent); font-size:13px;">
@@ -547,76 +560,53 @@
       </div>
     </div>
   {:else}
-    <div class="saringan">
-      <input class="input" type="search" style="width:300px;" aria-label="Cari sub kegiatan di anggaran" bind:value={daftarSub.cari} placeholder="Cari kode atau nama sub kegiatan..." />
-      {#each SARINGAN as s (s.kunci)}
-        {@const jumlah = askList.filter(s.cocok).length}
-        <button class="cip" class:aktif={daftarSub.saring === s.kunci} aria-pressed={daftarSub.saring === s.kunci}
-          disabled={jumlah === 0 && daftarSub.saring !== s.kunci} onclick={() => daftarSub.saring = s.kunci}>{s.label} <span>{jumlah}</span></button>
-      {/each}
-    </div>
-    <div style="display:flex; flex-direction:column; gap:8px;">
-      {#if subTampil.length === 0}
-        <div class="card" style="padding:32px; text-align:center; font-size:13px; color:var(--text-2);">
-          <p style="margin-bottom:12px;">Tidak ada sub kegiatan yang cocok.</p>
-          <button class="btn btn-ghost" onclick={() => { daftarSub.cari = ""; daftarSub.saring = "semua"; }}>Tampilkan semua</button>
-        </div>
-      {/if}
-      {#each subTampil as ask (ask.id)}
-        {@const r = ringkasan[ask.id]}
-        {@const msk = mskAktif.find(m => m.id === ask.master_sub_kegiatan_id)}
-        {@const rincian = r?.total_rincian ?? 0}
-        {@const lebih = rincian > ask.pagu + 0.5}
-        <div class="card" class:terakhir={daftarSub.terakhir === ask.id} id="sub-{ask.id}" style="padding:14px 16px;">
-          <div style="display:flex; align-items:center; gap:16px;">
-            <a href="/anggaran/sub/{ask.id}" style="flex:1; min-width:0; text-decoration:none; color:inherit;">
-              <div style="font-size:12px; font-family:monospace; color:var(--text-3);">{r?.kode ?? ask.master_sub_kegiatan_id}</div>
-              <div style="font-size:13px; font-weight:600; color:var(--text);">{r?.uraian ?? "—"}</div>
-              <div style="font-size:11px; color:var(--text-3); margin-top:3px; display:flex; gap:8px; flex-wrap:wrap;">
-                <span>{r?.jumlah_item ?? 0} item</span>
-                {#if ask.bebas_shs}
-                  <span>· tanpa SHS (input bebas)</span>
-                {:else if r && r.item_belum_resmi > 0}
-                  <span style="color:var(--warning);">· {r.item_belum_resmi} item belum SHS resmi</span>
-                {/if}
-                {#if r && r.total_realisasi > 0}<span>· realisasi {formatRp(r.total_realisasi)}</span>{/if}
-                {#if ask.keluaran || msk?.indikator}<span>· {ask.keluaran || msk?.indikator}{#if ask.target_keluaran}: <strong>{ask.target_keluaran}</strong>{:else if msk?.satuan}{" "}({msk.satuan}){/if}</span>{/if}
-              </div>
+    {#if subTampil.length === 0}
+      <div class="card" style="padding:32px; text-align:center; font-size:13px; color:var(--text-2);">
+        <p style="margin-bottom:12px;">Tidak ada sub kegiatan yang cocok.</p>
+        <button class="btn btn-ghost" onclick={() => { daftarSub.cari = ""; daftarSub.saring = "semua"; }}>Tampilkan semua</button>
+      </div>
+    {/if}
+    {#each perProgram as p (p.kode)}
+      <section class="card program">
+        <div class="kepala-program"><h3>{p.nama}</h3><span>{formatRp(p.pagu)}</span></div>
+        {#each p.isi as ask (ask.id)}
+          {@const r = ringkasan[ask.id]}
+          {@const rincian = r?.total_rincian ?? 0}
+          {@const beda = ask.pagu - rincian}
+          <div class="sub" class:terakhir={daftarSub.terakhir === ask.id} id="sub-{ask.id}">
+            <a href="/anggaran/sub/{ask.id}">
+              <span class="nama">{r?.uraian ?? "—"}</span>
+              <span class="kecil">
+                {r?.kode ?? ask.master_sub_kegiatan_id} · {r?.jumlah_item ?? 0} item{ask.bebas_shs ? ", tanpa SHS" : ""}{r?.total_realisasi ? `, realisasi ${formatRp(r.total_realisasi)}` : ""}
+                {#if belumShs(ask)}<span class="perlu">· {r.item_belum_resmi} belum SHS resmi</span>{/if}
+              </span>
             </a>
-
-            <div style="width:300px; flex-shrink:0;">
-              {#if editPaguId === ask.id}
-                <div style="display:flex; gap:6px; align-items:center; justify-content:flex-end;">
-                  <InputRupiah
-                    aria-label="Pagu" autofocus
-                    bind:value={editPaguNilai}
-                    onkeydown={(e) => { if (e.key === 'Enter') simpanPagu(ask); if (e.key === 'Escape') editPaguId = null; }}
-                  />
-                  <button onclick={() => simpanPagu(ask)} disabled={submitting} class="btn btn-primary" style="font-size:11px;">Simpan</button>
-                  <button onclick={() => editPaguId = null} class="btn btn-ghost" style="font-size:11px;">Batal</button>
-                </div>
-              {:else}
-                <div style="display:flex; justify-content:space-between; align-items:baseline; font-size:12px; margin-bottom:4px;">
-                  <span style="font-weight:700; color:{lebih ? 'var(--danger)' : 'var(--text)'};">{formatRp(rincian)}</span>
-                  <button onclick={() => mulaiEditPagu(ask)} title="Klik untuk ubah pagu" class="tombol-pagu">
-                    dari pagu {formatRp(ask.pagu)} <span>ubah</span>
-                  </button>
-                </div>
-                <div class="bar"><div class="isi" style="width:{persen(rincian, ask.pagu)}%; background:{lebih ? 'var(--danger)' : 'var(--accent)'};"></div></div>
-                <div style="font-size:11px; color:{lebih ? 'var(--danger)' : 'var(--text-3)'}; margin-top:3px; text-align:right;">
-                  {lebih ? `melebihi pagu ${formatRp(rincian - ask.pagu)}` : `sisa ${formatRp(ask.pagu - rincian)}`}
-                </div>
-              {/if}
-            </div>
-
-            <div style="display:flex; gap:6px;">
-              <a href="/anggaran/sub/{ask.id}" class="btn btn-ghost" style="font-size:12px;">Buka rincian</a>
-              <button onclick={() => hapus(ask)} class="btn btn-ghost" style="font-size:12px;" aria-label="Hapus {r?.uraian ?? 'sub kegiatan'}">Hapus</button>
-            </div>
+            {#if editPaguId === ask.id}
+              <div class="ubah-pagu">
+                <InputRupiah
+                  aria-label="Pagu" autofocus
+                  bind:value={editPaguNilai}
+                  onkeydown={(e) => { if (e.key === 'Enter') simpanPagu(ask); if (e.key === 'Escape') editPaguId = null; }}
+                />
+                <button onclick={() => simpanPagu(ask)} disabled={submitting} class="btn btn-primary" style="font-size:12px;">Simpan</button>
+                <button onclick={() => editPaguId = null} class="btn btn-ghost" style="font-size:12px;">Batal</button>
+              </div>
+            {:else}
+              <div class="nilai">
+                {formatRp(ask.pagu)}
+                {#if beda < -0.5}<span class="lebih">rincian lebih {formatRp(-beda)}</span>
+                {:else if beda > 0.5}<span class="kecil">belum dirinci {formatRp(beda)}</span>{/if}
+              </div>
+            {/if}
+            <MenuTombol ringkas label="Tindakan {r?.uraian ?? 'sub kegiatan'}">
+              <button class="pilihan-menu" onclick={() => mulaiEditPagu(ask)}>Ubah pagu</button>
+              <a class="pilihan-menu" href="/anggaran/sub/{ask.id}/sipd">Lihat untuk SIPD</a>
+              <button class="pilihan-menu bahaya" onclick={() => hapus(ask)}>Hapus sub kegiatan</button>
+            </MenuTombol>
           </div>
-        </div>
-      {/each}
-    </div>
+        {/each}
+      </section>
+    {/each}
   {/if}
 {/if}
 
@@ -665,7 +655,7 @@
                 onchange={() => toggleSub(s.master_sub_kegiatan_id)} />
               <div style="flex:1; min-width:0;">
                 <div style="font-size:12px; font-weight:600;">{s.kode} — {s.uraian}</div>
-                <div style="font-size:11px; color:var(--text-3);">
+                <div style="font-size:12px; color:var(--text-3);">
                   {s.jumlah_item} item · pagu {formatRp(s.pagu)}
                   {#if s.sudah_berisi}· <b>sudah berisi di tahun ini, dilewati</b>{:else if s.sudah_ada}· sudah ada (kosong), rincian akan diisi{/if}
                 </div>
@@ -682,7 +672,7 @@
           <label style="display:flex; gap:8px; align-items:center; cursor:pointer;">
             <input type="checkbox" bind:checked={sesuaikanHarga} /> Sesuaikan harga dengan SHS tahun {tahunAktif?.tahun} bila barangnya cocok
           </label>
-          <div style="font-size:11px; color:var(--text-3);">Realisasi tidak ikut disalin. Data tahun sumber tidak berubah.</div>
+          <div style="font-size:12px; color:var(--text-3);">Realisasi tidak ikut disalin. Data tahun sumber tidak berubah.</div>
         </div>
 
         <div style="display:flex; justify-content:space-between; align-items:center; gap:12px;">
@@ -702,17 +692,21 @@
 </Modal>
 
 <style>
-  .kecil { font-size: 11px; color: var(--text-3); margin-bottom: 2px; }
-  .angka-besar { font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; }
-  .bar { height: 6px; background: var(--surface-2); border-radius: 3px; overflow: hidden; }
-  .isi { height: 100%; border-radius: 3px; transition: width .2s; }
-  .tombol-pagu {
-    background: none; border: none; padding: 0; cursor: pointer; font-family: inherit;
-    font-size: 11px; color: var(--text-3);
-  }
-  .tombol-pagu span { color: var(--accent); text-decoration: underline; }
-  .tombol-pagu:hover { color: var(--accent); }
-  .terakhir { border-color: var(--accent); }
+  .kecil { font-size: 12px; font-weight: 400; color: var(--text-2); }
+  .program { margin-bottom: 16px; }
+  .kepala-program { display: flex; justify-content: space-between; gap: 16px; padding: 10px 60px 10px 16px; border-radius: 8px 8px 0 0; background: var(--surface-2); font-size: 12px; font-weight: 600; color: var(--text-2); font-variant-numeric: tabular-nums; }
+  .kepala-program h3 { font-size: 12px; font-weight: 600; letter-spacing: 0; }
+  .sub { display: flex; align-items: center; gap: 16px; padding: 0 16px; border-top: 1px solid var(--border); }
+  .sub:hover { background: var(--surface-2); }
+  .sub:last-child { border-radius: 0 0 8px 8px; }
+  .sub.terakhir { box-shadow: inset 3px 0 0 var(--accent); }
+  .sub > a { flex: 1; min-width: 0; padding: 9px 0; }
+  .nama { display: block; font-weight: 600; }
+  .perlu { color: var(--warning); }
+  .nilai { text-align: right; white-space: nowrap; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .nilai span { display: block; font-size: 12px; font-weight: 400; }
+  .lebih { color: var(--danger); }
+  .ubah-pagu { display: flex; gap: 6px; width: 340px; }
   .saringan { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
   .cip {
     padding: 5px 12px; border: 1px solid var(--border); border-radius: 999px; background: none;

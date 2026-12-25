@@ -388,7 +388,7 @@
 
 <style>
   .info { font-size: 13px; color: var(--text-2); margin-bottom: 10px; }
-  .kecil { font-size: 11px; font-weight: 400; color: var(--text-2); }
+  .kecil { font-size:12px; font-weight: 400; color: var(--text-2); }
   .blok { display: block; }
   .lebih { color: var(--danger); }
   .pas { color: var(--success); }
@@ -415,7 +415,7 @@
   .bilah .penuh { background: var(--warning); }
   .nominal { width: 124px; flex-shrink: 0; text-align: right; font-variant-numeric: tabular-nums; }
   .tombol { display: flex; gap: 6px; }
-  .tombol .btn { font-size: 11px; padding: 4px 8px; }
+  .tombol .btn { font-size:12px; padding: 4px 8px; }
   .pemakai { padding: 4px 16px 10px 36px; border-bottom: 1px solid var(--border); background: var(--surface-2); }
   .sub { display: flex; align-items: baseline; gap: 14px; padding: 7px 0 3px; font-size: 13px; font-variant-numeric: tabular-nums; }
   .sub > :first-child { flex: 1; min-width: 0; }

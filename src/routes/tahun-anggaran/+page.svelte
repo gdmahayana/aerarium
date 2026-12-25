@@ -1,4 +1,5 @@
 <script lang="ts">
+  import TabPengaturan from "$lib/components/TabPengaturan.svelte";
   import { tanya } from "$lib/stores/confirm";
   import { invoke } from "@tauri-apps/api/core";
   import { toast } from "$lib/stores/toast";
@@ -62,10 +63,7 @@
   }
 </script>
 
-<div class="page-header">
-  <h2>Tahun Anggaran</h2>
-  <p>Tahun yang aktif dipakai di semua halaman. Bisa juga diganti dari pilihan di kiri atas.</p>
-</div>
+<TabPengaturan />
 
 
 <div class="card" style="padding:20px; margin-bottom:20px; max-width:420px;">

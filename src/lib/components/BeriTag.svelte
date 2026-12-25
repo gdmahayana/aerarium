@@ -162,6 +162,6 @@
   label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-2); }
   .pasangan { display: grid; grid-template-columns: 1fr 160px; gap: 10px; }
   .aksi { display: flex; justify-content: flex-end; align-items: center; gap: 8px; }
-  .aksi span { flex: 1; font-size: 11px; color: var(--text-2); }
+  .aksi span { flex: 1; font-size:12px; color: var(--text-2); }
   .aksi button { white-space: nowrap; }
 </style>
