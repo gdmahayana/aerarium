@@ -9,6 +9,7 @@
   import { tanya } from "$lib/stores/confirm";
   import { toast } from "$lib/stores/toast";
   import InputRupiah from "$lib/components/InputRupiah.svelte";
+  import TabRealisasi from "$lib/components/TabRealisasi.svelte";
   import MenuTombol from "$lib/components/MenuTombol.svelte";
 
   type Baris = Kredit & Jaga;
@@ -122,6 +123,7 @@
   }
 </script>
 
+<TabRealisasi />
 <div class="page-header kepala">
   <div>
     <h2>Realisasi Keuangan</h2>
@@ -134,7 +136,6 @@
           <button class="pilihan-menu" onclick={() => hapus(l.bulan)}>Hapus {namaBulan(l.bulan)}<br /><span class="kecil">Diunggah {formatWaktu(l.diunggah)}</span></button>
         {/each}
       </MenuTombol>
-      <a class="btn btn-ghost" href="/anggaran/fisik">Rekap dan laporan</a>
       <button class="btn btn-primary" disabled={sibuk} onclick={unggah}>{sibuk ? "Membaca..." : "Unggah laporan"}</button>
     </div>
   {/if}

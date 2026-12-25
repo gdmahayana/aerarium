@@ -249,7 +249,12 @@
   .nav-grup {
     font-size: 10px; font-weight: 700; letter-spacing: .08em; text-transform: uppercase;
     color: var(--text-3); padding: 14px 12px 4px;
+    display: flex; justify-content: space-between; align-items: center; width: 100%;
+    border: none; background: none; font-family: inherit; cursor: pointer;
   }
+
+  .nav-grup:hover { color: var(--text); }
+  [data-theme="light"] .sidebar .nav-grup:hover { color: #f1f5f9; }
 
   .page-header { margin-bottom: 28px; }
   .page-header h2 { font-size: 20px; color: var(--text); }

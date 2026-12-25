@@ -1,6 +1,7 @@
 <script lang="ts">
   import { invoke } from "@tauri-apps/api/core";
   import { onMount } from "svelte";
+  import { page } from "$app/stores";
   import { formatRp, formatWaktu } from "$lib/format";
   import { tulisPersen } from "$lib/ancer";
   import {
@@ -11,6 +12,7 @@
   import { namaBulan, type DaftarKredit } from "$lib/kredit";
   import { salin } from "$lib/salin";
   import { toast } from "$lib/stores/toast";
+  import TabRealisasi from "$lib/components/TabRealisasi.svelte";
   import Modal from "$lib/components/Modal.svelte";
 
   interface Rekening { kode: string; uraian: string; nilai: number; lpj: number | null; item: Item[]; }
@@ -38,7 +40,10 @@
   let gaji = $state<IsianGaji | null>(null);
   /** Item yang sedang diganti cara hitungnya */
   let mengatur = $state<{ item: Item; metode: Metode; target: string; rinci: boolean; volume: string; satuan: string; selesai: boolean; alasan: string } | null>(null);
-  let saringan = $state<Saringan>("sub");
+  /** Tab "Rekap dan laporan" memakai halaman ini juga, supaya bulannya tetap sama */
+  const lihatRekap = $derived($page.url.searchParams.get("lihat") === "rekap");
+  let pilihan = $state<Saringan>("semua");
+  const saringan = $derived<Saringan>(lihatRekap ? "sub" : pilihan);
   let tingkat = $state<Tingkat>("sub");
   /** Baris tambahan di kelompok yang memuat gaji, juga di laporan */
   let tanpaGaji = $state(false);
@@ -259,7 +264,7 @@
       sibuk = true;
       hasil = await invoke<Masuk[]>("masukkan_lembar_fisik", { anggaranId, paths });
       bulan = String(Math.max(...hasil.map(h => h.bulan)));
-      saringan = "ada";
+      pilihan = "ada";
       await muat();
     } catch (e) { toast.error(String(e), 10000); }
     finally { sibuk = false; }
@@ -298,16 +303,22 @@
   }
 </script>
 
+<TabRealisasi />
 <div class="page-header kepala">
   <div>
-    <h2>Realisasi Fisik</h2>
-    <p>Barang dan jasa yang sudah diterima, walaupun belum dibayar. Dikumpulkan dari lembar Excel yang diisi bidang dan sekretariat setiap bulan.</p>
+    <h2>{lihatRekap ? "Rekap dan Laporan" : "Realisasi Fisik"}</h2>
+    <p>{lihatRekap ? "Realisasi keuangan dan fisik per bidang, program, kegiatan, dan sub kegiatan." : "Barang dan jasa yang sudah diterima, walaupun belum dibayar. Dikumpulkan dari lembar Excel yang diisi bidang dan sekretariat setiap bulan."}</p>
   </div>
   {#if data?.sub.length}
     <div class="aksi">
       <select class="input bulan" aria-label="Bulan" bind:value={bulan} onchange={muatUlang}>{#each PILIHAN_BULAN as b}<option value={b.id}>{b.nama}</option>{/each}</select>
-      <button class="btn btn-ghost" disabled={sibuk || !data.bidang.length} onclick={buatLembar}>Buat lembar</button>
-      <button class="btn btn-primary" disabled={sibuk} onclick={masukkan}>{sibuk ? "Memproses..." : "Masukkan lembar"}</button>
+      {#if lihatRekap}
+        <button class="btn btn-ghost" disabled={!rekapTampil.length} onclick={salinLaporan}>Salin</button>
+        <button class="btn btn-primary" disabled={!laporan.length} onclick={bukaCetak}>Buat laporan</button>
+      {:else}
+        <button class="btn btn-ghost" disabled={sibuk || !data.bidang.length} onclick={buatLembar}>Buat lembar</button>
+        <button class="btn btn-primary" disabled={sibuk} onclick={masukkan}>{sibuk ? "Memproses..." : "Masukkan lembar"}</button>
+      {/if}
     </div>
   {/if}
 </div>
@@ -319,7 +330,7 @@
 {:else if !data?.sub.length}
   <div class="card kosong"><p class="info">Belum ada rincian belanja di tahun ini, jadi belum ada item yang bisa dibuatkan lembar.</p><a class="btn btn-primary" href="/anggaran/sub">Buka Rincian Belanja</a></div>
 {:else}
-  <div class="card daftar jarak">
+  {#if !lihatRekap}<div class="card daftar jarak">
     <table>
       <thead><tr><th>Bidang</th><th class="kanan">Sub kegiatan</th><th class="kanan">Item</th><th>Lembar {namaBulan(Number(bulan))}</th><th class="kanan"><a class="tautan" href="/master-data?tab=bidang">Atur bidang</a></th></tr></thead>
       <tbody>
@@ -332,14 +343,14 @@
         {/if}
       </tbody>
     </table>
-  </div>
+  </div>{/if}
 
-  <div class="cara">
-    {#each [["sub", "Rekap"], ["ada", `Sudah ada realisasi (${jumlah.ada})`], ...(jumlah.tanpa_bukti ? [["tanpa_bukti", `Tanpa bukti (${jumlah.tanpa_bukti})`]] : []), ...(jumlah.lebih ? [["lebih", `Melebihi target (${jumlah.lebih})`]] : []), ...(adaLpj ? [["beda", `Beda dengan LPJ (${jumlah.beda})`]] : []), ["semua", `Semua item (${jumlah.semua})`], ...(barisGaji.length ? [["gaji", `Gaji (${barisGaji.length})`]] : [])] as [id, label]}
-      <button class="btn btn-ghost" class:dipilih={saringan === id} aria-pressed={saringan === id} onclick={() => { saringan = id as Saringan; buka = {}; }}>{label}</button>
+  {#if !lihatRekap}<div class="cara">
+    {#each [["semua", `Semua item (${jumlah.semua})`], ["ada", `Sudah ada realisasi (${jumlah.ada})`], ...(jumlah.tanpa_bukti ? [["tanpa_bukti", `Tanpa bukti (${jumlah.tanpa_bukti})`]] : []), ...(jumlah.lebih ? [["lebih", `Melebihi target (${jumlah.lebih})`]] : []), ...(adaLpj ? [["beda", `Beda dengan LPJ (${jumlah.beda})`]] : []), ...(barisGaji.length ? [["gaji", `Gaji (${barisGaji.length})`]] : [])] as [id, label]}
+      <button class="btn btn-ghost" class:dipilih={saringan === id} aria-pressed={saringan === id} onclick={() => { pilihan = id as Saringan; buka = {}; }}>{label}</button>
     {/each}
     <input class="input cari" type="search" placeholder="Cari item, sub kegiatan, atau bidang" aria-label="Cari item, sub kegiatan, atau bidang" bind:value={cari} />
-  </div>
+  </div>{/if}
   <p class="info jarak">
     {#if saringan === "gaji"}
       Dihitung dari kali pembayaran di LPJ dibagi jumlah pembayaran setahun menurut <a class="tautan" href="/alat/gaji">Gaji & TPP</a>.
@@ -365,10 +376,7 @@
         <select class="input" value={data.gabungan} onchange={e => aturGabungan(e.currentTarget.value as Gabungan)}>{#each Object.entries(GABUNGAN) as [id, g]}<option value={id}>{g.nama}</option>{/each}</select>
       </label>
       {#if laporan.some(l => l.gaji)}<label class="pilihan"><input type="checkbox" bind:checked={tanpaGaji} />Tampilkan juga angka tanpa gaji</label>{/if}
-      <div class="aksi">
-        <button class="btn btn-ghost" disabled={!rekapTampil.length} onclick={salinLaporan}>Salin</button>
-        <button class="btn btn-ghost" disabled={!laporan.length} onclick={bukaCetak}>Buat laporan</button>
-      </div>
+      <input class="input cari" type="search" placeholder="Cari sub kegiatan atau bidang" aria-label="Cari sub kegiatan atau bidang" bind:value={cari} />
     </div>
     <div class="card daftar">
       <table>
@@ -528,7 +536,6 @@
   .kosong .info { max-width: 560px; margin: 0 auto; }
   .kosong .btn { margin-top: 12px; }
   .gabungan { display: flex; align-items: flex-end; gap: 12px; margin-bottom: 10px; }
-  .gabungan .aksi { margin-left: auto; }
   .induk td { border-bottom: none; }
   .jumlah td { background: var(--surface-2); font-weight: 600; }
   .jumlah .status, .jumlah .kecil { font-weight: 400; }
