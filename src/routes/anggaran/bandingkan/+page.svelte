@@ -110,9 +110,10 @@
       for (const u of ruang.uji_coba.filter(u => u.id !== ruang.uji_coba_aktif_id))
         daftar.push({ kunci: `u${u.id}`, label: `Uji coba: ${u.nama}`, sumber: { jenis: "uji_coba", id: u.id } });
       pilihan = daftar;
-      // ?a= memilih pembandingnya, mis. ?a=utama dari halaman Anggaran
-      const diminta = daftar.find(p => p.kunci === $page.url.searchParams.get("a"));
-      kunciA = diminta?.kunci ?? (kunciA || (daftar[1]?.kunci ?? ""));
+      // ?a= dan ?b= memilih kedua sisinya, mis. ?a=utama dari halaman Anggaran
+      const minta = (nama: string) => daftar.find(p => p.kunci === $page.url.searchParams.get(nama))?.kunci;
+      kunciA = minta("a") ?? (kunciA || (daftar[1]?.kunci ?? ""));
+      kunciB = minta("b") ?? kunciB;
       if (kunciA) await muatHasil();
     } catch (e) {
       toast.error(String(e));
@@ -361,6 +362,10 @@
         <button onclick={() => bukaSemua(false)} class="btn btn-ghost" style="font-size:11px;">Tutup semua</button>
       {/if}
       <button onclick={ekspor} disabled={mengekspor} class="btn btn-ghost" style="font-size:11px; margin-left:auto;">Ekspor Excel</button>
+      {#if hasil.sampai_item && jumlahSubBerubah}
+        <a class="btn btn-ghost" style="font-size:11px;" href="/anggaran/bandingkan/input?a={kunciA}&b={kunciB}"
+          title="A dianggap isi SIPD sekarang, B yang akan diketik">Buka lembar input SIPD</a>
+      {/if}
       {#if memuatHasil}<span style="font-size:11px; color:var(--text-3);">Memperbarui...</span>{/if}
     </div>
 

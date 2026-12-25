@@ -224,6 +224,7 @@ Sudah ada: bandingkan kondisi sekarang, uji coba, rekam, atau tag resmi sampai l
 (Anggaran → Bandingkan).
 Setiap item menampilkan kode SHS dan kode kelompok barangnya untuk pencarian di SIPD.
 Sumber dana dan jenis pengelompokan ikut dibandingkan.
+Hasilnya bisa dibuka sebagai lembar input SIPD: A dianggap isi SIPD sekarang, B yang diketik.
 
 Bandingkan dua versi dokumen secara terstruktur:
 - RKA-SKPD v1 vs v2 — perubahan antar SE
@@ -256,7 +257,8 @@ Sudah ada (menu Penyusunan → Cocokkan SIPD):
 - Cek cepat dari batasan pagu dan total rincian di SIPD tanpa mengunggah berkas
 - Ekspor disimpan terpisah dan tidak mengubah rencana
 - Sub kegiatan tanpa ekspor bisa dianggap sama dengan rekam, tag, atau uji coba tertentu
-- Lembar input: isian tiap item menurut urutan formulir SIPD, pengurangan lebih dulu, dengan tanda sudah diketik
+- Lembar input: isian tiap item menurut urutan formulir SIPD, pengurangan lebih dulu, dengan tanda sudah diketik.
+  Dibuka dari Cocokkan SIPD atau Bandingkan, dan tandanya sama di keduanya. Sub kegiatan yang punya ekspor selalu memakai ekspornya
 
 Alat bantu gaji dan TPP (menu Alat Bantu → Gaji & TPP), terpisah dari rincian:
 - Rencana per bulan, THR, dan gaji ketiga belas per rekening. Iuran jaminan dan cadangan dihitung sendiri
