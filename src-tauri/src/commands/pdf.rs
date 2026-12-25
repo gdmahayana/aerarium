@@ -37,11 +37,15 @@ pub struct Kolom {
     pub rata: Rata,
 }
 
+#[derive(Default)]
 pub struct Baris {
     pub sel: Vec<String>,
-    /// Baris judul: satu teks selebar tabel, dari sel pertama
+    /// Satu teks selebar tabel, dari sel pertama
     pub melebar: bool,
     pub tebal: bool,
+    pub arsir: bool,
+    /// Tidak ditinggal di akhir halaman tanpa baris sesudahnya
+    pub lanjut: bool,
 }
 
 /// Latin-1; huruf di luar itu diganti padanan sederhananya
@@ -148,14 +152,14 @@ impl Dokumen {
     }
 
     pub fn tabel(&mut self, kolom: &[Kolom], baris: &[Baris], ukuran: f32) {
-        let kepala = Baris { sel: kolom.iter().map(|k| k.judul.to_string()).collect(), melebar: false, tebal: true };
+        let kepala = Baris { sel: kolom.iter().map(|k| k.judul.to_string()).collect(), tebal: true, ..Default::default() };
         let tinggi_kepala = Self::tinggi(kolom, &kepala, ukuran);
         self.sediakan(tinggi_kepala + ukuran * 5.0);
         self.baris(kolom, &kepala, ukuran, true);
         for (i, b) in baris.iter().enumerate() {
-            // Judul tidak ditinggal sendirian di akhir halaman
-            let berikut = if b.melebar { baris.get(i + 1).map_or(0.0, |n| Self::tinggi(kolom, n, ukuran)) } else { 0.0 };
-            if !self.muat(Self::tinggi(kolom, b, ukuran) + berikut) {
+            // Baris yang harus sehalaman: yang berturut-turut `lanjut`, beserta satu baris sesudahnya
+            let sampai = baris[i..].iter().position(|n| !n.lanjut).map_or(baris.len(), |n| i + n + 1);
+            if !self.muat(baris[i..sampai].iter().map(|n| Self::tinggi(kolom, n, ukuran)).sum()) {
                 self.halaman_baru();
                 self.baris(kolom, &kepala, ukuran, true);
             }
@@ -182,7 +186,7 @@ impl Dokumen {
             if let Some(isi) = self.halaman.last_mut() {
                 isi.set_line_width(0.5).set_stroke_gray(0.6);
                 isi.rect(x, HALAMAN.1 - self.y - tinggi, luas, tinggi);
-                if kepala || b.melebar {
+                if kepala || b.arsir {
                     isi.set_fill_gray(if kepala { 0.86 } else { 0.94 }).fill_nonzero_and_stroke().set_fill_gray(0.0);
                 } else {
                     isi.stroke();

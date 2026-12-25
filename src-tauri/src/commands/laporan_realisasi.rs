@@ -23,18 +23,46 @@ pub struct Laporan {
     pub nama: String,
     /// Lampiran fisik per item
     pub rincian: bool,
-    pub sub: Vec<Sub>,
+    /// Program, lalu kegiatan dan sub kegiatannya, berurutan
+    pub baris: Vec<Isi>,
+    /// Rekap per bidang; kosong bila tidak diminta
+    pub bidang: Vec<Isi>,
+}
+
+#[derive(Debug, Deserialize, Clone, Copy, PartialEq)]
+#[serde(rename_all = "snake_case")]
+pub enum Tingkat {
+    Bidang,
+    Program,
+    Kegiatan,
+    Sub,
+    /// Angka baris di atasnya tanpa gaji dan TPP; tidak ikut dijumlah
+    TanpaGaji,
+}
+
+impl Tingkat {
+    fn dalam(self) -> usize {
+        match self {
+            Tingkat::Bidang | Tingkat::Program => 1,
+            Tingkat::Kegiatan => 2,
+            Tingkat::Sub => 3,
+            Tingkat::TanpaGaji => 4,
+        }
+    }
 }
 
 #[derive(Debug, Deserialize)]
-pub struct Sub {
+pub struct Isi {
+    pub tingkat: Tingkat,
+    /// Untuk bidang, jumlah sub kegiatannya
     pub kode: String,
     pub uraian: String,
-    pub program: String,
     pub pagu: f64,
     pub realisasi: Option<f64>,
     pub fisik: Option<f64>,
     pub keterangan: String,
+    /// Hanya untuk sub kegiatan
+    #[serde(default)]
     pub item: Vec<Item>,
 }
 
@@ -64,18 +92,27 @@ impl Laporan {
     fn periode(&self) -> String {
         format!("Sampai dengan {} {}", BULAN[self.bulan - 1], self.tahun)
     }
+}
 
-    /// Pagu, dan realisasi keuangan bila LPJ-nya ada
-    fn jumlah(&self) -> (f64, Option<f64>) {
-        let realisasi = self.sub.iter().any(|s| s.realisasi.is_some())
-            .then(|| self.sub.iter().filter_map(|s| s.realisasi).sum());
-        (self.sub.iter().map(|s| s.pagu).sum(), realisasi)
-    }
+/// Pagu, dan realisasi keuangan bila LPJ-nya ada
+fn jumlah(baris: &[Isi]) -> (f64, Option<f64>) {
+    let atas = || baris.iter().filter(|b| b.tingkat.dalam() == 1);
+    (atas().map(|b| b.pagu).sum(), atas().filter_map(|b| b.realisasi).reduce(|a, b| a + b))
+}
+
+/// Baris yang jumlahnya menjadi angka baris `i`, atau seluruh laporan bila None
+fn anak(baris: &[Isi], i: Option<usize>) -> Vec<usize> {
+    let (mulai, dalam) = i.map_or((0, 0), |i| (i + 1, baris[i].tingkat.dalam()));
+    (mulai..baris.len()).take_while(|&j| baris[j].tingkat.dalam() > dalam).filter(|&j| baris[j].tingkat.dalam() == dalam + 1).collect()
 }
 
 fn bagian(realisasi: Option<f64>, pagu: f64) -> Option<f64> {
     realisasi.filter(|_| pagu > 0.0).map(|r| r / pagu)
 }
+
+/// Judul kolom kedua dan ketiga
+const KEPALA_UTAMA: [&str; 2] = ["Kode", "Program / Kegiatan / Sub Kegiatan"];
+const KEPALA_BIDANG: [&str; 2] = ["Jumlah Sub Kegiatan", "Bidang"];
 
 const JUDUL: &str = "LAPORAN REALISASI KEUANGAN DAN FISIK";
 
@@ -99,41 +136,15 @@ fn susun_pdf(l: &Laporan) -> Vec<u8> {
     d.teks(TEPI, LUAS, &l.periode(), 10.0, false, Rata::Tengah);
     d.jarak(10.0);
 
-    let fisik = l.gabungan.is_some();
     let kolom = |judul, lebar, rata| Kolom { judul, lebar, rata };
-    let mut k = vec![
-        kolom("No", 26.0, Rata::Tengah), kolom("Kode", 92.0, Rata::Kiri),
-        kolom("Sub Kegiatan", if fisik { 241.0 } else { 296.0 }, Rata::Kiri),
-        kolom("Pagu (Rp)", 88.0, Rata::Kanan), kolom("Realisasi Keuangan (Rp)", 88.0, Rata::Kanan), kolom("Keuangan (%)", 55.0, Rata::Kanan),
-    ];
-    if fisik {
-        k.push(kolom("Fisik (%)", 55.0, Rata::Kanan));
+    tabel_pdf(&mut d, l, KEPALA_UTAMA, &l.baris);
+    if !l.bidang.is_empty() {
+        d.jarak(12.0);
+        d.sediakan(110.0);
+        d.teks(TEPI, LUAS, "Rekap per Bidang", 10.0, true, Rata::Kiri);
+        d.jarak(4.0);
+        tabel_pdf(&mut d, l, KEPALA_BIDANG, &l.bidang);
     }
-    k.push(kolom("Jumlah Item", 124.0, Rata::Kiri));
-    let atau = |n: Option<f64>, f: &dyn Fn(f64) -> String| n.map_or("-".to_string(), f);
-    let rupiah = |n: f64| angka(n.round());
-    let mut baris = Vec::new();
-    let mut program = "";
-    for (i, s) in l.sub.iter().enumerate() {
-        if s.program != program {
-            program = &s.program;
-            baris.push(Baris { sel: vec![program.to_string()], melebar: true, tebal: true });
-        }
-        let mut sel = vec![
-            (i + 1).to_string(), s.kode.clone(), s.uraian.clone(), rupiah(s.pagu), atau(s.realisasi, &rupiah),
-            atau(bagian(s.realisasi, s.pagu), &tulis_persen),
-        ];
-        if fisik {
-            sel.push(atau(s.fisik, &tulis_persen));
-        }
-        sel.push(s.keterangan.clone());
-        baris.push(Baris { sel, melebar: false, tebal: false });
-    }
-    let (pagu, realisasi) = l.jumlah();
-    let mut sel = vec![String::new(), String::new(), "Jumlah".into(), rupiah(pagu), atau(realisasi, &rupiah), atau(bagian(realisasi, pagu), &tulis_persen)];
-    sel.resize(k.len(), String::new());
-    baris.push(Baris { sel, melebar: false, tebal: true });
-    d.tabel(&k, &baris, 8.0);
 
     d.jarak(8.0);
     for c in &l.catatan {
@@ -157,18 +168,66 @@ fn susun_pdf(l: &Laporan) -> Vec<u8> {
             kolom("Target", 100.0, Rata::Kanan), kolom("Diterima", 80.0, Rata::Kanan), kolom("Fisik (%)", 45.0, Rata::Kanan), kolom("Bukti", 100.0, Rata::Kiri),
         ];
         let mut baris = Vec::new();
-        for s in l.sub.iter().filter(|s| !s.item.is_empty()) {
-            baris.push(Baris { sel: vec![format!("{} {}", s.kode, s.uraian)], melebar: true, tebal: true });
+        for s in l.baris.iter().filter(|s| !s.item.is_empty()) {
+            baris.push(Baris { sel: vec![format!("{} {}", s.kode, s.uraian)], melebar: true, tebal: true, arsir: true, lanjut: true });
             baris.extend(s.item.iter().map(|i| Baris {
                 sel: vec![
                     i.rekening.clone(), i.uraian.clone(), i.metode.clone(), i.target.clone(), i.diterima.clone(), tulis_persen(i.persen), i.bukti.clone(),
                 ],
-                melebar: false, tebal: false,
+                ..Default::default()
             }));
         }
         d.tabel(&k, &baris, 7.5);
     }
     d.selesai(&format!("Laporan Realisasi {} {}", BULAN[l.bulan - 1], l.tahun))
+}
+
+fn tabel_pdf(d: &mut Dokumen, l: &Laporan, kepala: [&'static str; 2], isi: &[Isi]) {
+    let fisik = l.gabungan.is_some();
+    let kolom = |judul, lebar, rata| Kolom { judul, lebar, rata };
+    let mut k = vec![
+        kolom("No", 26.0, Rata::Tengah), kolom(kepala[0], 92.0, Rata::Kiri),
+        kolom(kepala[1], if fisik { 241.0 } else { 296.0 }, Rata::Kiri),
+        kolom("Pagu (Rp)", 88.0, Rata::Kanan), kolom("Realisasi Keuangan (Rp)", 88.0, Rata::Kanan), kolom("Keuangan (%)", 55.0, Rata::Kanan),
+    ];
+    if fisik {
+        k.push(kolom("Fisik (%)", 55.0, Rata::Kanan));
+    }
+    k.push(kolom("Jumlah Item", 124.0, Rata::Kiri));
+    let atau = |n: Option<f64>, f: &dyn Fn(f64) -> String| n.map_or("-".to_string(), f);
+    let rupiah = |n: f64| angka(n.round());
+    let mut nomor = 0;
+    let mut baris: Vec<Baris> = isi
+        .iter()
+        .map(|b| {
+            let mut sel = vec![
+                urutan(b.tingkat, &mut nomor).map_or(String::new(), |n| n.to_string()), b.kode.clone(), b.uraian.clone(), rupiah(b.pagu),
+                atau(b.realisasi, &rupiah), atau(bagian(b.realisasi, b.pagu), &tulis_persen),
+            ];
+            if fisik {
+                sel.push(atau(b.fisik, &tulis_persen));
+            }
+            sel.push(b.keterangan.clone());
+            let kelompok = matches!(b.tingkat, Tingkat::Program | Tingkat::Kegiatan);
+            Baris {
+                sel, melebar: false, tebal: kelompok, arsir: b.tingkat == Tingkat::Program,
+                lanjut: kelompok || (b.tingkat == Tingkat::TanpaGaji && kepala == KEPALA_UTAMA),
+            }
+        })
+        .collect();
+    let (pagu, realisasi) = jumlah(isi);
+    let mut sel = vec![String::new(), String::new(), "Jumlah".into(), rupiah(pagu), atau(realisasi, &rupiah), atau(bagian(realisasi, pagu), &tulis_persen)];
+    sel.resize(k.len(), String::new());
+    baris.push(Baris { sel, tebal: true, arsir: true, ..Default::default() });
+    d.tabel(&k, &baris, 8.0);
+}
+
+/// Hanya sub kegiatan dan bidang yang bernomor
+fn urutan(t: Tingkat, nomor: &mut u32) -> Option<u32> {
+    matches!(t, Tingkat::Sub | Tingkat::Bidang).then(|| {
+        *nomor += 1;
+        *nomor
+    })
 }
 
 fn kosong_titik(teks: &str) -> &str {
@@ -180,74 +239,12 @@ fn susun_excel(l: &Laporan) -> Result<Workbook, XlsxError> {
     let tengah = Format::new().set_align(FormatAlign::Center).set_bold();
     let garis = Format::new().set_border(FormatBorder::Thin).set_align(FormatAlign::Top);
     let teks = garis.clone().set_text_wrap();
-    let rupiah = garis.clone().set_num_format("#,##0");
     let f_persen = garis.clone().set_num_format("0.00%");
     let kepala = garis.clone().set_bold().set_text_wrap().set_align(FormatAlign::Center).set_background_color(Color::RGB(0xD9E2EC));
     let judul = garis.clone().set_bold().set_background_color(Color::RGB(0xEEF2F6));
-    let fisik = l.gabungan.is_some();
 
     let s = buku.add_worksheet().set_name("Per Sub Kegiatan")?;
-    let mut kolom = vec![("No", 5.0), ("Kode", 19.0), ("Sub Kegiatan", 55.0), ("Pagu (Rp)", 18.0), ("Realisasi Keuangan (Rp)", 18.0), ("Keuangan (%)", 11.0)];
-    if fisik {
-        kolom.push(("Fisik (%)", 11.0));
-    }
-    kolom.push(("Jumlah Item", 36.0));
-    let akhir = kolom.len() as u16 - 1;
-    for (b, t) in [JUDUL, l.opd.as_str(), &l.periode()].into_iter().enumerate() {
-        s.merge_range(b as u32, 0, b as u32, akhir, t, &tengah)?;
-    }
-    const KEPALA: u32 = 4;
-    for (k, (nama, lebar)) in kolom.iter().enumerate() {
-        s.write_with_format(KEPALA, k as u16, *nama, &kepala)?;
-        s.set_column_width(k as u16, *lebar)?;
-    }
-    let mut b = KEPALA + 1;
-    let mut program = "";
-    // Persennya rumus, supaya ikut berubah kalau angkanya dikoreksi di Excel
-    let bagi = |s: &mut Worksheet, b: u32, n: Option<f64>, f: &Format| -> Result<(), XlsxError> {
-        match n {
-            Some(n) => s.write_with_format(b, 5, Formula::new(format!("=IF(D{0}>0,E{0}/D{0},0)", b + 1)).set_result(n.to_string()), f)?,
-            None => s.write_with_format(b, 5, "-", f)?,
-        };
-        Ok(())
-    };
-    for (i, x) in l.sub.iter().enumerate() {
-        if x.program != program {
-            program = &x.program;
-            s.merge_range(b, 0, b, akhir, program, &judul)?;
-            b += 1;
-        }
-        s.write_with_format(b, 0, i as u32 + 1, &garis)?;
-        s.write_with_format(b, 1, x.kode.as_str(), &teks)?;
-        s.write_with_format(b, 2, x.uraian.as_str(), &teks)?;
-        s.write_with_format(b, 3, x.pagu, &rupiah)?;
-        match x.realisasi {
-            Some(n) => s.write_with_format(b, 4, n, &rupiah)?,
-            None => s.write_with_format(b, 4, "-", &rupiah)?,
-        };
-        bagi(s, b, bagian(x.realisasi, x.pagu), &f_persen)?;
-        if fisik {
-            match x.fisik {
-                Some(n) => s.write_with_format(b, 6, persen(n), &f_persen)?,
-                None => s.write_with_format(b, 6, "-", &f_persen)?,
-            };
-        }
-        s.write_with_format(b, akhir, x.keterangan.as_str(), &teks)?;
-        b += 1;
-    }
-    let (pagu, realisasi) = l.jumlah();
-    for k in 0..=akhir {
-        s.write_blank(b, k, &judul)?;
-    }
-    s.write_with_format(b, 2, "Jumlah", &judul)?;
-    let (jumlah, jumlah_persen) = (judul.clone().set_num_format("#,##0"), judul.clone().set_num_format("0.00%"));
-    for (k, huruf, n) in [(3, 'D', Some(pagu)), (4, 'E', realisasi)] {
-        if let Some(n) = n {
-            s.write_with_format(b, k, Formula::new(format!("=SUM({huruf}{}:{huruf}{b})", KEPALA + 2)).set_result(n.to_string()), &jumlah)?;
-        }
-    }
-    bagi(s, b, bagian(realisasi, pagu), &jumlah_persen)?;
-    b += 2;
+    let (akhir, mut b) = lembar_excel(s, l, KEPALA_UTAMA, &l.baris)?;
     for c in &l.catatan {
         s.write(b, 0, c.as_str())?;
         b += 1;
@@ -258,8 +255,9 @@ fn susun_excel(l: &Laporan) -> Result<Workbook, XlsxError> {
     for (jarak, t, f) in [(0, kosong_titik(&l.tempat_tanggal), &tanda), (1, l.jabatan.as_str(), &tanda), (5, kosong_titik(&l.nama), &tengah)] {
         s.merge_range(b + jarak, kiri, b + jarak, akhir, t, f)?;
     }
-    s.set_freeze_panes(KEPALA + 1, 3)?;
-    s.set_landscape().set_paper_size(9).set_print_fit_to_pages(1, 0).set_repeat_rows(KEPALA, KEPALA)?;
+    if !l.bidang.is_empty() {
+        lembar_excel(buku.add_worksheet().set_name("Per Bidang")?, l, KEPALA_BIDANG, &l.bidang)?;
+    }
 
     if l.rincian {
         let s = buku.add_worksheet().set_name("Fisik per Item")?;
@@ -270,7 +268,7 @@ fn susun_excel(l: &Laporan) -> Result<Workbook, XlsxError> {
         }
         let kanan = garis.clone().set_align(FormatAlign::Right);
         let mut b = 1;
-        for x in l.sub.iter().filter(|x| !x.item.is_empty()) {
+        for x in l.baris.iter().filter(|x| !x.item.is_empty()) {
             s.merge_range(b, 0, b, 6, &format!("{} {}", x.kode, x.uraian), &judul)?;
             b += 1;
             for i in &x.item {
@@ -289,22 +287,120 @@ fn susun_excel(l: &Laporan) -> Result<Workbook, XlsxError> {
     Ok(buku)
 }
 
+/// Kepala, tabel, dan jumlahnya. Mengembalikan kolom terakhir dan baris kosong sesudah tabel.
+fn lembar_excel(s: &mut Worksheet, l: &Laporan, judul_kolom: [&str; 2], isi: &[Isi]) -> Result<(u16, u32), XlsxError> {
+    const KEPALA: u32 = 4;
+    let tengah = Format::new().set_align(FormatAlign::Center).set_bold();
+    let garis = Format::new().set_border(FormatBorder::Thin).set_align(FormatAlign::Top).set_text_wrap();
+    let kepala = garis.clone().set_bold().set_align(FormatAlign::Center).set_background_color(Color::RGB(0xD9E2EC));
+    let judul = garis.clone().set_bold().set_background_color(Color::RGB(0xEEF2F6));
+    let fisik = l.gabungan.is_some();
+    let mut kolom = vec![
+        ("No", 5.0), (judul_kolom[0], 19.0), (judul_kolom[1], 55.0), ("Pagu (Rp)", 18.0), ("Realisasi Keuangan (Rp)", 18.0), ("Keuangan (%)", 11.0),
+    ];
+    if fisik {
+        kolom.push(("Fisik (%)", 11.0));
+    }
+    kolom.push(("Jumlah Item", 36.0));
+    let akhir = kolom.len() as u16 - 1;
+    for (b, t) in [JUDUL, l.opd.as_str(), &l.periode()].into_iter().enumerate() {
+        s.merge_range(b as u32, 0, b as u32, akhir, t, &tengah)?;
+    }
+    for (k, (nama, lebar)) in kolom.iter().enumerate() {
+        s.write_with_format(KEPALA, k as u16, *nama, &kepala)?;
+        s.set_column_width(k as u16, *lebar)?;
+    }
+
+    // Jumlah dan persen keuangan berupa rumus, supaya ikut berubah kalau angkanya dikoreksi di Excel
+    let baris = |i: usize| KEPALA + 1 + i as u32;
+    let uang = |s: &mut Worksheet, i: usize, jumlah: &[usize], pagu: f64, realisasi: Option<f64>, f: &Format| -> Result<(), XlsxError> {
+        let b = baris(i);
+        let (rupiah, persen) = (f.clone().set_num_format("#,##0"), f.clone().set_num_format("0.00%"));
+        for (k, huruf, n) in [(3, 'D', Some(pagu)), (4, 'E', realisasi)] {
+            match n {
+                Some(n) if jumlah.is_empty() => s.write_with_format(b, k, n, &rupiah)?,
+                Some(n) => {
+                    let sel: Vec<_> = jumlah.iter().map(|&j| format!("{huruf}{}", baris(j) + 1)).collect();
+                    s.write_with_format(b, k, Formula::new(format!("={}", sel_jumlah(&sel))).set_result(n.to_string()), &rupiah)?
+                }
+                None => s.write_with_format(b, k, "-", &rupiah)?,
+            };
+        }
+        match bagian(realisasi, pagu) {
+            Some(n) => s.write_with_format(b, 5, Formula::new(format!("=IF(D{0}>0,E{0}/D{0},0)", b + 1)).set_result(n.to_string()), &persen)?,
+            None => s.write_with_format(b, 5, "-", &persen)?,
+        };
+        Ok(())
+    };
+    let mut nomor = 0;
+    for (i, x) in isi.iter().enumerate() {
+        let b = baris(i);
+        let f = match x.tingkat {
+            Tingkat::Program => judul.clone(),
+            Tingkat::Kegiatan => garis.clone().set_bold(),
+            Tingkat::TanpaGaji => garis.clone().set_italic(),
+            _ => garis.clone(),
+        };
+        match urutan(x.tingkat, &mut nomor) {
+            Some(n) => s.write_with_format(b, 0, n, &f)?,
+            None => s.write_blank(b, 0, &f)?,
+        };
+        s.write_with_format(b, 1, x.kode.as_str(), &f)?;
+        s.write_with_format(b, 2, x.uraian.as_str(), &f)?;
+        uang(s, i, &anak(isi, Some(i)), x.pagu, x.realisasi, &f)?;
+        if fisik {
+            let f = f.clone().set_num_format("0.00%");
+            match x.fisik {
+                Some(n) => s.write_with_format(b, 6, persen(n), &f)?,
+                None => s.write_with_format(b, 6, "-", &f)?,
+            };
+        }
+        s.write_with_format(b, akhir, x.keterangan.as_str(), &f)?;
+    }
+    let (pagu, realisasi) = jumlah(isi);
+    for k in 0..=akhir {
+        s.write_blank(baris(isi.len()), k, &judul)?;
+    }
+    s.write_with_format(baris(isi.len()), 2, "Jumlah", &judul)?;
+    uang(s, isi.len(), &anak(isi, None), pagu, realisasi, &judul)?;
+    s.set_freeze_panes(KEPALA + 1, 3)?;
+    s.set_landscape().set_paper_size(9).set_print_fit_to_pages(1, 0).set_repeat_rows(KEPALA, KEPALA)?;
+    Ok((akhir, baris(isi.len()) + 2))
+}
+
+/// SUM menerima paling banyak 255 isian, jadi dipecah
+fn sel_jumlah(sel: &[String]) -> String {
+    sel.chunks(200).map(|s| format!("SUM({})", s.join(","))).collect::<Vec<_>>().join("+")
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use calamine::{open_workbook, Data, Reader, Xlsx};
 
     fn contoh(gabungan: Option<&str>) -> Laporan {
-        let sub = |kode: &str, realisasi, fisik| Sub {
-            kode: kode.into(), uraian: "Sub".into(), program: "Program".into(), pagu: 1000.0, realisasi, fisik, keterangan: "1 selesai".into(),
-            item: vec![Item {
-                rekening: "5.1".into(), uraian: "Kertas".into(), metode: "Volume".into(), target: "50 Rim".into(), diterima: "30".into(),
-                persen: 0.6, bukti: "BAST 1".into(),
-            }],
+        let isi = |tingkat, kode: &str, pagu, realisasi, fisik| Isi {
+            tingkat, kode: kode.into(), uraian: "Uraian".into(), pagu, realisasi, fisik, keterangan: "1 selesai".into(), item: Vec::new(),
         };
+        let mut sub = isi(Tingkat::Sub, "1.01.1.01.1", 1000.0, Some(250.0), Some(0.99999));
+        sub.item.push(Item {
+            rekening: "5.1".into(), uraian: "Kertas".into(), metode: "Volume".into(), target: "50 Rim".into(), diterima: "30".into(),
+            persen: 0.6, bukti: "BAST 1".into(),
+        });
         Laporan {
             opd: "Dinas".into(), tahun: 2030, bulan: 6, gabungan: gabungan.map(Into::into), catatan: vec!["Catatan".into()], tempat_tanggal: String::new(),
-            jabatan: "Kepala".into(), nama: String::new(), rincian: true, sub: vec![sub("1.01", Some(250.0), Some(0.99999)), sub("1.02", None, None)],
+            jabatan: "Kepala".into(), nama: String::new(), rincian: true,
+            baris: vec![
+                isi(Tingkat::Program, "1.01", 2000.0, Some(250.0), Some(0.5)),
+                isi(Tingkat::TanpaGaji, "", 500.0, Some(50.0), Some(0.1)),
+                isi(Tingkat::Kegiatan, "1.01.1.01", 2000.0, Some(250.0), Some(0.5)),
+                sub,
+                isi(Tingkat::Sub, "1.01.1.01.2", 1000.0, None, None),
+                isi(Tingkat::Program, "1.02", 300.0, None, None),
+                isi(Tingkat::Kegiatan, "1.02.1.01", 300.0, None, None),
+                isi(Tingkat::Sub, "1.02.1.01.1", 300.0, None, None),
+            ],
+            bidang: vec![isi(Tingkat::Bidang, "3", 2300.0, Some(250.0), Some(0.4)), isi(Tingkat::TanpaGaji, "", 800.0, Some(50.0), Some(0.1))],
         }
     }
 
@@ -319,9 +415,15 @@ mod tests {
         let sel = |b, k| r.get_value((b, k)).cloned().unwrap_or(Data::Empty);
         assert_eq!(sel(2, 0).to_string(), "Sampai dengan Juni 2030");
         // Yang belum selesai tidak terbaca 100%, dan tanpa LPJ ditulis "-"
-        assert_eq!((sel(6, 5).to_string().as_str(), sel(6, 6)), ("0.25", Data::Float(0.9999)));
-        assert_eq!((sel(7, 4).to_string().as_str(), sel(7, 6).to_string().as_str()), ("-", "-"));
-        assert_eq!((sel(8, 3).to_string().as_str(), sel(8, 4).to_string().as_str(), sel(8, 5).to_string().as_str()), ("2000", "250", "0.125"));
+        assert_eq!((sel(8, 5).to_string().as_str(), sel(8, 6)), ("0.25", Data::Float(0.9999)));
+        assert_eq!((sel(9, 4).to_string().as_str(), sel(9, 6).to_string().as_str()), ("-", "-"));
+        assert_eq!((sel(13, 3).to_string().as_str(), sel(13, 4).to_string().as_str()), ("2300", "250"));
+        // Jumlahnya dari tingkat tepat di bawahnya, tanpa baris "Tanpa gaji"
+        let rumus = buku.worksheet_formula("Per Sub Kegiatan").unwrap();
+        let rumus = |b| rumus.get_value((b, 3)).cloned().unwrap_or_default();
+        assert_eq!([rumus(5), rumus(7), rumus(13)], ["SUM(D8)", "SUM(D9,D10)", "SUM(D6,D11)"]);
+        let bidang = buku.worksheet_range("Per Bidang").unwrap();
+        assert_eq!(bidang.get_value((7, 3)).unwrap().to_string(), "2300");
         assert!(buku.worksheet_range("Fisik per Item").is_ok());
 
         tulis(&contoh(None), &path("b.pdf")).unwrap();

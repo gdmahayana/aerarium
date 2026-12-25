@@ -116,6 +116,8 @@ pub struct DaftarFisik {
     pub gabungan: String,
     /// Menurut LPJ bulan ini; kosong bila belum diunggah
     pub keuangan: Vec<KeuanganSub>,
+    /// Program, kegiatan, dan bidang tiap sub kegiatan di anggaran maupun LPJ
+    pub letak: Vec<Letak>,
     pub penanda: Penanda,
 }
 
@@ -134,6 +136,19 @@ pub struct KeuanganSub {
     pub pagu: f64,
     /// Sampai bulan ini
     pub realisasi: f64,
+    /// Bagian gaji dan TPP dari dua angka di atas
+    pub pagu_gaji: f64,
+    pub realisasi_gaji: f64,
+}
+
+#[derive(Debug, Serialize)]
+pub struct Letak {
+    pub kode: String,
+    pub kode_program: String,
+    pub program: String,
+    pub kode_kegiatan: String,
+    pub kegiatan: String,
+    pub bidang: Option<String>,
 }
 
 /// Bobot pagu, rata-rata biasa, atau tidak digabung. Yang pertama bawaannya.
@@ -358,6 +373,28 @@ pub fn daftar(conn: &Connection, anggaran_id: i64, bulan: usize) -> Hasil<Daftar
             r.lpj = Some(lpj.get(&(kunci_kode(&s.kode), kunci_kode(&r.kode))).copied().unwrap_or(0.0));
         }
     }
+    // Sebelum yang isinya hanya gaji disisihkan
+    let mut kode: Vec<String> = conn
+        .prepare("SELECT DISTINCT kode_sub_kegiatan FROM realisasi_rekening WHERE anggaran_id = ?1")
+        .and_then(|mut s| s.query_map([anggaran_id], |r| r.get(0))?.collect())
+        .map_err(e)?;
+    kode.extend(sub.iter().map(|s| s.kode.clone()));
+    let nama_kegiatan = peta("SELECT kode, uraian FROM master_kegiatan ORDER BY aktif")?;
+    let kode_master = peta("SELECT kode, kode FROM master_sub_kegiatan ORDER BY aktif")?;
+    let letak = kode
+        .into_iter()
+        .map(|kode| {
+            // LPJ bisa menulis nol di depan kode dengan cara berbeda, sedangkan tag bidang memakai kode Master Data
+            let baku = kode_master.get(&kunci_kode(&kode)).cloned().unwrap_or_else(|| kode.clone());
+            let kode_program = baku.split('.').take(3).collect::<Vec<_>>().join(".");
+            let kode_kegiatan = baku.rsplit_once('.').map_or(baku.as_str(), |(k, _)| k).to_string();
+            let nama = |p: &HashMap<String, String>, k: &String| p.get(&kunci_kode(k)).unwrap_or(k).clone();
+            Letak {
+                program: nama(&program, &kode_program), kegiatan: nama(&nama_kegiatan, &kode_kegiatan),
+                bidang: bidang.cari(&baku).map(|b| b.nama.clone()), kode, kode_program, kode_kegiatan,
+            }
+        })
+        .collect();
     sub.retain(|s| !s.rekening.is_empty());
     sub.sort_by(|a, b| a.kode.cmp(&b.kode));
     for s in &sub {
@@ -377,15 +414,21 @@ pub fn daftar(conn: &Connection, anggaran_id: i64, bulan: usize) -> Hasil<Daftar
     });
     let keuangan = conn
         .prepare(
-            "SELECT kode_sub_kegiatan, MAX(uraian_sub_kegiatan), SUM(pagu), SUM(sd_lalu + nominal) FROM realisasi_rekening
+            "SELECT kode_sub_kegiatan, MAX(uraian_sub_kegiatan), SUM(pagu), SUM(sd_lalu + nominal),
+                    SUM(CASE WHEN gaji THEN pagu ELSE 0.0 END), SUM(CASE WHEN gaji THEN sd_lalu + nominal ELSE 0.0 END)
+             FROM (SELECT *, kode_rekening LIKE '5.1.01.01%' OR kode_rekening LIKE '5.1.01.02%' AS gaji FROM realisasi_rekening)
              WHERE anggaran_id = ?1 AND bulan = ?2 GROUP BY kode_sub_kegiatan",
         )
         .and_then(|mut s| {
-            s.query_map(params![anggaran_id, bulan], |r| Ok(KeuanganSub { kode: r.get(0)?, uraian: r.get(1)?, pagu: r.get(2)?, realisasi: r.get(3)? }))?
-                .collect()
+            s.query_map(params![anggaran_id, bulan], |r| {
+                Ok(KeuanganSub {
+                    kode: r.get(0)?, uraian: r.get(1)?, pagu: r.get(2)?, realisasi: r.get(3)?, pagu_gaji: r.get(4)?, realisasi_gaji: r.get(5)?,
+                })
+            })?
+            .collect()
         })
         .map_err(e)?;
-    Ok(DaftarFisik { tahun, dasar: dasar.nama, bidang: ringkas, sub, gabungan, keuangan, penanda })
+    Ok(DaftarFisik { tahun, dasar: dasar.nama, bidang: ringkas, sub, gabungan, keuangan, letak, penanda })
 }
 
 fn pengaturan(conn: &Connection, kunci: &str) -> Hasil<Option<String>> {
@@ -803,6 +846,10 @@ mod tests {
 
         let d = daftar(&conn, 1, 2).unwrap();
         assert_eq!((d.keuangan.len(), d.keuangan[0].pagu, d.keuangan[0].realisasi), (1, 0.0, 1600.0));
+        assert_eq!((d.keuangan[0].pagu_gaji, d.keuangan[0].realisasi_gaji), (0.0, 0.0));
+        let letak = d.letak.iter().find(|l| l.kode == d.sub[0].kode).unwrap();
+        assert_eq!((letak.bidang.clone(), letak.program.clone()), (d.sub[0].bidang.clone(), d.sub[0].program.clone()));
+        assert!(letak.kode.starts_with(&letak.kode_kegiatan) && letak.kode_kegiatan.starts_with(&letak.kode_program));
         assert_eq!(d.gabungan, "pagu");
         atur_gabungan(&conn, "rata").unwrap();
         assert!(atur_gabungan(&conn, "lain").is_err());
