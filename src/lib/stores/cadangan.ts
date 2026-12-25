@@ -6,7 +6,22 @@ export interface CadanganTerakhir {
   path: string;
 }
 
-/** Cadangan terakhir yang dibuat lewat tombol; undefined berarti belum dimuat. */
+export interface CadanganOtomatis {
+  folder: string;
+  /** Sebab percobaan terakhir gagal */
+  gagal: string | null;
+}
+
+/** null berarti cadangan harian dimatikan; undefined berarti belum dimuat */
+export const cadanganOtomatis = writable<CadanganOtomatis | null | undefined>(undefined);
+
+/** Perbarui cadangan hari ini bila perlu. Backend yang menentukan sudah waktunya atau belum. */
+export async function jalankanCadanganOtomatis() {
+  cadanganOtomatis.set(await invoke<CadanganOtomatis | null>("jalankan_cadangan_otomatis"));
+  await segarkanCadangan();
+}
+
+/** Cadangan terakhir, otomatis maupun lewat tombol; undefined berarti belum dimuat. */
 export const cadanganTerakhir = writable<CadanganTerakhir | null | undefined>(undefined);
 
 export async function segarkanCadangan() {

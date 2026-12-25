@@ -4,7 +4,7 @@
   import { invoke } from "@tauri-apps/api/core";
   import { toast } from "$lib/stores/toast";
   import { formatRp, formatWaktu } from "$lib/format";
-  import { cadanganTerakhir, umurCadangan, type CadanganTerakhir } from "$lib/stores/cadangan";
+  import { cadanganOtomatis, cadanganTerakhir, jalankanCadanganOtomatis, segarkanCadangan, umurCadangan } from "$lib/stores/cadangan";
   import Modal from "$lib/components/Modal.svelte";
 
   interface IsiData {
@@ -13,11 +13,11 @@
     jumlah_shs: number;
   }
   interface Salinan { path: string; sebab: "pembaruan" | "pemulihan"; waktu: string; ukuran: number }
-  interface Info { terakhir: CadanganTerakhir | null; isi: IsiData; salinan: Salinan[] }
+  interface Info { isi: IsiData; salinan: Salinan[] }
 
   let info = $state<Info | null>(null);
   let galat = $state("");
-  let sibuk = $state<"cadangkan" | "periksa" | "pulihkan" | null>(null);
+  let sibuk = $state<"cadangkan" | "otomatis" | "periksa" | "pulihkan" | null>(null);
   /** Cadangan yang sudah diperiksa dan menunggu persetujuan untuk dipulihkan */
   let calon = $state<{ path: string; isi: IsiData } | null>(null);
   let kembali = $state("/anggaran");
@@ -32,7 +32,6 @@
   async function muat() {
     try {
       info = await invoke<Info>("get_info_cadangan");
-      cadanganTerakhir.set(info.terakhir);
     } catch (e) { galat = String(e); }
   }
 
@@ -51,12 +50,43 @@
       const outputPath = await save({
         title: "Simpan cadangan",
         filters: [{ name: "Cadangan Aerarium", extensions: ["db"] }],
-        defaultPath: (info?.terakhir ? folder(info.terakhir.path) : "") + nama,
+        defaultPath: ($cadanganTerakhir ? folder($cadanganTerakhir.path) : "") + nama,
       });
       if (!outputPath) return;
       await invoke("cadangkan_data", { outputPath });
+      await segarkanCadangan();
       toast.success(`Cadangan tersimpan: ${namaFile(outputPath)}`, 6000);
-      await muat();
+    } catch (e) { toast.error(String(e)); }
+    finally { sibuk = null; }
+  }
+
+  async function pilihFolder() {
+    sibuk = "otomatis";
+    try {
+      const { open } = await import("@tauri-apps/plugin-dialog");
+      const folder = await open({ title: "Pilih folder cadangan otomatis", directory: true, defaultPath: $cadanganOtomatis?.folder });
+      if (!folder) return;
+      await invoke("atur_cadangan_otomatis", { folder });
+      await cobaOtomatis();
+      if (!$cadanganOtomatis?.gagal) toast.success("Cadangan otomatis menyala", 5000);
+    } catch (e) { toast.error(String(e)); }
+    finally { sibuk = null; }
+  }
+
+  async function cobaOtomatis() {
+    sibuk = "otomatis";
+    try {
+      await jalankanCadanganOtomatis();
+    } catch (e) { toast.error(String(e)); }
+    finally { sibuk = null; }
+  }
+
+  async function matikan() {
+    sibuk = "otomatis";
+    try {
+      await invoke("atur_cadangan_otomatis", { folder: null });
+      await jalankanCadanganOtomatis();
+      toast.success("Cadangan otomatis dimatikan. File yang sudah ada tetap tersimpan.", 5000);
     } catch (e) { toast.error(String(e)); }
     finally { sibuk = null; }
   }
@@ -67,7 +97,7 @@
       const path = await open({
         title: "Pilih cadangan",
         filters: [{ name: "Cadangan Aerarium", extensions: ["db"] }, { name: "Semua file", extensions: ["*"] }],
-        defaultPath: info?.terakhir ? folder(info.terakhir.path) : undefined,
+        defaultPath: $cadanganTerakhir ? folder($cadanganTerakhir.path) : undefined,
       });
       if (path) await periksa(path as string);
     } catch (e) { toast.error(String(e)); }
@@ -129,14 +159,14 @@
 {:else if !info}
   <p class="redup">Memuat...</p>
 {:else}
-  {@const umur = umurCadangan(info.terakhir)}
+  {@const umur = umurCadangan($cadanganTerakhir ?? null)}
   <div class="tumpuk">
     <section class="card">
       <h3>Cadangkan</h3>
       <p>
-        {#if info.terakhir}
-          Cadangan terakhir <strong style={umur.perlu ? "color:var(--warning);" : ""}>{umur.teks}</strong>, {formatWaktu(info.terakhir.waktu)}.
-          <span class="redup jalur">{info.terakhir.path}</span>
+        {#if $cadanganTerakhir}
+          Cadangan terakhir <strong style={umur.perlu ? "color:var(--warning);" : ""}>{umur.teks}</strong>, {formatWaktu($cadanganTerakhir.waktu)}.
+          <span class="redup jalur">{$cadanganTerakhir.path}</span>
         {:else}
           <strong style="color:var(--warning);">Belum pernah dicadangkan.</strong>
         {/if}
@@ -144,6 +174,27 @@
       <p class="redup">Simpan di luar laptop ini, misalnya flashdisk atau folder Google Drive, supaya tetap ada kalau laptopnya rusak.</p>
       <button class="btn btn-primary" onclick={cadangkan} disabled={sibuk !== null}>{sibuk === "cadangkan" ? "Mencadangkan..." : "Cadangkan sekarang"}</button>
     </section>
+
+    {#if $cadanganOtomatis !== undefined}<section class="card">
+      <h3>Otomatis tiap hari</h3>
+      {#if $cadanganOtomatis}
+        <p>Menyala. Satu file per hari disimpan ke:<span class="redup jalur">{$cadanganOtomatis.folder}</span></p>
+        {#if $cadanganOtomatis.gagal}
+          <p style="color:var(--warning);">{$cadanganOtomatis.gagal}</p>
+        {/if}
+        <p class="redup">Dibuat saat Aerarium dibuka, lalu diperbarui tiap jam kalau ada perubahan. Yang disimpan 30 hari terakhir.</p>
+        <div style="display:flex; gap:8px;">
+          {#if $cadanganOtomatis.gagal}
+            <button class="btn btn-secondary" onclick={cobaOtomatis} disabled={sibuk !== null}>{sibuk === "otomatis" ? "Mencadangkan..." : "Coba lagi"}</button>
+          {/if}
+          <button class="btn btn-ghost" onclick={pilihFolder} disabled={sibuk !== null}>Ganti folder...</button>
+          <button class="btn btn-ghost" onclick={matikan} disabled={sibuk !== null}>Matikan</button>
+        </div>
+      {:else}
+        <p>Pilih foldernya sekali, lalu Aerarium mencadangkan sendiri tiap hari saat dibuka.</p>
+        <button class="btn btn-secondary" onclick={pilihFolder} disabled={sibuk !== null}>{sibuk === "otomatis" ? "Mencadangkan..." : "Pilih folder..."}</button>
+      {/if}
+    </section>{/if}
 
     <section class="card">
       <h3>Pulihkan</h3>

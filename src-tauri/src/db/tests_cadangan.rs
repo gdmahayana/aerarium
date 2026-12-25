@@ -1,6 +1,6 @@
 use super::tests::{angka, db_v9};
 use super::*;
-use crate::commands::cadangan::{cadangkan, info, periksa, pulihkan, terakhir};
+use crate::commands::cadangan::{atur_otomatis, cadangkan, info, jalankan_otomatis, otomatis, periksa, pulihkan, terakhir};
 
 /// Folder uji berisi database hidup dengan satu tahun anggaran; terhapus sendiri di akhir uji.
 struct Uji {
@@ -145,4 +145,101 @@ fn pemulihan_batal_utuh_saat_database_dipakai() {
     assert!(pulihkan(&mut conn, &tujuan, &uji.db).is_err());
     lain.execute_batch("ROLLBACK").unwrap();
     assert_eq!(tahun(&conn), [2027, 2028]);
+}
+
+fn isi_folder(dir: &Path) -> Vec<String> {
+    let mut nama: Vec<_> = std::fs::read_dir(dir)
+        .unwrap()
+        .map(|b| b.unwrap().file_name().into_string().unwrap())
+        .collect();
+    nama.sort();
+    nama
+}
+
+#[test]
+fn cadangan_harian_satu_file_per_hari_mengikuti_perubahan() {
+    let (uji, conn) = Uji::baru("harian");
+    assert_eq!(jalankan_otomatis(&conn, &uji.db).unwrap(), None, "mati sebelum dipilih foldernya");
+    let folder = uji.dir.join("drive");
+    std::fs::create_dir(&folder).unwrap();
+    atur_otomatis(&uji.db, Some(folder.to_string_lossy().into_owned())).unwrap();
+
+    let o = jalankan_otomatis(&conn, &uji.db).unwrap().unwrap();
+    let file = PathBuf::from(o.file.clone().unwrap());
+    assert_eq!((o.gagal, tahun(&Connection::open(&file).unwrap())), (None, vec![2027]));
+    assert_eq!(terakhir(&uji.db).unwrap().path, file.to_string_lossy());
+
+    // Tanpa perubahan filenya tidak ditulis ulang
+    std::fs::write(&file, "penanda").unwrap();
+    jalankan_otomatis(&conn, &uji.db).unwrap();
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), "penanda");
+
+    std::thread::sleep(std::time::Duration::from_millis(20));
+    isi_tahun(&conn, 2028);
+    jalankan_otomatis(&conn, &uji.db).unwrap();
+    assert_eq!(tahun(&Connection::open(&file).unwrap()), [2027, 2028]);
+    assert_eq!(isi_folder(&folder).len(), 1);
+
+    atur_otomatis(&uji.db, None).unwrap();
+    atur_otomatis(&uji.db, None).unwrap();
+    assert_eq!(otomatis(&uji.db), None);
+    assert!(file.exists());
+}
+
+#[test]
+fn cadangan_harian_tidak_menimpa_milik_laptop_lain() {
+    let (lama, conn_lama) = Uji::baru("laptop-lama");
+    let (baru, conn_baru) = Uji::baru("laptop-baru");
+    let folder = lama.dir.join("drive");
+    std::fs::create_dir(&folder).unwrap();
+    for db in [&lama.db, &baru.db] {
+        atur_otomatis(db, Some(folder.to_string_lossy().into_owned())).unwrap();
+    }
+    isi_tahun(&conn_lama, 2028);
+    let a = jalankan_otomatis(&conn_lama, &lama.db).unwrap().unwrap().file.unwrap();
+
+    // Aerarium yang baru dipasang belum berisi apa-apa, jadi tidak mencadangkan
+    conn_baru.execute("DELETE FROM tahun_anggaran", []).unwrap();
+    assert_eq!(jalankan_otomatis(&conn_baru, &baru.db).unwrap().unwrap().file, None);
+    isi_tahun(&conn_baru, 2030);
+    let b = jalankan_otomatis(&conn_baru, &baru.db).unwrap().unwrap().file.unwrap();
+    assert_ne!(a, b);
+    assert_eq!(tahun(&Connection::open(a).unwrap()), [2027, 2028]);
+    assert_eq!(tahun(&Connection::open(b).unwrap()), [2030]);
+}
+
+#[test]
+fn cadangan_harian_menyisakan_30_tanggal_dan_file_lain() {
+    let (uji, conn) = Uji::baru("lama-dihapus");
+    let folder = uji.dir.join("drive");
+    std::fs::create_dir(&folder).unwrap();
+    for n in 1..=31 {
+        std::fs::write(folder.join(format!("aerarium-otomatis-2026-01-{n:02}.db")), "").unwrap();
+    }
+    let lain = ["aerarium-otomatis-2020-01-01 penting.db", "cadangan-aerarium-2020-01-01-0800.db", "surat.docx"];
+    for f in lain {
+        std::fs::write(folder.join(f), "").unwrap();
+    }
+    atur_otomatis(&uji.db, Some(folder.to_string_lossy().into_owned())).unwrap();
+    jalankan_otomatis(&conn, &uji.db).unwrap();
+
+    let isi = isi_folder(&folder);
+    assert_eq!(isi.len(), 30 + lain.len());
+    assert!(lain.iter().all(|f| isi.iter().any(|i| i == f)));
+    assert!(!isi.iter().any(|f| f == "aerarium-otomatis-2026-01-02.db"));
+    assert!(isi.iter().any(|f| f == "aerarium-otomatis-2026-01-03.db"));
+}
+
+#[test]
+fn cadangan_harian_yang_gagal_tercatat_sampai_berhasil() {
+    let (uji, conn) = Uji::baru("folder-hilang");
+    let folder = uji.dir.join("flashdisk");
+    atur_otomatis(&uji.db, Some(folder.to_string_lossy().into_owned())).unwrap();
+    assert!(jalankan_otomatis(&conn, &uji.db).unwrap().unwrap().gagal.is_some());
+    assert!(otomatis(&uji.db).unwrap().gagal.is_some());
+    assert!(!folder.exists(), "folder yang hilang tidak dibuat sendiri");
+
+    std::fs::create_dir(&folder).unwrap();
+    assert_eq!(jalankan_otomatis(&conn, &uji.db).unwrap().unwrap().gagal, None);
+    assert_eq!(isi_folder(&folder).len(), 1);
 }
