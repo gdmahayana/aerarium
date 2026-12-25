@@ -1,7 +1,7 @@
 use rusqlite::{Connection, Error, Result};
 use std::path::{Path, PathBuf};
 
-mod migrasi;
+pub(crate) mod migrasi;
 mod schema;
 #[cfg(test)]
 mod tests;

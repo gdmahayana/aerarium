@@ -6,7 +6,7 @@
   import { tanya } from "$lib/stores/confirm";
   import { toast } from "$lib/stores/toast";
   import {
-    barisKosong, isiKelompok, kekurangan, kurangKertas, namaBerkas, NOMOR_KELOMPOK, REKENING_SIPD, RujukanKelompok,
+    barisKosong, isiKelompok, kekurangan, kurangKertas, namaBerkas, NOMOR_KELOMPOK, REKENING_SIPD, RujukanKelompok, statusResmi,
     type BarisUsulan, type Calon, type KelompokAset, type Saran, type Usulan,
   } from "$lib/usulan";
   import DaftarSatuan from "$lib/components/DaftarSatuan.svelte";
@@ -173,6 +173,8 @@
   // Uraian dan spesifikasi memakai dua baris supaya terbaca, tetapi isinya tetap satu baris
   function tanpaBarisBaru(e: KeyboardEvent) { if (e.key === "Enter") e.preventDefault(); }
 
+  const namaKelompok = (kode: string) => [kode, rujukan.cari(kode)?.uraian].filter(Boolean).join(" ");
+
   function catatanKode(b: BarisUsulan): string | null {
     if (!b.rekening.trim()) return null;
     const p = rujukan.pasangan(b.rekening);
@@ -322,6 +324,7 @@
 
   {#each usulan.baris as b, i (b.unik)}
     {@const kurang = kekurangan(b)}
+    {@const resmi = statusResmi(b)}
     {@const catatan = catatanKode(b)}
     <div class="card item" oninput={ubah}>
       <div class="isian">
@@ -367,9 +370,10 @@
         </label>
         <button type="button" class="btn btn-ghost hapus" aria-label="Hapus item {i + 1}" onclick={() => { usulan.baris.splice(i, 1); ubah(); }}>Hapus</button>
       </div>
-      {#if b.sudah_resmi}<div class="kecil status resmi">Harga ini sudah ada di SHS resmi, jadi tidak perlu diajukan lagi.</div>
-      {:else if kurang.length > 0}<div class="kecil status kurang">Belum lengkap: {kurang.join(", ")}{#if b.rekening && !REKENING_SIPD.test(b.rekening)} (rekening harus berformat SIPD){/if}</div>{/if}
-      <KertasKerja bind:baris={usulan.baris[i]} bind:usulan={daftar[daftar.indexOf(usulan)]} tahunId={tahun.id} onubah={ubah} />
+      {#if resmi.ada}<div class="kecil status resmi">Harga ini sudah ada di SHS resmi dengan kelompok yang sama, jadi tidak perlu diajukan lagi.</div>
+      {:else if resmi.kelompokLain.length}<div class="kecil status kurang">Harga ini sudah ada di SHS resmi, tetapi di kelompok lain: {resmi.kelompokLain.map(namaKelompok).join(", ")}. Usulan ini tetap diperlukan kalau kelompok itu salah.</div>{/if}
+      {#if !resmi.ada && kurang.length > 0}<div class="kecil status kurang">Belum lengkap: {kurang.join(", ")}{#if b.rekening && !REKENING_SIPD.test(b.rekening)} (rekening harus berformat SIPD){/if}</div>{/if}
+      <KertasKerja bind:baris={usulan.baris[i]} bind:usulan={daftar[daftar.indexOf(usulan)]} tahunId={tahun.id} {namaKelompok} onubah={ubah} />
     </div>
   {/each}
 {/if}
@@ -406,7 +410,7 @@
         </span>
         <span class="harga">
           {formatRp(c.harga)}<span class="kecil redup" style="display:block;">/ {c.satuan}</span>
-          {#if c.harga_resmi.length}<span class="kecil kurang" style="display:block;">SHS: {c.harga_resmi.map(formatRp).join(", ")}</span>{/if}
+          {#if c.harga_resmi.length}<span class="kecil kurang" style="display:block;">SHS: {[...new Set(c.harga_resmi.map(h => h.harga))].map(formatRp).join(", ")}</span>{/if}
         </span>
       </label>
     {:else}

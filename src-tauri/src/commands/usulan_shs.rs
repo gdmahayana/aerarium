@@ -13,7 +13,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 use super::nomenklatur::kunci_kode;
-use super::tautan_shs::{cocokkan_tahun, harga_sama, kunci, ITEM_SAMPAI_SUB, REKENING_GAJI};
+use super::tautan_shs::{cocokkan_tahun, harga_sama, kelompok_sama, kunci, Kunci, ITEM_SAMPAI_SUB, REKENING_GAJI};
 
 type Hasil<T> = rusqlite::Result<T>;
 
@@ -159,6 +159,13 @@ impl KertasKerja {
     }
 }
 
+/// Satu harga di SHS resmi, dengan kode kelompok asetnya (kosong bila tidak tercatat).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct HargaResmi {
+    pub harga: f64,
+    pub kelompok: String,
+}
+
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 pub struct Baris {
     /// Penanda tetap, dibuat oleh yang menambahkan barisnya
@@ -173,12 +180,12 @@ pub struct Baris {
     /// SSH, HSPK, ASB, SBU, atau kosong
     pub kelompok: String,
     pub kertas_kerja: KertasKerja,
-    /// Item dengan isi dan harga ini sudah ada di SHS resmi
+    /// Item dengan isi, harga, dan kelompok aset ini sudah ada di SHS resmi
     #[serde(default)]
     pub sudah_resmi: bool,
     /// Harga di SHS resmi untuk uraian, spesifikasi, dan satuan yang sama
     #[serde(default)]
-    pub harga_resmi: Vec<f64>,
+    pub harga_resmi: Vec<HargaResmi>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -198,19 +205,17 @@ pub struct Usulan {
     pub baris: Vec<Baris>,
 }
 
-type Kunci = (String, String, String);
-
 /// Harga di SHS resmi menurut uraian, spesifikasi, dan satuan.
-fn harga_resmi(conn: &Connection, tahun_id: i64) -> Hasil<HashMap<Kunci, Vec<f64>>> {
-    let mut peta = HashMap::<Kunci, Vec<f64>>::new();
+fn harga_resmi(conn: &Connection, tahun_id: i64) -> Hasil<HashMap<Kunci, Vec<HargaResmi>>> {
+    let mut peta = HashMap::<Kunci, Vec<HargaResmi>>::new();
     let mut stmt = conn.prepare(
-        "SELECT uraian, COALESCE(spesifikasi, ''), satuan, harga FROM shs
+        "SELECT uraian, COALESCE(spesifikasi, ''), satuan, harga, COALESCE(kode_kelompok, '') FROM shs
          WHERE tahun_anggaran_id = ?1 AND sumber = 'resmi' AND harga > 0 ORDER BY id",
     )?;
     let mut baris = stmt.query([tahun_id])?;
     while let Some(r) = baris.next()? {
         let k = kunci(&r.get::<_, String>(0)?, &r.get::<_, String>(1)?, &r.get::<_, String>(2)?);
-        peta.entry(k).or_default().push(r.get(3)?);
+        peta.entry(k).or_default().push(HargaResmi { harga: r.get(3)?, kelompok: r.get(4)? });
     }
     Ok(peta)
 }
@@ -278,7 +283,9 @@ pub fn semua(conn: &Connection, tahun_id: i64) -> Hasil<Vec<Usulan>> {
         let Some(mut u) = baca(conn, id)? else { continue };
         for b in &mut u.baris {
             b.harga_resmi = resmi.get(&kunci(&b.uraian, &b.spesifikasi, &b.satuan)).cloned().unwrap_or_default();
-            b.sudah_resmi = b.harga.is_some_and(|h| b.harga_resmi.iter().any(|x| harga_sama(*x, h)));
+            b.sudah_resmi = b.harga.is_some_and(|h| {
+                b.harga_resmi.iter().any(|x| harga_sama(x.harga, h) && kelompok_sama(&x.kelompok, &b.kode))
+            });
         }
         hasil.push(u);
     }
@@ -311,16 +318,21 @@ pub fn simpan(conn: &Connection, u: &Usulan) -> Result<(), String> {
 
 /// Seperti `simpan`, di dalam transaksi pemanggilnya.
 pub(super) fn simpan_dalam(tx: &Connection, u: &Usulan) -> Result<(), String> {
-    let jalankan = || -> Hasil<usize> {
-        let n = tx.execute(
+    let jalankan = || -> Hasil<bool> {
+        let Some((tahun, sudah_diajukan)) = tx
+            .query_row("SELECT tahun_anggaran_id, diajukan FROM usulan_shs WHERE id = ?1", [u.id], |r| {
+                Ok((r.get::<_, i64>(0)?, r.get::<_, bool>(1)?))
+            })
+            .optional()?
+        else {
+            return Ok(false);
+        };
+        tx.execute(
             "UPDATE usulan_shs SET nomor = ?2, judul = ?3, nama = ?4, jabatan = ?5, opd = ?6, singkatan = ?7, diajukan = ?8,
                     justifikasi = ?9, inflasi = ?10
              WHERE id = ?1",
             params![u.id, u.nomor, u.judul, u.nama, u.jabatan, u.opd, u.singkatan, u.diajukan, u.justifikasi, u.inflasi],
         )?;
-        if n == 0 {
-            return Ok(0);
-        }
         tx.execute("DELETE FROM usulan_shs_item WHERE usulan_id = ?1", [u.id])?;
         for (i, b) in u.baris.iter().enumerate() {
             tx.execute(
@@ -333,17 +345,21 @@ pub(super) fn simpan_dalam(tx: &Connection, u: &Usulan) -> Result<(), String> {
                 ],
             )?;
         }
-        sinkron(tx, tx.query_row("SELECT tahun_anggaran_id FROM usulan_shs WHERE id = ?1", [u.id], |r| r.get(0))?)?;
-        Ok(n)
+        sinkron(tx, tahun)?;
+        // Item bisa sudah tertaut ke kelompok lama walau SHS rencananya tidak berubah
+        if u.diajukan && !sudah_diajukan {
+            cocokkan_tahun(tx, tahun)?;
+        }
+        Ok(true)
     };
     match jalankan().map_err(|e| e.to_string())? {
-        0 => Err("Usulan ini sudah dihapus".into()),
-        _ => Ok(()),
+        false => Err("Usulan ini sudah dihapus".into()),
+        true => Ok(()),
     }
 }
 
 /// Harga di SHS resmi untuk item yang sedang diisi, yang mungkin belum tersimpan.
-pub fn cari_harga_resmi(conn: &Connection, tahun_id: i64, uraian: &str, spesifikasi: &str, satuan: &str) -> Hasil<Vec<f64>> {
+pub fn cari_harga_resmi(conn: &Connection, tahun_id: i64, uraian: &str, spesifikasi: &str, satuan: &str) -> Hasil<Vec<HargaResmi>> {
     Ok(harga_resmi(conn, tahun_id)?.remove(&kunci(uraian, spesifikasi, satuan)).unwrap_or_default())
 }
 
@@ -440,7 +456,7 @@ pub struct Calon {
     pub harga: f64,
     pub rekening: String,
     /// Harga di SHS resmi untuk item yang sama. Kosong berarti itemnya belum ada.
-    pub harga_resmi: Vec<f64>,
+    pub harga_resmi: Vec<HargaResmi>,
     /// Kode sub kegiatan yang memakainya
     pub sub: Vec<String>,
     pub sudah_diusulkan: bool,
@@ -470,7 +486,7 @@ pub fn calon(conn: &Connection, anggaran_id: i64) -> Hasil<DaftarCalon> {
     let mut letak = HashMap::<(Kunci, i64, String), usize>::new();
     let mut stmt = conn.prepare(&format!(
         "SELECT ri.uraian, COALESCE(ri.spesifikasi, ''), ri.satuan, COALESCE(ri.satuan2, ''),
-                COALESCE(ri.satuan3, ''), COALESCE(ri.satuan4, ''), ri.harga, r.kode, m.kode, s.harga, s.satuan
+                COALESCE(ri.satuan3, ''), COALESCE(ri.satuan4, ''), ri.harga, r.kode, m.kode, s.harga, s.satuan, COALESCE(s.kode_kelompok, '')
          FROM {ITEM_SAMPAI_SUB}
          JOIN master_sub_kegiatan m ON m.id = ask.master_sub_kegiatan_id
          LEFT JOIN shs s ON s.id = ri.shs_id AND s.sumber = 'resmi'
@@ -484,16 +500,17 @@ pub fn calon(conn: &Connection, anggaran_id: i64) -> Hasil<DaftarCalon> {
         let (tertaut, satuan_shs): (Option<f64>, Option<String>) = (r.get(9)?, r.get(10)?);
 
         // Harga satuan bisa menempel di koefisien mana pun, sama seperti saat mencocokkan SHS
-        let mut harga_resmi: Vec<f64> = tertaut.into_iter().collect();
+        let kelompok: String = r.get(11)?;
+        let mut harga_resmi: Vec<HargaResmi> = tertaut.into_iter().map(|harga| HargaResmi { harga, kelompok: kelompok.clone() }).collect();
         for i in 2..6 {
             let satuan: String = r.get(i)?;
-            harga_resmi.extend(resmi.get(&kunci(&uraian, &spesifikasi, &satuan)).into_iter().flatten());
+            harga_resmi.extend(resmi.get(&kunci(&uraian, &spesifikasi, &satuan)).into_iter().flatten().cloned());
         }
-        if harga_resmi.iter().any(|h| harga_sama(*h, harga)) {
+        if harga_resmi.iter().any(|h| harga_sama(h.harga, harga)) {
             continue;
         }
-        harga_resmi.sort_by(f64::total_cmp);
-        harga_resmi.dedup_by(|a, b| harga_sama(*a, *b));
+        harga_resmi.sort_by(|a, b| a.harga.total_cmp(&b.harga).then_with(|| a.kelompok.cmp(&b.kelompok)));
+        harga_resmi.dedup_by(|a, b| harga_sama(a.harga, b.harga) && a.kelompok == b.kelompok);
 
         let satuan = satuan_shs.map_or_else(|| r.get(2), Ok)?;
         let k = kunci(&uraian, &spesifikasi, &satuan);
@@ -583,7 +600,7 @@ mod tests {
         let d = calon(&conn, 1).unwrap();
         assert!(d.ada_resmi);
         let ringkas: Vec<_> =
-            d.calon.iter().map(|c| (c.uraian.as_str(), c.harga_resmi.clone(), c.sub.len(), c.sudah_diusulkan)).collect();
+            d.calon.iter().map(|c| (c.uraian.as_str(), c.harga_resmi.iter().map(|h| h.harga).collect::<Vec<_>>(), c.sub.len(), c.sudah_diusulkan)).collect();
         assert_eq!(ringkas, [("Iuran JKK", vec![4000.0], 1, false), ("Meja", vec![], 2, false)]);
 
         let id = buat(&conn, 1).unwrap();
@@ -693,6 +710,53 @@ mod tests {
         assert!(rencana().is_empty());
         // SHS rencana yang ditambah sendiri tetap ada
         assert_eq!(conn.query_row("SELECT COUNT(*) FROM shs WHERE id = 3", [], |r| r.get::<_, i64>(0)).unwrap(), 1);
+    }
+
+    /// JKK sudah terbit di kelompok .0033, tetapi diusulkan ulang di kelompok .0030.
+    #[test]
+    fn harga_resmi_di_kelompok_lain_tetap_diusulkan() {
+        let conn = db();
+        item(&conn, 1, Some(2), "Iuran JKK", "Orang / Bulan", 4000.0);
+        let tautan = || -> (Option<i64>, String, f64) {
+            conn.query_row(
+                "SELECT ri.shs_id, COALESCE(s.kode_kelompok, ''), ri.harga FROM rincian_item ri LEFT JOIN shs s ON s.id = ri.shs_id", [],
+                |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)),
+            )
+            .unwrap()
+        };
+        let id = buat(&conn, 1).unwrap();
+        let mut u = baca(&conn, id).unwrap().unwrap();
+        u.baris = vec![baris("8.1.02.02.01.0030", "Iuran JKK", "Orang / Bulan", 4000.0, "5.1.02.02.002.90001")];
+        simpan(&conn, &u).unwrap();
+        let b = semua(&conn, 1).unwrap().remove(0).baris.remove(0);
+        assert!(!b.sudah_resmi);
+        assert_eq!(b.harga_resmi, [HargaResmi { harga: 4000.0, kelompok: "8.1.02.02.01.0033".into() }]);
+        assert_eq!(tautan().0, Some(2));
+
+        // Setelah diajukan, item pindah dari kelompok lama ke SHS rencana di kelompok baru
+        u.diajukan = true;
+        simpan(&conn, &u).unwrap();
+        let (rencana, kelompok, harga) = tautan();
+        assert_eq!((kelompok.as_str(), harga), ("8.1.02.02.01.0030", 4000.0));
+        // Impor SHS berikutnya tidak menariknya kembali ke kelompok lama
+        cocokkan_tahun(&conn, 1).unwrap();
+        assert_eq!(tautan().0, rencana);
+
+        // Batal diajukan: kembali seperti semula
+        u.diajukan = false;
+        simpan(&conn, &u).unwrap();
+        assert_eq!(tautan().0, Some(2));
+
+        // Terbit resmi di kelompok yang benar, walau kelompok lama masih ada
+        conn.execute(
+            "INSERT INTO shs (id, tahun_anggaran_id, jenis, sumber, kode, kode_kelompok, uraian, satuan, harga)
+             VALUES (50, 1, 'SBU', 'resmi', 'd', '8.1.02.02.01.0030', 'Iuran JKK', 'Orang / Bulan', 4000)", [],
+        )
+        .unwrap();
+        u.diajukan = true;
+        simpan(&conn, &u).unwrap();
+        assert!(semua(&conn, 1).unwrap()[0].baris[0].sudah_resmi);
+        assert_eq!(tautan().0, Some(50));
     }
 
     #[test]

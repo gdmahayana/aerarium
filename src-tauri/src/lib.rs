@@ -302,6 +302,7 @@ fn get_daftar_kelompok_aset() -> &'static [commands::usulan_shs::KelompokAset] {
 #[tauri::command]
 fn get_usulan_shs(tahun_anggaran_id: i64) -> Result<Vec<commands::usulan_shs::Usulan>, String> {
     let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::usulan_shs::sinkron(&conn, tahun_anggaran_id).map_err(|e| e.to_string())?;
     commands::usulan_shs::semua(&conn, tahun_anggaran_id).map_err(|e| e.to_string())
 }
 
@@ -324,7 +325,7 @@ fn simpan_usulan_shs(usulan: commands::usulan_shs::Usulan) -> Result<(), String>
 }
 
 #[tauri::command]
-fn get_harga_resmi(tahun_anggaran_id: i64, uraian: String, spesifikasi: String, satuan: String) -> Result<Vec<f64>, String> {
+fn get_harga_resmi(tahun_anggaran_id: i64, uraian: String, spesifikasi: String, satuan: String) -> Result<Vec<commands::usulan_shs::HargaResmi>, String> {
     let conn = db::init_db().map_err(|e| e.to_string())?;
     commands::usulan_shs::cari_harga_resmi(&conn, tahun_anggaran_id, &uraian, &spesifikasi, &satuan).map_err(|e| e.to_string())
 }

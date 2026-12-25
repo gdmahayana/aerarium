@@ -275,7 +275,7 @@ Usulan SHS (menu Alat Bantu → Usulan SHS), satu usulan menjadi satu berkas Exc
 - Dasar harga tiap item: survei 3 penyedia, tarif dari peraturan, atau gelondongan. Tiga pertanyaan singkat membantu memilihnya
 - Hasil survei = rata-rata x pengali justifikasi x inflasi. Survei diekspor ke lembar Kertas Kerja, tarif dan gelondongan ke lembar Dasar Harga
 - Usulan yang sudah pernah dibuat bisa diimpor dari Excel berformat sama
-- Item yang harganya sudah terbit di SHS resmi ditandai. Rincian belanja tidak berubah
+- Item yang harganya sudah terbit di SHS resmi ditandai. Kalau terbitnya di kelompok aset lain, kelompok itu ditampilkan dan item tetap bisa diusulkan; setelah diajukan, item di rincian tertaut ke SHS rencana di kelompok yang diusulkan. Harga di rincian tidak berubah
 
 Belum ada:
 - Memasangkan item sendiri bila dugaan aplikasi keliru
