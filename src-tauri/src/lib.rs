@@ -355,6 +355,17 @@ fn cadangkan_data(output_path: String) -> Result<commands::cadangan::CadanganTer
 }
 
 #[tauri::command(async)]
+fn atur_cadangan_otomatis(folder: Option<String>) -> Result<(), String> {
+    commands::cadangan::atur_otomatis(&db::get_db_path(), folder)
+}
+
+#[tauri::command(async)]
+fn jalankan_cadangan_otomatis() -> Result<Option<commands::cadangan::Otomatis>, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::cadangan::jalankan_otomatis(&conn, &db::get_db_path())
+}
+
+#[tauri::command(async)]
 fn periksa_cadangan(file_path: String) -> Result<commands::cadangan::IsiData, String> {
     commands::cadangan::periksa(file_path.as_ref(), &db::get_db_path())
 }
@@ -1156,6 +1167,8 @@ pub fn run() {
             get_info_cadangan,
             get_cadangan_terakhir,
             cadangkan_data,
+            atur_cadangan_otomatis,
+            jalankan_cadangan_otomatis,
             periksa_cadangan,
             pulihkan_data,
             // Usulan SHS

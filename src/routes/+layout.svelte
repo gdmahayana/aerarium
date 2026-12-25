@@ -8,7 +8,7 @@
   import { afterNavigate, goto } from "$app/navigation";
   import BilahKerja from "$lib/components/BilahKerja.svelte";
   import { adaDpa, ujiCobaAktif, segarkanUjiCobaAktif } from "$lib/stores/ruang-kerja";
-  import { cadanganTerakhir, segarkanCadangan, umurCadangan } from "$lib/stores/cadangan";
+  import { cadanganOtomatis, cadanganTerakhir, jalankanCadanganOtomatis, segarkanCadangan, umurCadangan } from "$lib/stores/cadangan";
   import { invoke } from "@tauri-apps/api/core";
 
   let { children } = $props();
@@ -56,7 +56,11 @@
     // Halaman Tahun Anggaran memberi tahu bila daftar/tahun aktif berubah
     const segarkan = () => muatTahun();
     window.addEventListener("tahun-berubah", segarkan);
+    // Cadangan otomatis: saat dibuka, lalu tiap jam selama aplikasi tetap terbuka
+    const cadangkan = () => jalankanCadanganOtomatis().catch(console.error);
     segarkanCadangan().catch(console.error);
+    cadangkan();
+    setInterval(cadangkan, 3_600_000);
     try { dilipat = JSON.parse(localStorage.getItem("aerarium-menu-dilipat") ?? "null") ?? dilipat; } catch { /* pakai bawaan */ }
     const saved = localStorage.getItem("aerarium-theme") || "dark";
     theme = saved as "dark"|"light";
@@ -194,7 +198,8 @@
       <span>Cadangan data</span>
       {#if $cadanganTerakhir !== undefined}
         {@const umur = umurCadangan($cadanganTerakhir)}
-        <span class="umur-cadangan" class:perlu={umur.perlu}>{umur.teks}</span>
+        {@const gagal = !!$cadanganOtomatis?.gagal}
+        <span class="umur-cadangan" class:perlu={umur.perlu || gagal}>{gagal ? "gagal" : umur.teks}</span>
       {/if}
     </a>
 
@@ -232,7 +237,7 @@
 
 <style>
   .tautan-cadangan { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin: 0 8px 8px; }
-  .umur-cadangan { font-size: 11px; font-weight: 500; color: var(--text-3); }
+  .umur-cadangan { white-space: nowrap; font-size: 11px; font-weight: 500; color: var(--text-3); }
   /* Bilah samping gelap di kedua tema, jadi warnanya tidak ikut --warning tema terang */
   .umur-cadangan.perlu { color: #fbbf24; }
 </style>

@@ -1,6 +1,7 @@
 use rusqlite::{backup::{Backup, StepResult}, Connection, OpenFlags};
 use serde::{Deserialize, Serialize};
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, MutexGuard};
 
 use crate::db;
 
@@ -29,6 +30,18 @@ pub struct CadanganTerakhir {
     pub path: String,
 }
 
+/// Setelan cadangan harian, juga dicatat di luar database.
+#[derive(Debug, Clone, Default, Serialize, Deserialize, PartialEq)]
+pub struct Otomatis {
+    pub folder: String,
+    /// File yang terakhir ditulis oleh Aerarium di komputer ini
+    pub file: Option<String>,
+    /// Waktu ubah file database saat dicadangkan; berbeda berarti datanya sudah berubah
+    pub jejak: Option<u64>,
+    /// Sebab percobaan terakhir gagal, kosong kalau berhasil
+    pub gagal: Option<String>,
+}
+
 #[derive(Debug, Serialize)]
 pub struct SalinanOtomatis {
     pub path: String,
@@ -40,7 +53,6 @@ pub struct SalinanOtomatis {
 
 #[derive(Debug, Serialize)]
 pub struct InfoCadangan {
-    pub terakhir: Option<CadanganTerakhir>,
     pub isi: IsiData,
     pub salinan: Vec<SalinanOtomatis>,
 }
@@ -55,7 +67,6 @@ pub fn terakhir(db_path: &Path) -> Option<CadanganTerakhir> {
 
 pub fn info(conn: &Connection, db_path: &Path) -> Result<InfoCadangan, String> {
     Ok(InfoCadangan {
-        terakhir: terakhir(db_path),
         isi: isi_data(conn).map_err(|e| e.to_string())?,
         salinan: salinan_otomatis(conn, db_path)?,
     })
@@ -169,16 +180,28 @@ fn buka_baca(path: &Path) -> rusqlite::Result<Connection> {
 
 /// Simpan seluruh isi database ke satu file. File lama di `tujuan` baru diganti
 /// setelah salinan yang baru selesai ditulis dan terbukti bisa dibaca.
+///
+/// SQLite menulis di folder database dulu, baru filenya disalin ke tujuan, karena
+/// folder awan yang dipasang sebagai drive sering tidak mendukung penguncian SQLite.
 pub fn cadangkan(conn: &Connection, db_path: &Path, tujuan: &Path) -> Result<CadanganTerakhir, String> {
     if file_sama(tujuan, db_path) {
         return Err("Itu file data yang sedang dipakai Aerarium. Pilih nama atau folder lain.".into());
     }
+    // Cadangan otomatis dan tombol Cadangkan memakai file kerja yang sama
+    static KUNCI: Mutex<()> = Mutex::new(());
+    let _kunci = kunci(&KUNCI);
     let gagal = |e: &dyn std::fmt::Display| format!("Cadangan tidak tersimpan: {e}");
 
     let mut nama = tujuan.file_name().ok_or("Nama file cadangan kosong")?.to_os_string();
     nama.push(".sementara");
+    let lokal = Sementara::baru(db_path.with_file_name("cadangan-sementara.db"));
+    conn.execute("VACUUM INTO ?1", [lokal.0.to_string_lossy()]).map_err(|e| gagal(&e))?;
+    if !buka_baca(&lokal.0).is_ok_and(|c| utuh(&c)) {
+        return Err(gagal(&"data yang sekarang tidak bisa disalin dengan utuh."));
+    }
+    let isi = std::fs::read(&lokal.0).map_err(|e| gagal(&e))?;
     let sementara = Sementara::baru(tujuan.with_file_name(nama));
-    conn.execute("VACUUM INTO ?1", [sementara.0.to_string_lossy()]).map_err(|e| gagal(&e))?;
+    std::fs::write(&sementara.0, &isi).map_err(|e| gagal(&e))?;
 
     // Pastikan sudah sampai di flashdisk, bukan hanya di memori, sebelum dinyatakan berhasil
     std::fs::OpenOptions::new()
@@ -186,7 +209,7 @@ pub fn cadangkan(conn: &Connection, db_path: &Path, tujuan: &Path) -> Result<Cad
         .open(&sementara.0)
         .and_then(|f| f.sync_all())
         .map_err(|e| gagal(&e))?;
-    if !buka_baca(&sementara.0).is_ok_and(|c| utuh(&c)) {
+    if !std::fs::read(&sementara.0).is_ok_and(|b| b == isi) {
         return Err(gagal(&"file yang baru ditulis tidak bisa dibaca ulang. Coba simpan di tempat lain."));
     }
     std::fs::rename(&sementara.0, tujuan).map_err(|e| gagal(&e))?;
@@ -202,6 +225,130 @@ pub fn cadangkan(conn: &Connection, db_path: &Path, tujuan: &Path) -> Result<Cad
         std::fs::write(catatan(db_path), json).ok();
     }
     Ok(catat)
+}
+
+// ── Cadangan harian ──────────────────────────────────────────────────────────
+
+/// Banyaknya tanggal yang disimpan di folder cadangan harian
+const SIMPAN_HARI: usize = 30;
+const AWALAN_OTOMATIS: &str = "aerarium-otomatis-";
+static KUNCI_OTOMATIS: Mutex<()> = Mutex::new(());
+
+fn kunci(m: &Mutex<()>) -> MutexGuard<'_, ()> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn setelan(db_path: &Path) -> PathBuf {
+    db_path.with_file_name("cadangan-otomatis.json")
+}
+
+pub fn otomatis(db_path: &Path) -> Option<Otomatis> {
+    serde_json::from_slice(&std::fs::read(setelan(db_path)).ok()?).ok()
+}
+
+fn simpan_setelan(db_path: &Path, o: &Otomatis) -> Result<(), String> {
+    let json = serde_json::to_vec_pretty(o).map_err(|e| e.to_string())?;
+    std::fs::write(setelan(db_path), json).map_err(|e| format!("Setelan tidak tersimpan: {e}"))
+}
+
+/// Pilih folder cadangan harian, atau matikan dengan None. File yang sudah ada dibiarkan.
+pub fn atur_otomatis(db_path: &Path, folder: Option<String>) -> Result<(), String> {
+    let _kunci = kunci(&KUNCI_OTOMATIS);
+    match folder {
+        Some(folder) => simpan_setelan(db_path, &Otomatis { folder, ..Default::default() }),
+        None => match std::fs::remove_file(setelan(db_path)) {
+            Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(format!("Setelan tidak tersimpan: {e}")),
+            _ => Ok(()),
+        },
+    }
+}
+
+/// Perbarui cadangan hari ini kalau belum ada atau datanya sudah berubah. Dipanggil saat
+/// aplikasi dibuka dan berkala selama terbuka. Kegagalan dicatat di setelan, bukan
+/// dikembalikan sebagai galat, supaya tetap terlihat sampai cadangan berikutnya berhasil.
+pub fn jalankan_otomatis(conn: &Connection, db_path: &Path) -> Result<Option<Otomatis>, String> {
+    let _kunci = kunci(&KUNCI_OTOMATIS);
+    let Some(mut o) = otomatis(db_path) else { return Ok(None) };
+    let sebelum = o.clone();
+    o.gagal = perbarui_harian(conn, db_path, &mut o).err();
+    if o != sebelum {
+        simpan_setelan(db_path, &o)?;
+    }
+    Ok(Some(o))
+}
+
+fn perbarui_harian(conn: &Connection, db_path: &Path, o: &mut Otomatis) -> Result<(), String> {
+    let folder = PathBuf::from(&o.folder);
+    if !folder.is_dir() {
+        return Err("Folder cadangan otomatis tidak ditemukan. Sambungkan flashdisknya, atau pilih folder lain.".into());
+    }
+    // Aerarium yang baru dipasang masih kosong, tidak ada yang perlu dicadangkan
+    let ada_isi: bool = conn
+        .query_row("SELECT EXISTS (SELECT 1 FROM tahun_anggaran)", [], |r| r.get(0))
+        .map_err(|e| e.to_string())?;
+    if !ada_isi {
+        return Ok(());
+    }
+
+    let hari: String = conn
+        .query_row("SELECT date('now', 'localtime')", [], |r| r.get(0))
+        .map_err(|e| e.to_string())?;
+    // Dibaca sebelum menyalin: perubahan yang masuk di tengah penyalinan ikut yang berikutnya
+    let jejak = std::fs::metadata(db_path)
+        .and_then(|m| m.modified())
+        .ok()
+        .and_then(|w| w.duration_since(std::time::UNIX_EPOCH).ok())
+        .map(|d| d.as_micros() as u64);
+    let milik_sendiri = o.file.as_ref().map(PathBuf::from).filter(|f| {
+        f.parent() == Some(folder.as_path())
+            && f.is_file()
+            && f.file_name().and_then(|n| tanggal_otomatis(n.to_str()?).map(|t| t == hari)) == Some(true)
+    });
+    let tujuan = match milik_sendiri {
+        Some(_) if jejak.is_some() && jejak == o.jejak => return Ok(()),
+        Some(f) => f,
+        // File hari ini yang bukan tulisan komputer ini tidak pernah ditimpa. Kalau laptop
+        // diganti dan folder yang sama dipilih lagi, cadangan laptop lama tetap utuh.
+        None => (1..)
+            .map(|n| folder.join(match n {
+                1 => format!("{AWALAN_OTOMATIS}{hari}.db"),
+                n => format!("{AWALAN_OTOMATIS}{hari}-{n}.db"),
+            }))
+            .find(|p| !p.exists())
+            .ok_or("Nama file cadangan habis")?,
+    };
+    cadangkan(conn, db_path, &tujuan)?;
+    o.file = Some(tujuan.to_string_lossy().into_owned());
+    o.jejak = jejak;
+    hapus_yang_lama(&folder);
+    Ok(())
+}
+
+/// Tanggal dari nama file cadangan harian; None untuk file lain.
+fn tanggal_otomatis(nama: &str) -> Option<&str> {
+    let sisa = nama.strip_prefix(AWALAN_OTOMATIS)?.strip_suffix(".db")?;
+    let (tanggal, urut) = (sisa.get(..10)?, &sisa[10..]);
+    let pola = tanggal.bytes().enumerate().all(|(i, b)| match i {
+        4 | 7 => b == b'-',
+        _ => b.is_ascii_digit(),
+    });
+    let urut_sah = urut.is_empty()
+        || urut.strip_prefix('-').is_some_and(|u| !u.is_empty() && u.bytes().all(|b| b.is_ascii_digit()));
+    (pola && urut_sah).then_some(tanggal)
+}
+
+/// Sisakan cadangan harian dari 30 tanggal terakhir. File dengan nama lain tidak disentuh.
+fn hapus_yang_lama(folder: &Path) {
+    let Ok(isi) = std::fs::read_dir(folder) else { return };
+    let mut per_hari = std::collections::BTreeMap::<String, Vec<PathBuf>>::new();
+    for berkas in isi.flatten() {
+        if let Some(t) = berkas.file_name().to_str().and_then(tanggal_otomatis) {
+            per_hari.entry(t.to_string()).or_default().push(berkas.path());
+        }
+    }
+    for path in per_hari.into_values().rev().skip(SIMPAN_HARI).flatten() {
+        std::fs::remove_file(path).ok();
+    }
 }
 
 /// Salin cadangan ke folder database lalu bawa ke skema terbaru, tanpa menyentuh

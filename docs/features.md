@@ -280,6 +280,9 @@ Status: ✅
 
 - Cadangan data (kiri bawah) menyimpan seluruh database ke satu file di folder pilihan
   operator, dan menampilkan umur cadangan terakhir. Setelah 7 hari penandanya berwarna kuning
+- Otomatis tiap hari ke folder pilihan: satu file per tanggal, dibuat saat aplikasi dibuka dan
+  diperbarui tiap jam kalau ada perubahan. Disimpan 30 tanggal terakhir. File hari yang sama
+  dari komputer lain tidak ditimpa, dan kegagalan tampil di bilah samping
 - File lama baru diganti setelah file yang baru terbukti bisa dibaca
 - Sebelum memulihkan, isi cadangan dan isi sekarang ditampilkan bersebelahan. Cadangan dari
   versi lama disesuaikan dulu; cadangan dari versi yang lebih baru ditolak
