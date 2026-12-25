@@ -8,7 +8,7 @@
   import { tulisAngka } from "$lib/angka";
   import { muatPilihanSumber, type PilihanSumber } from "$lib/sumber";
   import {
-    cocokkanSipd, isianWaktu, tulisSelisih as selisih,
+    cocokkanSipd, isianWaktu, tulisSelisih as selisih, tulisWaktu,
     type HasilSipd as Hasil, type ItemSipd as Item, type SisiSipd as Sisi, type StatusSipd as Status, type SubSipd as Sub,
   } from "$lib/sipd";
   import Modal from "$lib/components/Modal.svelte";
@@ -116,10 +116,6 @@
     } catch (e) {
       toast.error(String(e));
     }
-  }
-
-  function tulisWaktu(s: string) {
-    return new Date(s).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" });
   }
 
   // ─── Tampilan

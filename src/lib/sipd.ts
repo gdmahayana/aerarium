@@ -60,6 +60,11 @@ export function isianWaktu(ms: number) {
   return new Date(ms - new Date(ms).getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
 }
 
+/** Waktu ekspor yang tersimpan, untuk dibaca orang. */
+export function tulisWaktu(s: string) {
+  return new Date(s).toLocaleString("id-ID", { dateStyle: "medium", timeStyle: "short" });
+}
+
 /** Pengaruh item ini terhadap total rincian di SIPD bila sudah diketik. */
 export const pengaruh = (i: ItemSipd) => (i.rencana?.total ?? 0) - (i.sipd?.total ?? 0);
 
