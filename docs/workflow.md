@@ -1,137 +1,87 @@
-# Workflow Pengembangan Aerarium
+# Pengembangan Aerarium
 
-## Git Workflow
+## Menyiapkan
 
-### Branch Strategy
-
-main → kode stabil, siap release
-dev → development aktif
-feat/xxx → fitur baru
-fix/xxx → bugfix
-docs/xxx → dokumentasi
-refactor/xxx → refactoring
-
-
-### Alur Kerja
-
-feat/nama-fitur → dev → main
-
-
-- Semua development di branch feat/, fix/, docs/, refactor/
-- Merge ke dev setelah selesai dan tested
-- Merge ke main hanya saat siap release dengan semver tag
-- Tidak ada commit langsung ke main
-
-### Commit Convention
-
-Menggunakan Conventional Commits (conventionalcommits.org):
-
-feat: tambah import SSH dari Excel
-fix: perbaiki kalkulasi total pagu
-docs: update README instalasi
-refactor: reorganisasi struktur database
-chore: update dependensi Tauri
-test: tambah unit test kalkulasi pagu
-
-
-### Versioning
-
-Menggunakan Semantic Versioning (semver.org):
-
-v0.1.0 → MVP pertama
-v0.2.0 → fitur baru signifikan
-v0.1.1 → bugfix minor
-v1.0.0 → self-hosting dan kolaborasi
-
-
-## Repository
-
-- **Primary:** https://github.com/gdmahayana/aerarium
-- **Mirror:** git.gdmahayana.my.id (Gitea, private, auto-sync dari GitHub)
-
-Gitea sync otomatis dari GitHub — tidak perlu push manual ke dua remote.
-
-## Setup Development
-
-### Prasyarat
-
-- Arch Linux (atau distro lain)
-- Rust via rustup (yay -S rustup)
-- Node.js via fnm
-- pnpm
-- Git
-- VSCodium
-
-### Dependensi Sistem (Arch Linux)
+Prasyarat dan cara menjalankan ada di [README](../README.md#menjalankan). Dependensi sistem di Arch Linux:
 
 ```bash
-sudo pacman -S webkit2gtk-4.1 base-devel curl wget file openssl \
-  appmenu-gtk-module gtk3 libappindicator-gtk3 librsvg libvips
+sudo pacman -S --needed webkit2gtk-4.1 base-devel curl wget file openssl \
+  appmenu-gtk-module gtk3 libappindicator-gtk3 librsvg
 ```
 
-### Clone dan Setup
+Untuk distro lain, lihat [Prerequisites Tauri](https://v2.tauri.app/start/prerequisites/).
+
+### Mencoba tanpa menyentuh data kerja
+
+Di Linux, arahkan folder data ke tempat lain:
 
 ```bash
-git clone git@github.com:gdmahayana/aerarium.git
-cd aerarium
-pnpm install
+env XDG_DATA_HOME=/tmp/aerarium-uji pnpm tauri dev
 ```
 
-### Development
+## Memeriksa perubahan
 
 ```bash
-pnpm tauri dev
+cargo test --manifest-path src-tauri/Cargo.toml   # tes logika dan migrasi
+pnpm check                                        # tipe TypeScript dan Svelte
+pnpm build                                        # build tampilan
 ```
 
-### Build
+`pnpm check` masih melaporkan 2 galat lama di `src/routes/dokumen/[id]/sipd/+page.svelte`, halaman model lama yang tidak lagi ditautkan. Pastikan tidak ada galat baru.
 
-```bash
-pnpm tauri build
-```
+Perubahan tampilan perlu dicoba di aplikasi aslinya (`pnpm tauri dev`), di tema terang dan gelap. Ukuran jendela terkecil adalah 1100 x 680.
 
-### Cek Backend Saja
+## Branch
 
-```bash
-cargo build --manifest-path src-tauri/Cargo.toml
-```
-
-## Struktur Dokumentasi
-
-Dokumentasi disimpan di folder docs/ dalam repo:
-
-| File | Isi |
+| Branch | Isi |
 |---|---|
-| architecture.md | Filosofi, stack, arsitektur, roadmap |
-| database.md | Schema, konsep database, relasi |
-| features.md | Fitur, status, roadmap detail |
-| workflow.md | Git workflow, setup, konvensi |
+| `main` | Versi stabil |
+| `dev` | Pengembangan. Pull request ditujukan ke sini |
+| `feat/`, `fix/`, `docs/`, `refactor/` | Satu perubahan, digabung ke `dev` |
 
-Jika konteks hilang, minta file docs/ yang relevan untuk melanjutkan.
+Nomor versi mengikuti [Semantic Versioning](https://semver.org/).
 
-## Konvensi Kode
+## Commit
 
-### Rust (Backend)
-- Gunakan snake_case untuk nama fungsi dan variabel
-- Struct menggunakan PascalCase
-- Error handling wajib — tidak boleh unwrap() di production code
-- Logika bisnis di domain layer, bukan di commands
+Pesan commit mengikuti [Conventional Commits](https://www.conventionalcommits.org/) dalam bahasa Indonesia:
 
-### Svelte + TypeScript (Frontend)
-- Komponen menggunakan PascalCase
-- Store menggunakan camelCase dengan suffix Store
-- Semua props harus punya tipe TypeScript
-- Tidak ada logika bisnis di frontend — semua lewat Tauri commands
+```
+feat: tambah impor SHS dari Excel
+fix: perbaiki jumlah pagu per kegiatan
+docs: perbarui README
+refactor: pisahkan pencarian SHS
+test: tambah tes migrasi
+```
+
+## Konvensi kode
+
+### Umum
+
+- Nama di kode dan teks di aplikasi memakai bahasa Indonesia.
+- Istilah di layar mengikuti istilah penganggaran dan SIPD.
+- Aturan yang berasal dari peraturan ditulis bersama sumbernya: nomor peraturan dan halamannya.
+
+### Rust
+
+- Logika bisnis ada di `src-tauri/src/commands`. Perintah Tauri di `lib.rs` hanya membuka database dan memanggilnya.
+- Perintah baru didaftarkan di `invoke_handler` pada `lib.rs`.
+- Galat dikembalikan sebagai `Result` dengan pesan yang bisa dipahami perencana. `unwrap()` hanya untuk tes.
+- Nilai SQL selalu lewat parameter.
+- Perubahan ke beberapa tabel memakai transaksi. Fungsi yang membaca lalu menulis memakai transaksi `Immediate`.
+
+### Svelte
+
+- Memakai Svelte 5 runes dan TypeScript.
+- Pesan ke pengguna lewat `toast` dan `tanya` (`src/lib/stores`), bukan `alert()` atau `confirm()`.
+- Nominal ditampilkan lengkap, misalnya Rp 1.200.000.000.
+- Daftar sub kegiatan selalu memuat program dan kegiatannya, lewat `KepalaKegiatan.svelte` atau `JalurKegiatan.svelte`.
+- Halaman kerja menampilkan spesifikasi, kode, dan catatan langsung di baris. Menu ⋯ hanya untuk tindakan yang jarang dipakai.
+- Tautan kembali (←) hanya ada di halaman yang tidak punya menu sendiri.
 
 ### Database
-- Semua query menggunakan prepared statements
-- Transaksi untuk operasi yang melibatkan lebih dari satu tabel
-- Foreign key selalu aktif (PRAGMA foreign_keys = ON)
-- Migrasi schema dicatat di tabel migrasi
 
-## Catatan Penting
+Cara menambah migrasi ada di [Database](database.md#menambah-perubahan-skema).
 
-- Aerarium bukan pengganti SIPD
-- Status dokumen internal Aerarium tidak sama dengan status penetapan resmi
-- Logika bisnis penting dijalankan di backend Rust, bukan frontend
-- Realisasi tidak boleh dihapus karena perubahan pagu
-- Bagian yang belum terealisasi tetap bisa disesuaikan
+## Data uji
+
+Repositori ini terbuka untuk umum. Pakai data karangan di tes, tangkapan layar, issue, dan pull request. Jangan menyertakan RKA, DPA, LPJ, data pegawai, atau file `aerarium.db` yang asli.
