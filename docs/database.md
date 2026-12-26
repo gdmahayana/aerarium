@@ -1,240 +1,114 @@
 # Database Aerarium
 
-## Konsep Inti
+Seluruh data ada di satu file SQLite. Definisi lengkap tiap tabel, beserta alasan di baliknya, ada di
+[`src-tauri/src/db/schema.rs`](../src-tauri/src/db/schema.rs). Dokumen ini adalah petanya.
 
-Aerarium mengadopsi konsep version control (Git) dan accounting systems
-untuk pengelolaan dokumen anggaran OPD. Pendekatan hybrid digunakan:
-tabel utama menyimpan kondisi terkini, jejak_rekam menyimpan peristiwa
-penting secara append-only, snapshot menyimpan kondisi dokumen saat
-ditetapkan.
+## Lokasi
 
-## Padanan Istilah
+| Sistem | Lokasi |
+|---|---|
+| Linux | `~/.local/share/aerarium/aerarium.db` |
+| Windows | `C:\Users\<user>\AppData\Roaming\aerarium\aerarium.db` |
+| macOS | `~/Library/Application Support/aerarium/aerarium.db` |
 
-| Konsep Git | Istilah Aerarium | Keterangan |
-|---|---|---|
-| commit | rekam | Simpan perubahan dengan pesan |
-| branch | tahap | RKA-SKPD, DPA-SKPD, DPPA-SKPD |
-| merge | tetapkan | Dokumen disahkan/final |
-| tag/release | dokumen final | Salinan saat dokumen dikunci |
-| diff | perbandingan | Selisih antar versi dokumen |
-| log | riwayat | jejak_rekam — audit trail |
-| snapshot | salinan final | State dokumen saat ditetapkan |
-| conflict | benturan | Benturan rencana vs realisasi |
-| lock | kunci | Bagian yang sudah ada realisasi |
-| stash | rencana sementara | Simulasi belum resmi |
-| parent | asal | DPA-SKPD berasal dari RKA-SKPD |
+Di Linux, `XDG_DATA_HOME` mengganti folder dasarnya. Ini berguna untuk mencoba aplikasi tanpa menyentuh data kerja; lihat [Pengembangan](workflow.md#mencoba-tanpa-menyentuh-data-kerja).
 
-## Prinsip Desain
+File ini memuat isi anggaran. Jangan mengunggahnya ke repositori atau issue.
 
-1. **Jejak Rekam (Event Sourcing Hybrid)** — tabel utama menyimpan
-   kondisi terkini, jejak_rekam append-only untuk audit trail.
+## Tabel
 
-2. **Catatan Permanen (Immutable Records)** — bagian yang sudah
-   terealisasi tidak bisa diubah. Bagian belum terealisasi tetap
-   bisa disesuaikan melalui mekanisme perubahan yang sah.
+### Anggaran
 
-3. **Salinan Final (Snapshot)** — saat dokumen ditetapkan, seluruh
-   state disimpan permanen.
+| Tabel | Isi |
+|---|---|
+| `tahun_anggaran` | Daftar tahun dan tahun yang aktif |
+| `anggaran` | Satu baris per tahun: tahap, uji coba yang sedang dimuat, dan pilihan ancer-ancer |
+| `surat_edaran` | Surat Edaran yang menjadi acuan tag RKA |
+| `anggaran_sub_kegiatan` | Sub kegiatan yang dipakai di satu anggaran, beserta pagu dan targetnya |
+| `rincian_rekening` | Rekening belanja di satu sub kegiatan |
+| `rincian_pengelompokan` | Pengelompokan `[#]`, jenisnya, dan sumber dananya |
+| `rincian_keterangan` | Keterangan `[-]` |
+| `rincian_item` | Item: koefisien 1 sampai 4, harga, PPN, tautan SHS, dan realisasi |
 
-4. **Salinan Penuh (Full Copy)** — saat RKA-SKPD baru dibuat,
-   seluruh rincian disalin dari versi sebelumnya.
+`anggaran_sub_kegiatan` dan `rincian_*` adalah ruang kerja. Isinya milik anggaran utama atau satu uji coba, sesuai `anggaran.uji_coba_aktif_id`. Selama uji coba dimuat, isi anggaran utama disimpan di `anggaran.isi_utama_json`.
 
-5. **Migrasi Schema** — database harus bisa diupgrade tanpa
-   kehilangan data. Versi schema dicatat di tabel migrasi.
+### Rekam, uji coba, dan tag
 
-## State Machine Dokumen
+| Tabel | Isi |
+|---|---|
+| `rekam` | Isi lengkap anggaran pada satu saat (JSON) beserta jumlahnya |
+| `uji_coba` | Isi tiap uji coba, dan isi anggaran utama saat uji coba dibuat (`dasar_json`) |
+| `penetapan` | Tag resmi: jenis, dasar hukum, rekam yang ditandai, dan persetujuan pergeseran |
+| `jejak_rekam` | Catatan pembuatan tag dan perbaikan dasar hukumnya |
 
-draft → konsep → ditetapkan → dikunci → diarsipkan
+### Katalog dan harga
 
+| Tabel | Isi |
+|---|---|
+| `master_program`, `master_kegiatan`, `master_sub_kegiatan` | Nomenklatur, tidak terikat tahun |
+| `rekening` | Kode dan nama rekening |
+| `sumber_dana` | Sumber dana per tahun |
+| `shs`, `shs_rekening` | Standar harga rencana dan resmi, dan rekening tiap item |
+| `kode_barang` | Nama kelompok barang |
+| `bidang`, `sub_kegiatan_bidang` | Tag bidang dan sub kegiatan yang dipegangnya |
 
-## Siklus Dokumen
+### Alat bantu penyusunan
 
-SE v1 → RKA-SKPD v1 (konsep) ──┐
-SE v2 → RKA-SKPD v2 (konsep) ──┤ versi lama otomatis dikunci
-SE v3 → RKA-SKPD v3 (konsep) ──┘
-↓ ditetapkan
-DPA-SKPD (asal: RKA-SKPD v3)
-↓ dikunci
-SE Perubahan v1 → RKA-SKPD Perubahan v1 ──┐
-SE Perubahan v2 → RKA-SKPD Perubahan v2 ──┘
-↓ ditetapkan
-DPPA-SKPD (asal: RKA-SKPD Perubahan v2)
+| Tabel | Isi |
+|---|---|
+| `ancer_ancer`, `ancer_ancer_item`, `ancer_ancer_sub` | Ancer-ancer pagu, item yang memakainya, dan sub kegiatan yang terkena |
+| `hitungan_gaji` | Isian Gaji & TPP: jumlah per rekening, tanpa data pegawai |
+| `usulan_shs`, `usulan_shs_item` | Usulan SHS dan itemnya |
+| `prakiraan_maju`, `prakiraan_maju_sub` | Persen kenaikan dan angka pengganti per sub kegiatan |
 
+### Pencocokan dengan SIPD
 
-### Aturan Siklus
-- Setiap RKA-SKPD baru dipicu oleh SE resmi
-- Saat vN dibuat, v(N-1) otomatis dikunci
-- Hanya versi terakhir yang bisa ditetapkan
-- Realisasi tidak mengunci seluruh kegiatan, hanya bagian terealisasi
+| Tabel | Isi |
+|---|---|
+| `unggahan_sipd` | Isi sub kegiatan menurut ekspor SIPD, terpisah dari rencana |
+| `centang_sipd` | Item yang sudah diketik di SIPD |
+| `anggap_sama` | Perbedaan kecil yang dianggap sama |
 
-## Lokasi Database
+Kunci `centang_sipd` dan `anggap_sama` memuat nilainya, bukan id item. Tandanya gugur sendiri begitu nilainya berubah.
 
-- **Linux:** ~/.local/share/aerarium/aerarium.db
-- **Windows:** C:/Users/<user>/AppData/Roaming/aerarium/aerarium.db
-- **macOS:** ~/Library/Application Support/aerarium/aerarium.db
+### Pelaksanaan
 
-## Schema
+| Tabel | Isi |
+|---|---|
+| `anggaran_kas`, `anggaran_kas_item` | Rencana per bulan: nominal per rekening dan volume per item |
+| `anggaran_kas_catatan` | Anggaran kas yang sudah disampaikan ke Kuasa BUD |
+| `realisasi_rekening` | Realisasi per rekening per bulan dari LPJ SIPD |
+| `kebutuhan_rekening` | Kebutuhan setahun yang ditulis sendiri untuk penjagaan kredit |
+| `realisasi_volume` | Realisasi fisik per item per bulan |
+| `cara_fisik` | Metode realisasi fisik yang diganti dari bawaannya |
 
-### migrasi
-Mencatat versi schema database untuk keperluan upgrade.
+### Lainnya
 
-| Kolom | Tipe | Keterangan |
-|---|---|---|
-| id | INTEGER | Primary key |
-| versi | INTEGER | Nomor versi schema |
-| deskripsi | TEXT | Deskripsi perubahan |
-| diterapkan_at | TEXT | Waktu migrasi |
+| Tabel | Isi |
+|---|---|
+| `pengaturan` | Pilihan yang berlaku untuk seluruh aplikasi |
+| `migrasi` | Versi skema yang sudah diterapkan |
+| `arsip_dokumen` | Salinan dokumen dari model lama (v0.4.x), dibuat migrasi 10 |
 
-### tahun_anggaran
+## Yang tidak bisa diubah
 
-| Kolom | Tipe | Keterangan |
-|---|---|---|
-| id | INTEGER | Primary key |
-| tahun | INTEGER | Tahun anggaran (unik) |
-| aktif | INTEGER | 1 = aktif |
-| created_at | TEXT | Waktu dibuat |
+Trigger SQLite menolak perubahan berikut:
 
-### dokumen
-Setiap tahap anggaran adalah satu dokumen. RKA-SKPD dan
-RKA-SKPD Perubahan bisa banyak versi, masing-masing dipicu SE resmi.
+- Isi `rekam`. Rekam yang belum diberi tag masih bisa dihapus.
+- Isi `penetapan`, termasuk menghapusnya. Yang bisa diperbaiki hanya dasar hukumnya.
+- `anggaran_kas_catatan`, diubah maupun dihapus.
 
-| Kolom | Tipe | Keterangan |
-|---|---|---|
-| id | INTEGER | Primary key |
-| tahun_anggaran_id | INTEGER | FK tahun_anggaran |
-| jenis | TEXT | RKA-SKPD / DPA-SKPD / RKA-SKPD Perubahan / DPPA-SKPD |
-| versi | INTEGER | Urutan SE (1, 2, 3...) |
-| nomor_se | TEXT | Nomor SE pemicu |
-| tanggal_se | TEXT | Tanggal SE |
-| status | TEXT | draft / konsep / ditetapkan / dikunci / diarsipkan |
-| asal_id | INTEGER | FK dokumen asal (nullable) |
-| catatan | TEXT | Keterangan |
-| ditetapkan_at | TEXT | Waktu ditetapkan |
-| created_at | TEXT | Waktu dibuat |
+## Migrasi
 
-### salinan_final
-Salinan lengkap state dokumen saat ditetapkan — tidak bisa diubah.
+Daftar migrasi ada di [`src-tauri/src/db/migrasi.rs`](../src-tauri/src/db/migrasi.rs). Saat aplikasi dibuka:
 
-| Kolom | Tipe | Keterangan |
-|---|---|---|
-| id | INTEGER | Primary key |
-| dokumen_id | INTEGER | FK dokumen (unik) |
-| label | TEXT | Misal: DPA-SKPD 2025 Final |
-| catatan | TEXT | Keterangan tambahan |
-| data_json | TEXT | Seluruh state dokumen (JSON) |
-| created_at | TEXT | Waktu dibuat |
+1. Database baru langsung dibuat dengan skema terbaru.
+2. Database lama disalin dulu ke `aerarium.db.bak-v<versi>` di folder yang sama, lalu dimigrasikan bertahap.
+3. Tiap migrasi berjalan dalam satu transaksi. Bila gagal atau merusak relasi data, migrasi itu dibatalkan.
 
-### kegiatan
+### Menambah perubahan skema
 
-| Kolom | Tipe | Keterangan |
-|---|---|---|
-| id | INTEGER | Primary key |
-| dokumen_id | INTEGER | FK dokumen |
-| kode | TEXT | Kode kegiatan |
-| uraian | TEXT | Nama kegiatan |
-| pagu | REAL | Pagu anggaran |
-| created_at | TEXT | Waktu dibuat |
-
-### sub_kegiatan
-
-| Kolom | Tipe | Keterangan |
-|---|---|---|
-| id | INTEGER | Primary key |
-| kegiatan_id | INTEGER | FK kegiatan |
-| kode | TEXT | Kode sub kegiatan |
-| uraian | TEXT | Nama sub kegiatan |
-| pagu | REAL | Pagu sub kegiatan |
-| created_at | TEXT | Waktu dibuat |
-
-### rincian
-
-| Kolom | Tipe | Keterangan |
-|---|---|---|
-| id | INTEGER | Primary key |
-| sub_kegiatan_id | INTEGER | FK sub kegiatan |
-| ssh_id | INTEGER | FK SSH (nullable) |
-| rekening_id | INTEGER | FK rekening |
-| uraian | TEXT | Nama item belanja |
-| volume | REAL | Volume/jumlah |
-| satuan | TEXT | Satuan |
-| harga | REAL | Harga satuan |
-| realisasi | REAL | Jumlah yang sudah direalisasi |
-| dikunci | INTEGER | 1 = bagian terealisasi, tidak bisa diubah |
-| created_at | TEXT | Waktu dibuat |
-
-### jejak_rekam
-Setiap perubahan penting tercatat — append-only, tidak bisa dihapus.
-
-| Kolom | Tipe | Keterangan |
-|---|---|---|
-| id | INTEGER | Primary key |
-| dokumen_id | INTEGER | FK dokumen |
-| entitas | TEXT | rincian / kegiatan / sub_kegiatan / dokumen |
-| entitas_id | INTEGER | ID entitas yang berubah |
-| aksi | TEXT | tambah / ubah / hapus / kunci / tetapkan |
-| nilai_lama | TEXT | State sebelum (JSON) |
-| nilai_baru | TEXT | State sesudah (JSON) |
-| pesan | TEXT | Pesan rekaman |
-| tingkat | TEXT | info / warning / critical (untuk benturan) |
-| created_at | TEXT | Waktu rekaman |
-
-### rencana_sementara
-Simulasi potong/tambah/geser yang belum resmi direkam ke dokumen.
-
-| Kolom | Tipe | Keterangan |
-|---|---|---|
-| id | INTEGER | Primary key |
-| dokumen_id | INTEGER | FK dokumen aktif |
-| label | TEXT | Nama simulasi |
-| data_json | TEXT | Seluruh simulasi (JSON) |
-| created_at | TEXT | Waktu dibuat |
-
-### ssh
-Database harga SSH/SHBJ per tahun anggaran.
-
-| Kolom | Tipe | Keterangan |
-|---|---|---|
-| id | INTEGER | Primary key |
-| tahun_anggaran_id | INTEGER | FK tahun_anggaran |
-| kode | TEXT | Kode item |
-| uraian | TEXT | Nama item |
-| satuan | TEXT | Satuan |
-| harga | REAL | Harga satuan |
-| created_at | TEXT | Waktu dibuat |
-
-### rekening
-
-| Kolom | Tipe | Keterangan |
-|---|---|---|
-| id | INTEGER | Primary key |
-| kode | TEXT | Kode rekening (unik) |
-| uraian | TEXT | Uraian rekening |
-| level | INTEGER | Level hierarki |
-
-Katalog bawaan ada di `src-tauri/src/data/rekening.csv`. Nama per tingkat diambil dari
-RKA 2027 cetakan SIPD-RI, ditambah nama umum akun, kelompok, dan jenis. Rekening yang
-belum bernama (uraiannya sama dengan kodenya) diberi nama otomatis bila ada di katalog.
-
-## Fitur Perbandingan (Diff)
-Tidak memerlukan tabel tambahan — dihitung on-the-fly karena
-setiap dokumen menyimpan salinan penuh rinciannya.
-
-Skenario perbandingan:
-- RKA-SKPD v1 vs v2 — perubahan antar SE
-- RKA-SKPD v3 vs DPA-SKPD — kesesuaian DPA dengan RKA final
-- DPA-SKPD vs RKA-SKPD Perubahan — perubahan di siklus perubahan
-- RKA-SKPD Perubahan vs DPPA-SKPD — kesesuaian DPPA dengan RKA final
-
-## Relasi
-
-tahun_anggaran (1) ──── (N) dokumen
-tahun_anggaran (1) ──── (N) ssh
-dokumen (1) ──── (N) kegiatan
-dokumen (1) ──── (1) salinan_final
-dokumen (1) ──── (N) jejak_rekam
-dokumen (1) ──── (N) rencana_sementara
-dokumen (0/1) ── asal ── (N) dokumen
-kegiatan (1) ──── (N) sub_kegiatan
-sub_kegiatan (1) ──── (N) rincian
-rincian (0/1) ──── ssh
-rincian (1) ──── rekening
+1. Ubah `schema.rs`, yang selalu memuat skema terbaru.
+2. Tambahkan entri di `DAFTAR` pada `migrasi.rs`, lalu naikkan `VERSI_TERBARU`. Tabel yang sepenuhnya baru cukup memakai langkah kosong, karena `schema.rs` dijalankan setelah migrasi.
+3. Tulis tes untuk database lama di `src-tauri/src/db/tests*.rs`.
+4. Jangan mengubah migrasi yang sudah digabung.
