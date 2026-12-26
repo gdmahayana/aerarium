@@ -1,5 +1,4 @@
 <script lang="ts">
-  import TabPengaturan from "$lib/components/TabPengaturan.svelte";
   import { onMount } from "svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { toast } from "$lib/stores/toast";
@@ -144,7 +143,10 @@
   <p class="redup" style="margin-top:8px;">{angka(isi.jumlah_rekam)} rekam · {angka(isi.jumlah_shs)} SHS</p>
 {/snippet}
 
-<TabPengaturan />
+<div class="page-header">
+  <h2>Cadangan Data</h2>
+  <p>Satu file cadangan memuat semuanya: seluruh tahun, rincian, rekam, uji coba, tag, dan SHS.</p>
+</div>
 
 {#if galat}
   <div class="card" style="padding:16px 20px; border-color:var(--danger); font-size:13px;">Data tidak bisa dibaca: {galat}</div>

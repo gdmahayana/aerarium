@@ -1,5 +1,5 @@
 <script lang="ts">
-  import TabHarga from "$lib/components/TabHarga.svelte";
+  import TabShs from "$lib/components/TabShs.svelte";
   import { page } from "$app/stores";
   import DaftarSatuan from "$lib/components/DaftarSatuan.svelte";
   import Modal from "$lib/components/Modal.svelte";
@@ -300,7 +300,7 @@
       </div>
 </Modal>
 
-<TabHarga />
+<TabShs />
 
 
 {#if loading}

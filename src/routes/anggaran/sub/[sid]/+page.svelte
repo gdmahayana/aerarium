@@ -158,16 +158,9 @@
   /** Rekening yang isinya sedang diringkas */
   let tutup = $state<Record<number, boolean>>({});
   let semuaTutup = $derived(rekeningList.length > 0 && rekeningList.every(r => tutup[r.id]));
-  /** Item yang spesifikasi, kode, dan tombolnya sedang ditampilkan */
-  let detail = $state<Record<number, boolean>>({});
   let semuaItem = $derived(rekeningList.flatMap(rek => rek.pengelompokanList.flatMap(p => p.keteranganList.flatMap(k => k.items.map(item => ({ item, rek }))))));
-  let semuaDetail = $derived(semuaItem.length > 0 && semuaItem.every(({ item }) => detail[item.id]));
   let perluDilihat = $derived(semuaItem.filter(({ item, rek }) => catatanShs(item, rek)));
-  /** Sumber dana cukup disebut sekali di atas bila semua pengelompokan memakai yang sama */
-  let danaBersama = $derived.by(() => {
-    const nama = new Set(rekeningList.flatMap(r => r.pengelompokanList.map(p => p.sumber_dana_nama)));
-    return nama.size === 1 ? [...nama][0] : null;
-  });
+  let dilihat = 0;
   let total = $derived(totalSemua());
   let lebih = $derived(total > paguSub + 0.5);
   // Realisasi berjalan sejak DPA ditetapkan, bukan baru di tahap perubahan
@@ -234,15 +227,11 @@
     return null;
   }
 
-  /** Keterangan tunggal yang namanya sama dengan pengelompokannya digabung ke satu baris */
-  const satuBaris = (pg: RincianPengelompokan) =>
-    pg.keteranganList.length === 1 && pg.keteranganList[0].label.trim().toLowerCase() === pg.label.trim().toLowerCase();
-
+  /** Tiap klik menuju item berikutnya yang perlu diperiksa */
   async function bukaPerluDilihat() {
     tutup = {};
-    for (const { item } of perluDilihat) detail[item.id] = true;
     await tick();
-    document.getElementById(`item-${perluDilihat[0]?.item.id}`)?.scrollIntoView({ block: "center" });
+    document.getElementById(`item-${perluDilihat[dilihat++ % perluDilihat.length].item.id}`)?.scrollIntoView({ block: "center" });
   }
 
   function totalSemua() {
@@ -323,7 +312,7 @@
       showFormRekening = showFormPg = showFormKet = false;
       editRealisasiId = editPgId = null;
       tutup = {};
-      detail = {};
+      dilihat = 0;
       daftarSub.terakhir = id;
       Promise.all([muat(), muatInfo()])
         .catch(e => toast.error(String(e)))
@@ -788,13 +777,11 @@
     </div>
     <div class="batang"><div class:lebih style="width:{paguSub > 0 ? Math.min(100, total / paguSub * 100) : 0}%;"></div></div>
   </div>
-  <MenuTombol label="Buka di">
-    <a href="/anggaran/sub/{subId}/sipd" class="pilihan-menu">Lihat untuk SIPD</a>
-    {#if namaSub}<a href="/anggaran/kas?sub={namaSub.kode}" class="pilihan-menu">Anggaran kas</a>{/if}
-    {#if rekeningList.some(r => r.gaji) || /\bgaji\b/i.test(namaSub?.uraian ?? "")}
-      <a href="/alat/gaji?sub={subId}" class="pilihan-menu">Hitung gaji</a>
-    {/if}
-  </MenuTombol>
+  <div class="pintas">
+    {#if rekeningList.some(r => r.gaji) || /\bgaji\b/i.test(namaSub?.uraian ?? "")}<a href="/alat/gaji?sub={subId}" class="btn btn-ghost">Hitung gaji</a>{/if}
+    {#if namaSub}<a href="/anggaran/kas?sub={namaSub.kode}" class="btn btn-ghost">Anggaran kas</a>{/if}
+    <a href="/anggaran/sub/{subId}/sipd" class="btn btn-ghost">Lihat untuk SIPD</a>
+  </div>
   <button onclick={() => { showFormRekening = !showFormRekening; }} class="btn btn-primary" style="font-size:12px;">+ Rekening</button>
 </div>
 {/if}
@@ -879,12 +866,11 @@
   </div>
 {:else}
   <div class="alat">
-    <span>{rekeningList.length} rekening, {semuaItem.length} item{danaBersama ? `, ${danaBersama}` : ""}</span>
+    <span>{rekeningList.length} rekening, {semuaItem.length} item</span>
     {#if perluDilihat.length}
       <button class="teks" onclick={bukaPerluDilihat}><span class="titik"></span>{perluDilihat.length} item perlu dilihat</button>
     {/if}
     <span style="flex:1;"></span>
-    <button class="teks" onclick={() => detail = semuaDetail ? {} : Object.fromEntries(semuaItem.map(({ item }) => [item.id, true]))}>{semuaDetail ? "Tutup detail item" : "Buka detail item"}</button>
     <button class="teks" onclick={() => tutup = semuaTutup ? {} : Object.fromEntries(rekeningList.map(r => [r.id, true]))}>{semuaTutup ? "Buka semua rekening" : "Ringkas rekening"}</button>
   </div>
   {#each rekeningList as rek (rek.id)}
@@ -900,8 +886,8 @@
           </span>
         </button>
         <strong class="jumlah">{formatRp(totalRekening(rek))}</strong>
+        <button class="teks" onclick={() => { fPgLabel = ""; bukaFormPg(rek.id); }}>+ Pengelompokan</button>
         <MenuTombol ringkas label="Tindakan rekening {rek.rekening_uraian}">
-          <button class="pilihan-menu" onclick={() => { fPgLabel = ""; bukaFormPg(rek.id); }}>Tambah pengelompokan</button>
           <button class="pilihan-menu bahaya" onclick={() => hapusRekening(rek.id)}>Hapus rekening</button>
         </MenuTombol>
       </div>
@@ -932,19 +918,17 @@
 
       {#if !tutup[rek.id]}
       {#each rek.pengelompokanList as pg (pg.id)}
-        {@const gabung = satuBaris(pg)}
         <!-- Header Pengelompokan -->
         <div class="kelompok">
           <div class="nama">
-            <span class="tanda" title={gabung ? "Pengelompokan dan keterangannya bernama sama" : "Pengelompokan"}>{gabung ? "[#] [-]" : "[#]"}</span>
+            <span class="tanda" title="Pengelompokan">[#]</span>
             <strong>{pg.label}</strong>
             {#if pg.jenis === "pemaketan"}<span class="redup">Paket pekerjaan</span>{/if}
-            {#if !danaBersama}<span class="redup">{pg.sumber_dana_nama ?? "sumber dana belum diisi"}</span>{/if}
+            <span class="redup">{pg.sumber_dana_nama ?? "sumber dana belum diisi"}</span>
           </div>
-          {#if gabung}<button class="teks" onclick={() => bukaModalItem(pg.keteranganList[0].id, rek)}>+ Item</button>{/if}
           {#if rek.pengelompokanList.length > 1}<span class="jumlah redup">{formatRp(totalPengelompokan(pg))}</span>{/if}
+          <button class="teks" onclick={() => { fKetLabel = ""; bukaFormKet(pg.id); }}>+ Keterangan</button>
           <MenuTombol ringkas label="Tindakan pengelompokan {pg.label}">
-            <button class="pilihan-menu" onclick={() => { fKetLabel = ""; bukaFormKet(pg.id); }}>Tambah keterangan</button>
             <button class="pilihan-menu" onclick={() => bukaUbahPg(pg)}>Ubah nama atau sumber dana</button>
             <button class="pilihan-menu bahaya" onclick={() => hapusPengelompokan(pg.id)}>Hapus pengelompokan</button>
           </MenuTombol>
@@ -972,31 +956,31 @@
 
         {#each pg.keteranganList as ket}
           <!-- Header Keterangan -->
-          {#if !gabung}
-            <div class="kelompok keterangan">
-              <div class="nama"><span class="tanda" title="Keterangan">[-]</span><span>{ket.label}</span></div>
-              <button class="teks" onclick={() => bukaModalItem(ket.id, rek)}>+ Item</button>
-              {#if pg.keteranganList.length > 1}<span class="jumlah redup">{formatRp(totalKeterangan(ket))}</span>{/if}
-              <MenuTombol ringkas label="Tindakan keterangan {ket.label}">
-                <button class="pilihan-menu bahaya" onclick={() => hapusKeterangan(ket.id)}>Hapus keterangan</button>
-              </MenuTombol>
-            </div>
-          {/if}
+          <div class="kelompok keterangan">
+            <div class="nama"><span class="tanda" title="Keterangan">[-]</span><span>{ket.label}</span></div>
+            <button class="teks" onclick={() => bukaModalItem(ket.id, rek)}>+ Item</button>
+            {#if pg.keteranganList.length > 1}<span class="jumlah redup">{formatRp(totalKeterangan(ket))}</span>{/if}
+            <MenuTombol ringkas label="Tindakan keterangan {ket.label}">
+              <button class="pilihan-menu bahaya" onclick={() => hapusKeterangan(ket.id)}>Hapus keterangan</button>
+            </MenuTombol>
+          </div>
 
           <!-- Item List -->
           {#each ket.items as item (item.id)}
             {@const catatan = catatanShs(item, rek)}
             {@const spesifikasi = item.spesifikasi && item.spesifikasi !== "-" ? item.spesifikasi : ""}
-            <div class="item" class:buka={detail[item.id]} id="item-{item.id}">
+            <div class="item" id="item-{item.id}">
               <div class="baris">
-                <button class="utama" aria-expanded={!!detail[item.id]} onclick={() => detail[item.id] = !detail[item.id]}>
-                  <span class="uraian">
-                    {#if catatan}<span class="titik" role="img" aria-label={catatan} title={catatan}></span>{/if}{item.uraian}
-                    {#if spesifikasi && !detail[item.id]}<span class="redup">{spesifikasi}</span>{/if}
-                  </span>
-                  <span class="hitungan">{koefString(item)} × {formatRp(item.harga)}{item.ppn > 0 ? " + PPN" : ""}</span>
-                  <span class="jumlah">{formatRp(totalItemCalc(item))}</span>
-                </button>
+                <div class="uraian">
+                  {item.uraian}
+                  {#if spesifikasi}<span class="redup">{spesifikasi}</span>{/if}
+                  {#if item.shs_id !== null && kodeShs[item.shs_id]}<KodeShs shs={kodeShs[item.shs_id]} />{/if}
+                  {#if catatan && kodeShs[item.shs_id ?? -1]?.resmi !== false}
+                    <div class="catatan">{catatan}{item.shs_id !== null ? `: ${formatRp(item.shs_harga ?? 0)} / ${item.shs_satuan}` : ""}</div>
+                  {/if}
+                </div>
+                <span class="hitungan">{koefString(item)} × {formatRp(item.harga)}{item.ppn > 0 ? " + PPN" : ""}</span>
+                <span class="jumlah total">{formatRp(totalItemCalc(item))}</span>
                 <!-- Realisasi — hanya DPA/DPPA -->
                 {#if realisasiAktif}
                   {#if editRealisasiId === item.id}
@@ -1014,27 +998,18 @@
                     >{item.realisasi > 0 ? `Realisasi ${formatRp(item.realisasi)}` : "Isi realisasi"}</button>
                   {/if}
                 {/if}
+                <button onclick={() => bukaEditItem(item, rek)} class="btn btn-ghost ubah" title={rek.gaji || bebasShs ? undefined : "Volume, harga, atau SHS"}>Ubah</button>
+                <MenuTombol ringkas label="Tindakan item {item.uraian}">
+                  <button class="pilihan-menu bahaya" onclick={() => hapusItem(item.id, item.realisasi)}>Hapus item</button>
+                </MenuTombol>
               </div>
-              {#if detail[item.id]}
-                <div class="detail">
-                  <div style="flex:1; min-width:0;">
-                    {#if spesifikasi}<div>{spesifikasi}</div>{/if}
-                    {#if item.shs_id !== null && kodeShs[item.shs_id]}<KodeShs shs={kodeShs[item.shs_id]} />{/if}
-                    {#if catatan && kodeShs[item.shs_id ?? -1]?.resmi !== false}
-                      <div style="color:var(--warning);">{catatan}{item.shs_id !== null ? `: ${formatRp(item.shs_harga ?? 0)} / ${item.shs_satuan}` : ""}</div>
-                    {/if}
-                  </div>
-                  <button onclick={() => bukaEditItem(item, rek)} class="btn btn-ghost" style="font-size:12px;">{rek.gaji || bebasShs ? "Ubah" : item.shs_id === null ? "Ubah / pilih SHS" : "Ubah / ganti SHS"}</button>
-                  <button onclick={() => hapusItem(item.id, item.realisasi)} class="btn btn-ghost" style="font-size:12px;">Hapus</button>
-                </div>
-              {/if}
             </div>
           {/each}
         {:else}
-          {#if !(showFormKet && activePgId === pg.id)}<p class="kosong">Belum ada keterangan. Pilih "Tambah keterangan" di menu ⋯ untuk mulai mengisi item.</p>{/if}
+          {#if !(showFormKet && activePgId === pg.id)}<p class="kosong">Belum ada keterangan. Tekan "+ Keterangan" untuk mulai mengisi item.</p>{/if}
         {/each}
       {:else}
-        {#if !(showFormPg && activeRekId === rek.id)}<p class="kosong">Belum ada pengelompokan. Pilih "Tambah pengelompokan" di menu ⋯ untuk mulai mengisi item.</p>{/if}
+        {#if !(showFormPg && activeRekId === rek.id)}<p class="kosong">Belum ada pengelompokan. Tekan "+ Pengelompokan" untuk mulai mengisi item.</p>{/if}
       {/each}
       {/if}
     </div>
@@ -1079,21 +1054,21 @@
   .kelompok.keterangan { padding-top: 6px; padding-left: 40px; color: var(--text-2); }
   .tanda { font-size:12px; color: var(--text-3); }
 
-  .item { margin: 0 8px; border-radius: 6px; }
+  .item { margin: 0 8px; border-top: 1px solid var(--border); }
+  .keterangan + .item { border-top: none; }
   .item:last-child { margin-bottom: 8px; }
-  .item:hover, .item.buka { background: var(--surface-2); }
-  .baris { display: flex; align-items: center; gap: 10px; padding-right: 48px; }
-  .utama {
-    display: grid; flex: 1; grid-template-columns: minmax(0, 1fr) minmax(0, 300px) 120px; align-items: baseline; gap: 16px;
-    min-width: 0; padding: 8px 0 8px 32px; border: none; background: none; color: var(--text); font: inherit; font-size: 13px; text-align: left; cursor: pointer;
-  }
-  .uraian { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .uraian .redup { margin-left: 8px; font-size: 12px; }
-  .buka .uraian { white-space: normal; }
-  .hitungan { font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+  .item:hover { background: var(--surface-2); }
+  .baris { display: flex; align-items: flex-start; gap: 14px; padding: 8px 4px 8px 52px; font-size: 13px; }
+  .uraian { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+  .uraian .redup { margin-left: 6px; font-size: 12px; }
+  .hitungan { width: 210px; font-size: 12px; line-height: 20px; text-align: right; color: var(--text-2); font-variant-numeric: tabular-nums; }
+  .total { width: 116px; font-weight: 600; }
+  .catatan { margin-top: 2px; font-size: 12px; color: var(--warning); }
+  .ubah { padding: 3px 10px; font-size: 12px; }
+  .pintas { display: flex; gap: 8px; }
+  .pintas .btn { font-size: 12px; }
   .realisasi { min-width: 130px; text-align: right; }
   .realisasi.terisi { color: var(--success); }
-  .detail { display: flex; align-items: flex-end; gap: 8px; padding: 0 48px 12px 32px; font-size: 12px; color: var(--text-2); }
   .ancer { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; padding: 8px 20px; border-bottom: 1px solid var(--border); font-size: 12px; color: var(--text-2); }
   .ancer .input { width: 300px; padding-top: 4px; padding-bottom: 4px; font-size: 12px; }
   .ancer .lebih { color: var(--warning); }

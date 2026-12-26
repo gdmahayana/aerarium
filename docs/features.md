@@ -120,8 +120,8 @@ Alokasi Tahun +1 di RKA. Dasarnya Permendagri 77/2020 tentang penyusunan RKA-SKP
 ### Halaman Anggaran
 Status: ✅
 
-Dari atas ke bawah: total rincian dan pagu, langkah berikutnya, posisi sekarang
-(Bebas → PPAS → RKA → APBD → DPA → DPPA), dan riwayat.
+Dari atas ke bawah: posisi sekarang (Bebas → PPAS → RKA → APBD → DPA → DPPA), langkah berikutnya,
+angka penting (pagu, rincian belanja, sisa pagu), dan riwayat.
 
 - Posisi adalah langkah terjauh menurut kolom `tahap` dan tag resmi; centang berarti tagnya punya dasar hukum lengkap (`src/lib/tahap.ts`)
 - Klik satu langkah untuk membaca artinya, pindah ke sana, atau mengelola tagnya. Surat Edaran ada di langkah RKA
@@ -131,8 +131,9 @@ Dari atas ke bawah: total rincian dan pagu, langkah berikutnya, posisi sekarang
 Status: ✅
 
 - Tautan kembali (←) hanya ada di halaman yang tidak punya menu sendiri, dan mengarah ke halaman pembukanya
-- Menu mengikuti urutan kerja: Susun, Periksa, Laksanakan. Yang jarang dibuka (Master Data, Tahun Anggaran,
-  Cadangan Data) ada di Pengaturan, dan SHS serta rujukan kode menjadi tab di Harga & Kode (`TabHalaman.svelte`)
+- Menu mengikuti urutan kerja: Susun, Periksa, Laksanakan, lalu Rujukan (Database SHS, Rujukan Kode, Master Data).
+  Halaman hanya menjadi tab bila isinya satu pekerjaan, misalnya "SHS rencana ke resmi" di Database SHS (`TabShs.svelte`)
+- Cadangan Data dibuka dari baris keadaannya di bawah menu
 - Rujukan kode menamai tingkat atas kode barang (mis. 1.1.12 Persediaan) dari daftar kodefikasi `src-tauri/src/data/kelompok-aset.csv`,
   karena file SHS hanya memuat nama tingkat keenam. Nama yang tersimpan sendiri atau dari SHS didahulukan
 - Kotak "Sedang mengisi" di bilah samping menunjukkan yang sedang diisi (anggaran utama atau uji coba). Dari sana bisa
@@ -142,8 +143,9 @@ Status: ✅
 - Sebelumnya dan Berikutnya di halaman rincian mengikuti pencarian dan saringan di daftar sub kegiatan
 - Tahun anggaran dikelola lewat pilihan tahun di kiri atas
 - Realisasi satu menu dengan tab Keuangan, Fisik, serta Rekap dan laporan (`TabRealisasi.svelte`)
-- Isi halaman dibuka bertahap: baris menampilkan nama dan angka, sedangkan kode, spesifikasi, dan tindakan yang
-  jarang dipakai ada di rincian baris atau menu ⋯ (`MenuTombol.svelte`)
+- Rincian halaman mengikuti fungsinya: halaman kerja (rincian satu sub kegiatan, lembar input SIPD) menampilkan
+  spesifikasi, kode, dan catatan langsung di baris. Hanya tindakan yang jarang dipakai yang ada di menu ⋯ (`MenuTombol.svelte`)
+- Lembar input SIPD menampilkan semua isian sesuai form SIPD; "Hanya isian yang berubah" untuk memeriksa cepat
 
 ### Tag Resmi (tag)
 Status: ✅
@@ -292,7 +294,7 @@ Alat bantu gaji dan TPP (menu Susun → Gaji & TPP), terpisah dari rincian:
 - Hasilnya bisa diisikan ke rincian sub kegiatan gaji setelah diperiksa. Hanya jumlah per rekening, tanpa data pegawai
 - Rincian direkam sebelum dan sesudah diisi. Rekening yang tidak ditempel tidak diubah
 
-Usulan SHS (menu Susun → Harga & Kode → Usulan SHS), satu usulan menjadi satu berkas Excel:
+Usulan SHS (menu Susun → Usulan SHS), satu usulan menjadi satu berkas Excel:
 - Item diambil dari rincian yang harganya tidak ada di SHS resmi, atau ditambah sendiri. Gaji dan sub kegiatan bebas SHS tidak ikut
 - Kode kelompok aset terisi otomatis hanya bila daftar kodefikasi (`src-tauri/src/data/kelompok-aset.csv`) memasangkannya dengan rekening itu. Selain itu dipilih sendiri, dengan saran dari SHS resmi dan usulan lain
 - Ekspor mengikuti format usulan DPMD: Kode, Uraian, Spesifikasi, Satuan, Harga, Rekening 1, Rekening 2 (bila dipakai), Kelompok (1 SSH, 2 HSPK, 3 ASB, 4 SBU)

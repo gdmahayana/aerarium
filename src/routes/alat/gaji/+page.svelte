@@ -307,8 +307,8 @@
   <!-- Isian tersimpan setiap kali pindah kotak -->
   <div onfocusout={simpan}>
     {#if tab === "rencana"}
-      <details class="card isian">
-        <summary>Setelan: THR {isi.thr_bulan === "auto" ? (usulan ? namaBulan(usulan.bulan) : "Maret") : namaBulan(isi.thr_bulan)}, gaji ke-13 {namaBulan(isi.g13_bulan)}, cadangan dan tarif iuran</summary>
+      <details class="card isian" open>
+        <summary>Setelan THR, gaji ke-13, dan cadangan</summary>
         <div class="kotak">
           {#each PERSEN as p}<label>{p.label}<InputRupiah awalan="" bind:value={isi[p.kunci]} /></label>{/each}
           <label>THR dibayar<select class="input" bind:value={isi.thr_bulan}><option value="auto">{usulan ? `Otomatis (${namaBulan(usulan.bulan)})` : "Belum dipilih (Maret)"}</option>{#each PILIHAN_BULAN as b}<option value={b.id}>{b.nama}</option>{/each}</select></label>

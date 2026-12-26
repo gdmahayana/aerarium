@@ -1,5 +1,4 @@
 <script lang="ts">
-  import TabHarga from "$lib/components/TabHarga.svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { onDestroy, onMount } from "svelte";
   import { formatRp } from "$lib/format";
@@ -267,7 +266,10 @@
 
 <DaftarSatuan />
 
-<TabHarga />
+<div class="page-header">
+  <h2>Usulan SHS</h2>
+  <p>Ajukan item yang harganya belum ada di SHS resmi, lengkap dengan kode dan kertas kerjanya.</p>
+</div>
 
 {#if memuat}
   <p class="redup">Memuat...</p>

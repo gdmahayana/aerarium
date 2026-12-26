@@ -52,13 +52,6 @@
 
 <div class="page-header">
   <h2>Anggaran {tahunAktif?.tahun ?? ""}</h2>
-  {#if isi}
-    <p class="angka">
-      <strong>{formatRp(isi.total_rincian)}</strong> dirinci dari pagu {formatRp(isi.total_pagu)},
-      {#if Math.abs(sisa) >= 1}<span class:lebih={sisa < 0}>{sisa < 0 ? "melebihi" : "sisa"} {formatRp(Math.abs(sisa))}</span>{:else}tanpa sisa{/if}.
-      {isi.jumlah_sub_kegiatan} sub kegiatan, {isi.jumlah_item} item.
-    </p>
-  {/if}
 </div>
 
 {#if loading}
@@ -70,12 +63,30 @@
     <a href="/tahun-anggaran" class="btn btn-primary">Atur Tahun Anggaran</a>
   </div>
 {:else if anggaran && ruang && isi}
-  <LangkahBerikutnya anggaranId={anggaran.id} {ruang} {penetapan} />
-
   <PosisiAnggaran
     anggaranId={anggaran.id} tahap={anggaran.tahap} {penetapan} {suratEdaran}
     onberitag={(jenis) => formTag = { jenis }} onperbaiki={(ubah) => formTag = { ubah }} onberubah={muat}
   />
+
+  <LangkahBerikutnya anggaranId={anggaran.id} {ruang} {penetapan} />
+
+  <div class="angka">
+    <div class="card">
+      <span>Pagu</span>
+      <strong>{formatRp(isi.total_pagu)}</strong>
+      <span>{isi.jumlah_sub_kegiatan} sub kegiatan</span>
+    </div>
+    <div class="card">
+      <span>Rincian belanja</span>
+      <strong>{formatRp(isi.total_rincian)}</strong>
+      <span>{isi.jumlah_item} item</span>
+    </div>
+    <div class="card">
+      <span>{sisa <= -1 ? "Melebihi pagu" : "Sisa pagu"}</span>
+      <strong class:lebih={sisa <= -1}>{formatRp(Math.abs(sisa) < 1 ? 0 : Math.abs(sisa))}</strong>
+      <span>{sisa <= -1 ? "rincian perlu dikurangi" : !isi.total_pagu ? "pagu belum diisi" : sisa < 1 ? "semua pagu sudah dirinci" : "belum dirinci"}</span>
+    </div>
+  </div>
 
   <RiwayatAnggaran {ruang} {penetapan} onberitag={(rekam) => formTag = { rekam }} />
 
@@ -91,7 +102,8 @@
 
 <style>
   .info { font-size: 13px; color: var(--text-2); }
-  .angka { font-variant-numeric: tabular-nums; }
-  .angka strong { color: var(--text); }
-  .lebih { color: var(--danger); font-weight: 600; }
+  .angka { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 16px; }
+  .angka .card { display: flex; flex-direction: column; padding: 14px 16px; font-size: 12px; color: var(--text-2); }
+  .angka strong { font-size: 18px; color: var(--text); font-variant-numeric: tabular-nums; }
+  .angka .lebih { color: var(--danger); }
 </style>

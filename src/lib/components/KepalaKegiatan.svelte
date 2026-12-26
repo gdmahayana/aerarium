@@ -21,6 +21,6 @@
 </script>
 
 {#each judul as t (t.kelas)}
-  {#if kolom}<tr class={t.kelas}><td colspan={kolom} title={t.kode}>{t.nama}</td></tr>
-  {:else}<div class={t.kelas} title={t.kode}>{t.nama}</div>{/if}
+  {#if kolom}<tr class={t.kelas}><td colspan={kolom}>{t.nama} <span>{t.nama === t.kode ? "" : t.kode}</span></td></tr>
+  {:else}<div class={t.kelas}>{t.nama} <span>{t.nama === t.kode ? "" : t.kode}</span></div>{/if}
 {/each}

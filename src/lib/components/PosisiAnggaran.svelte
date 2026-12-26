@@ -69,6 +69,7 @@
 </script>
 
 <section class="card">
+  <h3>Posisi sekarang</h3>
   <ol>
     {#each LANGKAH as l, i (l.kunci)}
       {@const k = keadaan(l)}
@@ -162,6 +163,7 @@
 
 <style>
   section { padding: 16px; margin-bottom: 16px; font-size: 13px; }
+  h3 { font-size: 13px; font-weight: 600; margin-bottom: 12px; }
   ol { display: grid; grid-template-columns: repeat(6, 1fr); list-style: none; }
   li { position: relative; }
   li + li::before {
