@@ -19,6 +19,7 @@
   let loading = $state(true);
   let sibuk = $state(false);
 
+  let pesan = $state("");
   let namaBaru = $state("");
   let dariRekam = $state<Rekam | null>(null);
   let inputNama = $state<HTMLInputElement | null>(null);
@@ -64,6 +65,12 @@
     catch(e) { toast.error(String(e)); }
     finally { sibuk = false; }
   }
+
+  const rekam = () => jalankan(async () => {
+    await invoke("rekam", { anggaranId, pesan: pesan || null });
+    pesan = "";
+    toast.success("Isi anggaran direkam");
+  });
 
   const buat = () => jalankan(async () => {
     await invoke("buat_uji_coba", { anggaranId, nama: namaBaru, dariRekamId: dariRekam?.id ?? null });
@@ -140,6 +147,19 @@
     <a href="/tahun-anggaran" class="btn btn-primary">Atur Tahun Anggaran</a>
   </div>
 {:else}
+  <!-- Rekam -->
+  <form class="card" style="padding:16px; margin-bottom:24px;" onsubmit={(e) => { e.preventDefault(); rekam(); }}>
+    <div style="display:flex; justify-content:space-between; gap:12px; margin-bottom:10px; font-size:13px;">
+      <div>Sedang dikerjakan: <strong>{aktif ? aktif.nama : "Anggaran utama"}</strong></div>
+      <div style="color:var(--text-2);">{data.belum_direkam ? "Ada isi yang belum direkam" : "Semua sudah direkam"}</div>
+    </div>
+    <div style="display:flex; gap:8px;">
+      <input class="input" aria-label="Pesan rekam" bind:value={pesan} placeholder="Pesan, misalnya: honorarium dikurangi (boleh kosong)" />
+      <button class="btn btn-primary" disabled={sibuk || !data.belum_direkam}>Rekam</button>
+      <a href="/anggaran/sub" class="btn btn-ghost">Ubah isi</a>
+    </div>
+  </form>
+
   <!-- Uji coba -->
   <h3 style="font-size:14px; margin-bottom:10px;">Uji coba</h3>
   <div class="card" style="margin-bottom:12px;">

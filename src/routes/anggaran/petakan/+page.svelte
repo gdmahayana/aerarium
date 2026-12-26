@@ -1,5 +1,5 @@
 <script lang="ts">
-  import TabHarga from "$lib/components/TabHarga.svelte";
+  import TabShs from "$lib/components/TabShs.svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { toast } from "$lib/stores/toast";
   import { onMount } from "svelte";
@@ -128,7 +128,7 @@
   }
 </script>
 
-<TabHarga />
+<TabShs />
 <p style="margin-bottom:16px; font-size:13px; color:var(--text-2);">Setelah SHS resmi terbit, pilih padanan tiap SHS rencana supaya harga itemnya ikut harga resmi.</p>
 
 {#if loading}

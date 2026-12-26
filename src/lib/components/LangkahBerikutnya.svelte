@@ -69,6 +69,7 @@
 {/snippet}
 
 <section class="card" class:uji={aktif}>
+  <div class="kecil">Langkah berikutnya</div>
   {#if aktif}
     <h3>Lanjutkan {aktif.nama}</h3>
     <p>

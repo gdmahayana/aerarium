@@ -40,8 +40,8 @@
   let daftar = $state<{ sub: SubSipd; item: ItemSipd[] }[]>([]);
   let sembunyikan = $state(false);
   let menyimpan = $state("");
-  /** Item ubahan yang semua isiannya sedang ditampilkan */
-  let lengkap = $state<Record<string, boolean>>({});
+  /** Untuk yang sudah hafal letak itemnya di SIPD */
+  let hanyaBerubah = $state(false);
 
   async function muat() {
     try {
@@ -162,7 +162,10 @@
     </div>
     <div><div class="kecil">Pengurangan tersisa</div><div class="besar">{kurang ? tulisSelisih(kurang) : "—"}</div></div>
     <div><div class="kecil">Penambahan tersisa</div><div class="besar">{tambah ? tulisSelisih(tambah) : "—"}</div></div>
-    <label class="pilih"><input type="checkbox" bind:checked={sembunyikan} /> Sembunyikan yang sudah diketik</label>
+    <div class="pilihan">
+      <label class="pilih"><input type="checkbox" bind:checked={hanyaBerubah} /> Hanya isian yang berubah</label>
+      <label class="pilih"><input type="checkbox" bind:checked={sembunyikan} /> Sembunyikan yang sudah diketik</label>
+    </div>
   </div>
   <p class="kecil" style="margin-bottom:12px;">
     {@render asal()}
@@ -200,16 +203,16 @@
                 {#if anggaranId !== null}<AnggapSama {anggaranId} kecil={kecilItem(i)} semua={semuaKecil} onubah={muat} />{/if}
                 {#if i.rencana}
                   {@const semuaIsian = isian(i)}
-                  {@const letak = i.status === "berbeda" && !lengkap[i.kunci]}
+                  {@const letak = i.status === "berbeda" && hanyaBerubah}
                   {#if letak}
-                    <!-- Item yang diubah sudah ada di SIPD, jadi cukup letaknya dan isian yang berganti -->
+                    <!-- Item yang diubah sudah ada di SIPD, jadi cukup letak, kode, dan isian yang berganti -->
                     <div class="letak">
                       <button class="salin" title="Klik untuk menyalin kode rekening" onclick={() => salin(i.kode_rekening, "Rekening")}>{i.kode_rekening} {i.uraian_rekening}</button>
                       › {i.kelompok}{i.keterangan.trim().toLowerCase() === i.kelompok.trim().toLowerCase() ? "" : ` › ${i.keterangan}`}
                     </div>
                   {/if}
                   <dl class:baru={!letak}>
-                    {#each semuaIsian.filter(f => !letak || f.ubah) as f}
+                    {#each semuaIsian.filter(f => !letak || f.ubah || f.nama === "Komponen") as f}
                       <div>
                         <dt>{f.nama}</dt>
                         <dd class:ubah={f.ubah && i.status === "berbeda"}>
@@ -220,9 +223,6 @@
                       </div>
                     {/each}
                   </dl>
-                  {#if i.status === "berbeda"}
-                    <button class="tautan" onclick={() => lengkap[i.kunci] = !lengkap[i.kunci]}>{letak ? "Lihat semua isian" : "Hanya yang berubah"}</button>
-                  {/if}
                 {:else}
                   <div class="kecil" style="margin-top:6px;">
                     Tidak ada di rencana. Letaknya di SIPD: {i.kode_rekening} {i.uraian_rekening} › # {i.kelompok} › {i.keterangan},
@@ -242,7 +242,7 @@
   .kecil { font-size:12px; color: var(--text-3); }
   .besar { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; }
   .ringkas { display: flex; align-items: center; gap: 32px; flex-wrap: wrap; padding: 14px 16px; margin-bottom: 8px; }
-  .ringkas .pilih { margin-left: auto; }
+  .pilihan { display: flex; flex-direction: column; gap: 4px; margin-left: auto; }
   .pilih { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-2); cursor: pointer; white-space: nowrap; }
   .kepala-sub { padding: 10px 16px; background: var(--surface-2); }
   .kepala-sub .salin { font-family: monospace; font-size: 12px; color: var(--text-3); }
@@ -259,7 +259,6 @@
   dl.baru { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 24px; }
   dl.baru > div { display: block; }
   dl.baru dt { font-size: 12px; }
-  .tautan { margin-top: 4px; padding: 0; border: none; background: none; color: var(--accent); font: inherit; font-size: 12px; font-weight: 600; cursor: pointer; }
   dt { color: var(--text-3); }
   dd { color: var(--text-2); overflow-wrap: anywhere; }
   dd.ubah .salin { color: var(--warning); font-weight: 700; }

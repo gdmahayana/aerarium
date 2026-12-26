@@ -5,11 +5,9 @@
   let { aksi }: { aksi?: Snippet } = $props();
 
   const TAB = [
-    { href: "/ssh", label: "Database SHS" },
-    { href: "/alat/usulan-shs", label: "Usulan SHS" },
+    { href: "/ssh", label: "Daftar harga" },
     { href: "/anggaran/petakan", label: "SHS rencana ke resmi" },
-    { href: "/kode", label: "Rujukan kode" },
   ];
 </script>
 
-<TabHalaman judul="Harga & Kode" tab={TAB} {aksi} />
+<TabHalaman judul="Database SHS" tab={TAB} {aksi} />

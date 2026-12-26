@@ -1,5 +1,4 @@
 <script lang="ts">
-  import TabHarga from "$lib/components/TabHarga.svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { onMount, untrack } from "svelte";
   import { goto } from "$app/navigation";
@@ -212,7 +211,10 @@
   {/each}
 {/snippet}
 
-<TabHarga />
+<div class="page-header">
+  <h2>Rujukan Kode</h2>
+  <p>Rekening, kode barang, dan SHS dalam satu susunan kode. Pilih satu kode untuk melihat semua yang terhubung.</p>
+</div>
 
 {#if loading}
   <p class="pudar">Memuat...</p>

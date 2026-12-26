@@ -1,5 +1,4 @@
 <script lang="ts">
-  import TabPengaturan from "$lib/components/TabPengaturan.svelte";
   import { tanya } from "$lib/stores/confirm";
   import { invoke } from "@tauri-apps/api/core";
   import { toast } from "$lib/stores/toast";
@@ -361,7 +360,10 @@
   }
 </script>
 
-<TabPengaturan />
+<div class="page-header">
+  <h2>Master Data</h2>
+  <p>Program, kegiatan, sub kegiatan, bidang, sumber dana, dan rekening yang dipakai saat menyusun anggaran.</p>
+</div>
 
 
 {#if tahunDimuat}

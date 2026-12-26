@@ -229,12 +229,6 @@
     sama: { label: "sama", warna: "#6b7280" },
   };
 
-  /** Keterangan tunggal yang namanya sama dengan pengelompokannya cukup tampil sekali */
-  function anakKembar(n: Simpul): Simpul | null {
-    const nama = (s: string) => s.replace(/^[#\-\s]+/, "").trim().toLowerCase();
-    return n.tingkat === "pengelompokan" && n.anak.length === 1 && nama(n.anak[0].label) === nama(n.label) ? n.anak[0] : null;
-  }
-
   const indentasi: Record<string, number> = { sub_kegiatan: 0, rekening: 1, pengelompokan: 2, keterangan: 3, item: 4 };
 
   let subTampil = $derived(
@@ -249,9 +243,7 @@
 </script>
 
 {#snippet baris(n: Simpul, path: string)}
-  {@const tunggal = anakKembar(n)}
-  {@const anak = tunggal ? tunggal.anak : n.anak}
-  {@const pangkal = tunggal ? `${path}.0` : path}
+  {@const anak = n.anak}
   {@const adaKode = n.tingkat === "item" && (!!n.shs || !!n.tanpa_shs)}
   {@const bisaBuka = anak.length > 0 || adaKode}
   {@const buka = terbuka.has(path)}
@@ -268,10 +260,10 @@
         {#if !buka && n.status === "ubah" && teksRingkasan(n.ringkasan)}
           <div class="keterangan">{teksRingkasan(n.ringkasan)}</div>
         {/if}
-        {#each [...n.perubahan, ...(tunggal?.perubahan ?? [])] as p}
+        {#each n.perubahan as p}
           <div class="perubahan">{p}</div>
         {/each}
-        {#if anggaran}<AnggapSama anggaranId={anggaran.id} kecil={[...n.kecil, ...(tunggal?.kecil ?? [])]} semua={semuaKecil} onubah={() => muatHasil(true)} />{/if}
+        {#if anggaran}<AnggapSama anggaranId={anggaran.id} kecil={n.kecil} semua={semuaKecil} onubah={() => muatHasil(true)} />{/if}
         {#if buka && n.shs}
           <KodeShs shs={n.shs} />
         {:else if buka && n.tanpa_shs}
@@ -292,7 +284,7 @@
   {#if buka}
     {#each anak as a, i}
       {#if !hanyaBerubah || a.status !== "sama"}
-        {@render baris(a, `${pangkal}.${i}`)}
+        {@render baris(a, `${path}.${i}`)}
       {/if}
     {/each}
   {/if}

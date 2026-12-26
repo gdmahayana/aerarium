@@ -286,6 +286,11 @@
     </div>
   </section>
 
+  <div class="card angka">
+    <div><span>Anggaran</span><b>{formatRp(totalAnggaran)}</b></div>
+    {#each perTriwulan(total) as n, t}<div><span>{TRIWULAN[t]}</span><b>{formatRp(n)}</b><span>{totalAnggaran ? Math.round((n / totalAnggaran) * 100) : 0}%</span></div>{/each}
+  </div>
+
   <div class="alat">
     <button class="btn btn-ghost" class:dipilih={!dibanding && !perBulan} aria-pressed={!dibanding && !perBulan} onclick={() => { dibanding = false; perBulan = false; }}>Per triwulan</button>
     <button class="btn btn-ghost" class:dipilih={!dibanding && perBulan} aria-pressed={!dibanding && perBulan} onclick={() => { dibanding = false; perBulan = true; }}>Per bulan</button>
@@ -319,7 +324,7 @@
         </tbody>
         <tfoot><tr>
           <td class="tetap">Jumlah</td><td class="kanan">{formatRp(totalAnggaran)}</td><td></td>
-          {#each perBulan ? total : perTriwulan(total) as n}<td class="kanan">{formatRp(n)}{#if totalAnggaran}<span class="kecil blok">{Math.round((n / totalAnggaran) * 100)}%</span>{/if}</td>{/each}
+          {#each perBulan ? total : perTriwulan(total) as n}<td class="kanan">{formatRp(n)}</td>{/each}
         </tr></tfoot>
       </table>
     </div>
@@ -392,6 +397,9 @@
   .alat .info { margin-left: 6px; }
   .kanan-alat { display: flex; gap: 6px; margin-left: auto; }
   .dipilih { background: var(--surface-2); color: var(--text); border-color: var(--accent); }
+  .angka { display: flex; flex-wrap: wrap; gap: 12px 36px; padding: 14px 16px; margin-bottom: 12px; font-variant-numeric: tabular-nums; }
+  .angka span { display: block; font-size: 12px; color: var(--text-2); }
+  .angka b { font-size: 15px; }
   .isian { display: flex; flex-direction: column; gap: 12px; }
   .isian label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-2); }
   .isian .aksi, .isian .alat { margin: 0; }

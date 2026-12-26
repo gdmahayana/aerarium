@@ -127,11 +127,12 @@
 
   const jalurSub = (a: AnggaranSubKegiatan) => jalur($namaJalur, ringkasan[a.id]?.kode);
   function kelompokkan(daftar: AnggaranSubKegiatan[], tingkat: "program" | "kegiatan") {
-    const grup = new Map<string, { kode: string; nama: string; pagu: number; isi: AnggaranSubKegiatan[] }>();
+    const grup = new Map<string, { kode: string; nama: string; pagu: number; rincian: number; isi: AnggaranSubKegiatan[] }>();
     for (const a of daftar) {
       const { kode, nama } = jalurSub(a)?.[tingkat] ?? { kode: "", nama: "Tanpa program" };
-      const g = grup.get(kode) ?? { kode, nama, pagu: 0, isi: [] };
+      const g = grup.get(kode) ?? { kode, nama, pagu: 0, rincian: 0, isi: [] };
       g.pagu += a.pagu;
+      g.rincian += ringkasan[a.id]?.total_rincian ?? 0;
       g.isi.push(a);
       grup.set(kode, g);
     }
@@ -396,6 +397,14 @@
 
 </script>
 
+{#snippet angka(pagu: number, rincian: number)}
+  {@const sisa = pagu - rincian}
+  <span class="n">{formatRp(pagu)}</span>
+  <span class="n">{formatRp(rincian)}</span>
+  {#if sisa < -0.5}<span class="n lebih">lebih {formatRp(-sisa)}</span>
+  {:else}<span class="n" class:ada={sisa > 0.5}>{formatRp(Math.max(0, Math.round(sisa)))}</span>{/if}
+{/snippet}
+
 <div class="page-header">
   <h2>Rincian Belanja</h2>
   {#if anggaran && askList.length}
@@ -425,8 +434,8 @@
         {/if}
       {/each}
       <span style="flex:1;"></span>
-      <MenuTombol label="Lainnya">
-        {#if tahapAwal}<a class="pilihan-menu" href="/anggaran/sub/ancer-ancer">Ancer-ancer pagu</a>{/if}
+      {#if tahapAwal}<a class="btn btn-ghost" style="font-size:12px;" href="/anggaran/sub/ancer-ancer">Ancer-ancer pagu</a>{/if}
+      <MenuTombol label="Impor dan salin">
         {#if semuaTahun.length > 1}<button class="pilihan-menu" onclick={bukaSalin}>Salin dari tahun lain</button>{/if}
         <button class="pilihan-menu" onclick={pilihFilePagu}>Impor pagu (CSV)</button>
         <button class="pilihan-menu" onclick={pilihFileRincian}>Impor rincian (CSV)</button>
@@ -570,16 +579,18 @@
         <button class="btn btn-ghost" onclick={() => { daftarSub.cari = ""; daftarSub.saring = "semua"; }}>Tampilkan semua</button>
       </div>
     {/if}
+    {#if subTampil.length}
+      <div class="kolom judul"><span>Sub kegiatan</span><span>Pagu</span><span>Rincian</span><span>Sisa</span><span></span></div>
+    {/if}
     {#each perProgram as p (p.kode)}
       <section class="card program">
-        <div class="kepala-program"><h3>{p.nama}</h3><span>{formatRp(p.pagu)}</span></div>
+        <div class="kolom kepala-program"><h3>{p.nama} <span class="kode">{p.kode}</span></h3>{@render angka(p.pagu, p.rincian)}<span></span></div>
         {#each p.kegiatan as k (k.kode)}
-        <div class="kepala-kegiatan" title={k.kode}><h4>{k.nama}</h4><span>{formatRp(k.pagu)}</span></div>
+        <div class="kolom kepala-kegiatan"><h4>{k.nama} <span class="kode">{k.kode}</span></h4>{@render angka(k.pagu, k.rincian)}<span></span></div>
         {#each k.isi as ask (ask.id)}
           {@const r = ringkasan[ask.id]}
           {@const rincian = r?.total_rincian ?? 0}
-          {@const beda = ask.pagu - rincian}
-          <div class="sub" class:terakhir={daftarSub.terakhir === ask.id} id="sub-{ask.id}">
+          <div class="kolom sub" class:terakhir={daftarSub.terakhir === ask.id} id="sub-{ask.id}">
             <a href="/anggaran/sub/{ask.id}">
               <span class="nama">{r?.uraian ?? "—"}</span>
               <span class="kecil">
@@ -598,11 +609,7 @@
                 <button onclick={() => editPaguId = null} class="btn btn-ghost" style="font-size:12px;">Batal</button>
               </div>
             {:else}
-              <div class="nilai">
-                {formatRp(ask.pagu)}
-                {#if beda < -0.5}<span class="lebih">rincian lebih {formatRp(-beda)}</span>
-                {:else if beda > 0.5}<span class="kecil">belum dirinci {formatRp(beda)}</span>{/if}
-              </div>
+              {@render angka(ask.pagu, rincian)}
             {/if}
             <MenuTombol ringkas label="Tindakan {r?.uraian ?? 'sub kegiatan'}">
               <button class="pilihan-menu" onclick={() => mulaiEditPagu(ask)}>Ubah pagu</button>
@@ -701,22 +708,29 @@
 <style>
   .kecil { font-size: 12px; font-weight: 400; color: var(--text-2); }
   .program { margin-bottom: 16px; }
-  .kepala-program { display: flex; justify-content: space-between; gap: 16px; padding: 10px 60px 10px 16px; border-radius: 8px 8px 0 0; background: var(--surface-2); font-size: 12px; font-weight: 600; color: var(--text-2); font-variant-numeric: tabular-nums; }
-  .kepala-program h3 { font-size: 12px; font-weight: 600; letter-spacing: 0; }
-  .kepala-kegiatan { display: flex; justify-content: space-between; gap: 16px; padding: 10px 60px 4px 16px; border-top: 1px solid var(--border); font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
-  .kepala-kegiatan h4 { font-size: 12px; font-weight: 600; }
+  .kolom {
+    display: grid; grid-template-columns: minmax(0, 1fr) repeat(3, 128px) 28px; align-items: center; gap: 12px;
+    padding: 0 16px; font-variant-numeric: tabular-nums;
+  }
+  .n { text-align: right; white-space: nowrap; font-size: 13px; }
+  .n.ada { color: var(--warning); }
+  .kode { font-weight: 400; color: var(--text-3); }
+  /* <main> berjarak atas 24px */
+  .judul { position: sticky; top: -24px; z-index: 5; margin-bottom: 6px; padding: 8px 17px; background: var(--bg); font-size: 12px; color: var(--text-2); }
+  .judul span:not(:first-child) { text-align: right; }
+  .kepala-program { padding-top: 10px; padding-bottom: 10px; border-radius: 8px 8px 0 0; background: var(--surface-2); font-weight: 600; color: var(--text-2); }
+  .kepala-program h3, .kepala-kegiatan h4 { font-size: 12px; font-weight: 600; letter-spacing: 0; }
+  .kepala-kegiatan { padding-top: 10px; padding-bottom: 4px; border-top: 1px solid var(--border); color: var(--text-2); }
   .kepala-kegiatan + .sub { border-top: none; }
-  .sub { display: flex; align-items: center; gap: 16px; padding: 0 16px; border-top: 1px solid var(--border); }
+  .sub { border-top: 1px solid var(--border); }
   .sub:hover { background: var(--surface-2); }
   .sub:last-child { border-radius: 0 0 8px 8px; }
   .sub.terakhir { box-shadow: inset 3px 0 0 var(--accent); }
-  .sub > a { flex: 1; min-width: 0; padding: 9px 0; }
+  .sub > a { min-width: 0; padding: 9px 0; }
   .nama { display: block; font-weight: 600; }
   .perlu { color: var(--warning); }
-  .nilai { text-align: right; white-space: nowrap; font-weight: 600; font-variant-numeric: tabular-nums; }
-  .nilai span { display: block; font-size: 12px; font-weight: 400; }
   .lebih { color: var(--danger); }
-  .ubah-pagu { display: flex; gap: 6px; width: 340px; }
+  .ubah-pagu { display: flex; grid-column: 2 / 5; gap: 6px; }
   .saringan { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-bottom: 12px; }
   .cip {
     padding: 5px 12px; border: 1px solid var(--border); border-radius: 999px; background: none;
