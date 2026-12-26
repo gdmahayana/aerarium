@@ -277,3 +277,8 @@
     margin-bottom: 20px;
   }
 }
+
+/* Judul program dan kegiatan di daftar sub kegiatan (KepalaKegiatan.svelte), berupa baris tabel atau div */
+div.jalur-program, .jalur-program > td { padding: 9px 14px; background: var(--surface-2); font-size: 12px; font-weight: 600; color: var(--text-2); }
+div.jalur-kegiatan, .jalur-kegiatan > td { padding: 10px 14px 4px; font-size: 12px; font-weight: 600; color: var(--text-2); }
+div.jalur-program, div.jalur-kegiatan { border-top: 1px solid var(--border); }

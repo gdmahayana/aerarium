@@ -1,4 +1,5 @@
 <script lang="ts">
+  import JalurKegiatan from "$lib/components/JalurKegiatan.svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { onMount } from "svelte";
   import { tanya } from "$lib/stores/confirm";
@@ -132,7 +133,7 @@
           {#each tampil as s (s.kode)}
             <tr>
               <td class="centang"><input type="checkbox" aria-label="Pilih {s.uraian}" value={s.kode} bind:group={dipilih} /></td>
-              <td><span class="kode">{s.kode}</span> {s.uraian}<br /><span class="kecil">{s.program}</span></td>
+              <td><span class="kode">{s.kode}</span> {s.uraian}<JalurKegiatan kode={s.kode} /></td>
               <td><select class="input" aria-label="Bidang {s.uraian}" value={s.bidang_id === null ? "" : String(s.bidang_id)} onchange={e => pasang([s.kode], e.currentTarget.value)}><option value="">Belum ada</option>{#each bidang as b}<option value={String(b.id)}>{b.nama}</option>{/each}</select></td>
             </tr>
           {:else}

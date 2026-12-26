@@ -1,4 +1,5 @@
 <script lang="ts">
+  import JalurKegiatan from "$lib/components/JalurKegiatan.svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { onMount } from "svelte";
   import { toast } from "$lib/stores/toast";
@@ -175,6 +176,7 @@
       {#if tampil.length}
         <div class="card" style="overflow:hidden;">
           <div class="kepala-sub">
+            <JalurKegiatan kode={d.sub.kode} />
             <button class="salin" title="Klik untuk menyalin kode" onclick={() => salin(d.sub.kode, `Kode ${d.sub.kode}`)}>{d.sub.kode}</button>
             <div style="font-size:13px; font-weight:600;">{d.sub.uraian}</div>
             {#if d.sub.unggahan}<div class="kecil">Isi SIPD menurut ekspor {tulisWaktu(d.sub.unggahan.waktu_ekspor)}</div>{/if}

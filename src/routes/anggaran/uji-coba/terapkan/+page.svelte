@@ -1,4 +1,5 @@
 <script lang="ts">
+  import JalurKegiatan from "$lib/components/JalurKegiatan.svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { onMount } from "svelte";
   import { SvelteSet } from "svelte/reactivity";
@@ -197,6 +198,7 @@
     <div class="card" style="margin-bottom:12px; overflow:hidden;">
       <div class="kepala">
         <div style="flex:1; min-width:0;">
+          <JalurKegiatan kode={s.kode} />
           <div class="kecil">{s.kode}</div>
           <div style="font-size:13px; font-weight:600; overflow-wrap:anywhere;">{s.uraian}</div>
         </div>

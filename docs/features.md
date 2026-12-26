@@ -135,6 +135,8 @@ Status: ✅
   Cadangan Data) ada di Pengaturan, dan SHS serta rujukan kode menjadi tab di Harga & Kode (`TabHalaman.svelte`)
 - Kotak "Sedang mengisi" di bilah samping menunjukkan yang sedang diisi (anggaran utama atau uji coba). Dari sana bisa
   merekam, berganti atau membuat uji coba, dan membuka penerapannya tanpa pindah halaman (`BilahKerja.svelte`)
+- Daftar sub kegiatan selalu memuat program dan kegiatannya: judul di daftar (`KepalaKegiatan.svelte`), satu baris
+  di halaman atau kartu yang memuat satu sub kegiatan (`JalurKegiatan.svelte`), dan baris judul di ekspor (`jalur.rs`)
 - Sebelumnya dan Berikutnya di halaman rincian mengikuti pencarian dan saringan di daftar sub kegiatan
 - Tahun anggaran dikelola lewat pilihan tahun di kiri atas
 - Realisasi satu menu dengan tab Keuangan, Fisik, serta Rekap dan laporan (`TabRealisasi.svelte`)

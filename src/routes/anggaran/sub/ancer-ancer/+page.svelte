@@ -1,4 +1,5 @@
 <script lang="ts">
+  import KepalaKegiatan from "$lib/components/KepalaKegiatan.svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { onMount } from "svelte";
   import { toast } from "$lib/stores/toast";
@@ -333,7 +334,8 @@
             onchange={(e) => centangSub(p.sub, e.currentTarget.checked)} />
           <span>{p.uraian}<span class="kecil blok">{n} dari {p.sub.length} sub kegiatan</span></span>
         </label>
-        {#each p.sub as s (s.id)}
+        {#each p.sub as s, i (s.id)}
+          <KepalaKegiatan kode={s.kode} sebelum={p.sub[i - 1]?.kode ?? s.program_kode + ".0.0.0"} />
           <label class="pilih">
             <input type="checkbox" checked={dipilih.has(s.master_id)} onchange={(e) => centangSub([s], e.currentTarget.checked)} />
             <span><span class="kode">{s.kode}</span> {s.uraian}</span>

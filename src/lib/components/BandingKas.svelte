@@ -1,4 +1,5 @@
 <script lang="ts">
+  import KepalaKegiatan from "$lib/components/KepalaKegiatan.svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { onMount } from "svelte";
   import { banding, keterangan, meleset, TOLERANSI, type BandingKas, type Hasil } from "$lib/banding";
@@ -99,8 +100,9 @@
     <div class="card gulir">
       <table>
         <thead><tr><th>Sub kegiatan</th><th class="kanan">Rencana</th><th class="kanan">Realisasi</th><th class="kanan">Selisih</th><th>Keterangan</th></tr></thead>
-        {#each rincian as s (s.kode)}
+        {#each rincian as s, i (s.kode)}
           <tbody>
+            <KepalaKegiatan kode={s.kode} sebelum={rincian[i - 1]?.kode} kolom={5} />
             <tr>
               <td>
                 <button class="lipat" aria-expanded={!!buka[s.kode]} onclick={() => buka[s.kode] = !buka[s.kode]}>

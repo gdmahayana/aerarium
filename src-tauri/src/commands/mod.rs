@@ -4,6 +4,7 @@ pub mod anggaran_kas;
 pub mod ancer_ancer;
 pub mod anggap_sama;
 pub mod kegiatan;
+pub mod jalur;
 pub mod rincian;
 pub mod export;
 pub mod import_ssh;

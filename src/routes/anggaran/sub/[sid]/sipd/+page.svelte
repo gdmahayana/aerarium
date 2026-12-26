@@ -1,4 +1,5 @@
 <script lang="ts">
+  import JalurKegiatan from "$lib/components/JalurKegiatan.svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { toast } from "$lib/stores/toast";
   import { onMount } from "svelte";
@@ -75,6 +76,7 @@
 
 <div class="page-header">
   <div><a href="/anggaran/sub/{sid}" style="font-size:12px; color:var(--text-2);">← Ubah rincian</a></div>
+  {#if sub}<JalurKegiatan kode={sub.kode} />{/if}
   {#if sub}<button class="salin" style="font-size:12px; margin-top:4px;" title="Klik untuk menyalin" onclick={() => salin(sub!.kode, `Kode ${sub!.kode}`)}>{sub.kode}</button>{/if}
   <h2>{sub?.uraian ?? "Rincian untuk SIPD"}</h2>
   <p>Susunannya sama dengan SIPD. Klik kode, uraian, atau harga satuan untuk menyalinnya.</p>

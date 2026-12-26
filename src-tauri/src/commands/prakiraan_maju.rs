@@ -8,6 +8,8 @@
 
 use rusqlite::{params, Connection, OptionalExtension};
 use rust_xlsxwriter::{Format, FormatAlign, Formula, Workbook};
+
+use super::jalur::NamaJalur;
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
@@ -249,11 +251,11 @@ pub fn ekspor(conn: &Connection, anggaran_id: i64, path: &str) -> Hasil<usize> {
         )
         .map_err(s)?;
     let sub = get(conn, anggaran_id)?.sub;
-    tulis(&sub, tahun, path).map_err(s)?;
+    tulis(&sub, &super::jalur::baca(conn)?, tahun, path).map_err(s)?;
     Ok(sub.len())
 }
 
-fn tulis(sub: &[SubPrakiraan], tahun: i64, path: &str) -> Result<(), rust_xlsxwriter::XlsxError> {
+fn tulis(sub: &[SubPrakiraan], jalur: &NamaJalur, tahun: i64, path: &str) -> Result<(), rust_xlsxwriter::XlsxError> {
     let mut buku = Workbook::new();
     let lembar = buku.add_worksheet();
     let tebal = Format::new().set_bold();
@@ -272,7 +274,14 @@ fn tulis(sub: &[SubPrakiraan], tahun: i64, path: &str) -> Result<(), rust_xlsxwr
     }
     lembar.set_freeze_panes(3, 0)?;
     let mut baris = 3;
+    let mut sebelum = None;
     for x in sub {
+        for k in jalur.kepala(&x.kode, sebelum) {
+            lembar.write_with_format(baris, 0, &k.kode, &tebal)?;
+            lembar.write_with_format(baris, 1, &k.nama, &tebal)?;
+            baris += 1;
+        }
+        sebelum = Some(x.kode.as_str());
         let n = baris + 1;
         lembar.write(baris, 0, &x.kode)?;
         lembar.write_with_format(baris, 1, &x.uraian, &bungkus)?;

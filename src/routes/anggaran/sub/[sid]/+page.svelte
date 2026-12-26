@@ -1,4 +1,5 @@
 <script lang="ts">
+  import JalurKegiatan from "$lib/components/JalurKegiatan.svelte";
   import { barisInduk, type Jenjang } from "$lib/rekening";
   import Modal from "$lib/components/Modal.svelte";
   import DaftarSatuan from "$lib/components/DaftarSatuan.svelte";
@@ -766,6 +767,7 @@
     {/if}
   </div>
   {#if namaSub}
+    <JalurKegiatan kode={namaSub.kode} />
     <h2>{namaSub.uraian}</h2>
     <p style="font-size:12px;">{namaSub.kode}{keluaran ? ` · ${keluaran}` : ""}</p>
   {:else}

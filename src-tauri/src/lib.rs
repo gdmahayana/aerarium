@@ -968,7 +968,7 @@ fn export_bandingkan(
 ) -> Result<(), String> {
     let conn = db::init_db().map_err(|e| e.to_string())?;
     let hasil = commands::bandingkan::bandingkan(&conn, a, b)?;
-    commands::export::export_bandingkan(&hasil, hanya_berubah, &output_path)
+    commands::export::export_bandingkan(&hasil, &commands::jalur::baca(&conn)?, hanya_berubah, &output_path)
 }
 
 #[tauri::command]
@@ -981,6 +981,12 @@ fn pratinjau_salin(sumber: commands::bandingkan::Sumber, anggaran_tujuan_id: i64
 fn salin_anggaran(opsi: commands::salin::OpsiSalin) -> Result<commands::salin::HasilSalin, String> {
     let conn = db::init_db().map_err(|e| e.to_string())?;
     commands::salin::salin(&conn, opsi)
+}
+
+#[tauri::command]
+fn get_nama_jalur() -> Result<commands::jalur::NamaJalur, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::jalur::baca(&conn)
 }
 
 #[tauri::command]
@@ -1329,6 +1335,7 @@ pub fn run() {
             atur_anggap_sama,
             pratinjau_salin,
             salin_anggaran,
+            get_nama_jalur,
             get_ringkasan_sub_kegiatan,
             toggle_bebas_shs,
             // Sumber Dana

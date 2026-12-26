@@ -1,4 +1,5 @@
 <script lang="ts">
+  import KepalaKegiatan from "$lib/components/KepalaKegiatan.svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { onMount } from "svelte";
   import { tulisPersen } from "$lib/ancer";
@@ -180,10 +181,11 @@
     <div class="card daftar">
       <table>
         <thead><tr><th>Rekening</th><th class="kanan">Pagu</th><th class="kanan">Realisasi</th><th class="kanan">Sisa pagu</th><th class="kanan isi">Kebutuhan setahun</th><th class="kanan">Sisa akhir tahun</th></tr></thead>
-        {#each grup as isi (isi[0].kode_sub)}
+        {#each grup as isi, i (isi[0].kode_sub)}
           {@const sub = isi[0]}
           {@const j = jumlahkan(isi)}
           <tbody>
+            <KepalaKegiatan kode={sub.kode_sub} sebelum={grup[i - 1]?.[0].kode_sub} kolom={6} />
             <tr class="sub">
               <td>
                 <button class="lipat" aria-expanded={terbuka(sub.kode_sub)} onclick={() => buka[sub.kode_sub] = !terbuka(sub.kode_sub)}>

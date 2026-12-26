@@ -1,4 +1,5 @@
 <script lang="ts">
+  import KepalaKegiatan from "$lib/components/KepalaKegiatan.svelte";
   import { invoke } from "@tauri-apps/api/core";
   import Modal from "$lib/components/Modal.svelte";
   import { formatRp } from "$lib/format";
@@ -85,7 +86,8 @@
         <tr><th></th><th>Item</th><th class="n">Harga item</th><th class="n">Harga SHS</th><th class="n">Perubahan total</th></tr>
       </thead>
       <tbody>
-        {#each perSub as grup (grup[0].anggaran_sub_kegiatan_id)}
+        {#each perSub as grup, i (grup[0].anggaran_sub_kegiatan_id)}
+          <KepalaKegiatan kode={grup[0].sub_kode} sebelum={perSub[i - 1]?.[0].sub_kode} kolom={5} />
           <tr class="sub"><td colspan="5"><span style="font-family:monospace;">{grup[0].sub_kode}</span> {grup[0].sub_uraian}</td></tr>
           {#each grup as d (d.item_id)}
             <tr>
