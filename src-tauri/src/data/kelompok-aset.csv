@@ -1,6 +1,6 @@
 kode,uraian,kelompok,rekening
-1,ASET,,
-1.1,ASET LANCAR,,
+1,Aset,,
+1.1,Aset Lancar,,
 1.1.12,Persediaan,,
 1.1.12.01,Barang Pakai Habis,,
 1.1.12.01.01,Bahan,,
@@ -82,7 +82,7 @@ kode,uraian,kelompok,rekening
 1.1.12.03.01.0001,Komponen Bekas,SSH,5.1.02.01.03.0001
 1.1.12.03.01.0002,Pipa Bekas,SSH,5.1.02.01.03.0002
 1.1.12.03.01.0003,Komponen Bekas dan Pipa Bekas Lainnya,SSH,5.1.02.01.03.0003
-1.3,ASET TETAP,,
+1.3,Aset Tetap,,
 1.3.01,Tanah,,
 1.3.01.01,Tanah,,
 1.3.01.01.01,Tanah Persil,,
@@ -1858,7 +1858,7 @@ kode,uraian,kelompok,rekening
 1.3.06.06.06.0007,Konstruksi Dalam Pengerjaan Barang Koleksi Non Budaya-Barang Koleksi Non Budaya Lainnya,SSH,
 1.3.06.06.07,Konstruksi Dalam Pengerjaan Aset Tetap Dalam Renovasi,,
 1.3.06.06.07.0001,Konstruksi Dalam Pengerjaan Aset Tetap Dalam Renovasi,ASB,
-1.5,ASET LAINNYA,,
+1.5,Aset Lainnya,,
 1.5.03,Aset Tidak Berwujud,,
 1.5.03.01,Aset Tidak Berwujud,,
 1.5.03.01.01,Aset Tidak Berwujud,,
@@ -1871,8 +1871,8 @@ kode,uraian,kelompok,rekening
 1.5.03.01.01.0007,Aset Tidak Berwujud Yang Mempunyai Nilai Sejarah/Budaya,SSH,
 1.5.03.01.01.0008,Aset Tidak Berwujud Dalam Pengerjaan,SSH,
 1.5.03.01.01.0009,Aset Tidak Berwujud Lainnya,SSH,
-8,BEBAN DAERAH,,
-8.1,BEBAN OPERASI,,
+8,Beban Daerah,,
+8.1,Beban Operasi,,
 8.1.01,Beban Pegawai,,
 8.1.01.01,Beban Gaji dan Tunjangan ASN,,
 8.1.01.01.01,Beban Gaji Pokok ASN,,

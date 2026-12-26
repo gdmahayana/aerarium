@@ -318,11 +318,30 @@ mod tests {
         let cari = |kode: &str| p.iter().find(|s| s.kode == kode).unwrap();
         assert_eq!((cari("1").nama.as_deref(), cari("1").jenis, cari("1").jumlah_shs), (Some("Aset"), "barang", 2));
         assert_eq!(cari("1.1.12.01.03.0001").nama.as_deref(), Some("Alat Tulis Kantor"));
-        assert_eq!(cari("1.1.12").nama, None);
         // Pensil punya dua rekening, tetapi tetap satu item
         assert_eq!((cari("5.1.02.01.001").jumlah_shs, cari("5.1.02.01.001").nilai), (2, 10_500.0));
         assert_eq!(cari("5.1.02.01.001.00036").jumlah_shs, 1);
         assert_eq!(p[0].kode, "1");
+    }
+
+    #[test]
+    fn nama_induk_barang_dari_daftar_kodefikasi() {
+        let conn = db();
+        // SHS berisi kode yang tidak ada di daftar, dan nama yang diisi sendiri
+        conn.execute_batch(
+            "INSERT INTO kode_barang (kode, uraian) VALUES ('1.1.12.01.03', 'Nama sendiri'), ('1.9.01', 'Uji');",
+        )
+        .unwrap();
+        let p = pohon(&conn, 1).unwrap();
+        let nama = |kode: &str| p.iter().find(|s| s.kode == kode).unwrap().nama.as_deref();
+        assert_eq!(nama("1.1"), Some("Aset Lancar"));
+        assert_eq!(nama("1.1.12"), Some("Persediaan"));
+        assert_eq!(nama("1.1.12.01"), Some("Barang Pakai Habis"));
+        assert_eq!(nama("1.1.12.01.03"), Some("Nama sendiri"));
+        assert_eq!(nama("1.9"), None);
+        let j = rinci(&conn, 1, "1.3.02.05").unwrap().unwrap().jenjang;
+        let j: Vec<_> = j.iter().map(|j| j.uraian.as_deref().unwrap()).collect();
+        assert_eq!(j, ["Aset", "Aset Tetap", "Peralatan dan Mesin", "Alat Kantor dan Rumah Tangga"]);
     }
 
     #[test]

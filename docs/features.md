@@ -133,6 +133,8 @@ Status: ✅
 - Tautan kembali (←) hanya ada di halaman yang tidak punya menu sendiri, dan mengarah ke halaman pembukanya
 - Menu mengikuti urutan kerja: Susun, Periksa, Laksanakan. Yang jarang dibuka (Master Data, Tahun Anggaran,
   Cadangan Data) ada di Pengaturan, dan SHS serta rujukan kode menjadi tab di Harga & Kode (`TabHalaman.svelte`)
+- Rujukan kode menamai tingkat atas kode barang (mis. 1.1.12 Persediaan) dari daftar kodefikasi `src-tauri/src/data/kelompok-aset.csv`,
+  karena file SHS hanya memuat nama tingkat keenam. Nama yang tersimpan sendiri atau dari SHS didahulukan
 - Kotak "Sedang mengisi" di bilah samping menunjukkan yang sedang diisi (anggaran utama atau uji coba). Dari sana bisa
   merekam, berganti atau membuat uji coba, dan membuka penerapannya tanpa pindah halaman (`BilahKerja.svelte`)
 - Sebelumnya dan Berikutnya di halaman rincian mengikuti pencarian dan saringan di daftar sub kegiatan

@@ -103,7 +103,7 @@ impl Kamus {
         Ok(Kamus(nama))
     }
 
-    /// Seperti `muat`, ditambah nama kode barang.
+    /// Seperti `muat`, ditambah nama kode barang: yang tersimpan lebih dulu, lalu daftar kodefikasi.
     pub fn muat_semua(conn: &Connection) -> rusqlite::Result<Self> {
         let mut kamus = Self::muat(conn)?;
         let mut stmt = conn.prepare("SELECT kode, uraian FROM kode_barang")?;
@@ -112,6 +112,9 @@ impl Kamus {
             if !belum_bernama(&kode, &uraian) {
                 kamus.0.entry(kunci_kode(&kode)).or_insert(uraian);
             }
+        }
+        for (kunci, uraian) in super::usulan_shs::nama_kode_barang() {
+            kamus.0.entry(kunci).or_insert(uraian);
         }
         Ok(kamus)
     }
