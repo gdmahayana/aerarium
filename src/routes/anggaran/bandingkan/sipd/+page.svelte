@@ -18,7 +18,7 @@
 
   interface Berkas {
     path: string; entri: string | null; nama: string; diubah: number | null;
-    kode: string; uraian: string; total: number; jumlah_item: number;
+    kode: string; uraian: string; total: number; jumlah_item: number; pagu_beda: number | null;
     tersimpan: string | null; galat: string | null;
   }
 
@@ -389,6 +389,7 @@
   <div style="display:flex; flex-direction:column; gap:8px; margin-bottom:16px;">
     {#each berkas ?? [] as g (g.path)}
       {@const terbaca = baik(g)}
+      {@const bedaPagu = terbaca.filter(b => b.pagu_beda !== null)}
       {@const lama = terbaca.filter(b => lebihLama(g, b)).length}
       <div class="card" style="padding:12px 14px; {terbaca.length ? '' : 'border-color:var(--danger);'}">
         <div style="display:flex; gap:16px; align-items:flex-start;">
@@ -396,13 +397,13 @@
             {#if g.zip && terbaca.length}
               <div class="uraian">{g.nama}</div>
               <div class="kecil">
-                {terbaca.length} sub kegiatan, {terbaca.reduce((n, b) => n + b.jumlah_item, 0)} item, {formatRp(terbaca.reduce((n, b) => n + b.total, 0))}. Semua jumlahnya cocok.
+                {terbaca.length} sub kegiatan, {terbaca.reduce((n, b) => n + b.jumlah_item, 0)} item, {formatRp(terbaca.reduce((n, b) => n + b.total, 0))}. Subtotal di berkas cocok.
               </div>
               {#if lama}<div class="beda">{lama} sub kegiatan sudah punya ekspor yang lebih baru, jadi yang ini tidak akan dipakai.</div>{/if}
             {:else if terbaca.length}
               <div class="kode">{terbaca[0].kode}</div>
               <div class="uraian">{terbaca[0].uraian}</div>
-              <div class="kecil">{terbaca[0].jumlah_item} item, {formatRp(terbaca[0].total)}. Semua jumlahnya cocok.</div>
+              <div class="kecil">{terbaca[0].jumlah_item} item, {formatRp(terbaca[0].total)}. Subtotal di berkas cocok.</div>
               {#if lama}<div class="beda">Lebih lama dari ekspor yang sudah ada ({tulisWaktu(terbaca[0].tersimpan!)}), jadi tidak akan dipakai.</div>{/if}
             {:else}
               <div class="uraian">{g.nama}</div>
@@ -416,6 +417,22 @@
             </label>
           {/if}
         </div>
+        {#if bedaPagu.length}
+          <div class="beda" style="margin-top:8px;">
+            Pagu Validasi {g.zip ? `${bedaPagu.length} sub kegiatan` : "sub kegiatan ini"} belum sama dengan Total Rincian di SIPD. Semua itemnya terbaca dan tetap disimpan.
+          </div>
+          {#each bedaPagu as b (b.entri)}
+            {@const selisih = b.total - b.pagu_beda!}
+            <div class="isi-zip">
+              <span><span class="kode">{b.kode}</span> {b.uraian}</span>
+              <span class="angka">
+                {selisih > 0 ? "Lebih" : "Sisa"} {formatRp(Math.abs(selisih))}
+                <span class="kecil" style="display:block;">Pagu Validasi {formatRp(b.pagu_beda!)}</span>
+                <span class="kecil" style="display:block;">Total Rincian {formatRp(b.total)}</span>
+              </span>
+            </div>
+          {/each}
+        {/if}
         {#if g.zip && ditolak(g).length}
           <div class="tolak" style="margin-top:8px; font-weight:600;">{ditolak(g).length} berkas di ZIP ini tidak disimpan:</div>
         {/if}

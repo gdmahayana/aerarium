@@ -39,6 +39,8 @@ pub struct PeriksaBerkas {
     pub uraian: String,
     pub total: f64,
     pub jumlah_item: usize,
+    /// Pagu Validasi di SIPD, bila berbeda dari Total Rincian-nya
+    pub pagu_beda: Option<f64>,
     /// Waktu ekspor terbaru yang sudah tersimpan untuk sub kegiatan ini
     pub tersimpan: Option<String>,
     /// Alasan berkas ditolak
@@ -97,7 +99,7 @@ pub fn periksa(conn: &Connection, anggaran_id: i64, paths: &[String]) -> Hasil<V
             let nama = nama_berkas(entri.as_deref().unwrap_or(path));
             let mut p = PeriksaBerkas {
                 path: path.clone(), entri, nama, diubah,
-                kode: String::new(), uraian: String::new(), total: 0.0, jumlah_item: 0, tersimpan: None, galat: None,
+                kode: String::new(), uraian: String::new(), total: 0.0, jumlah_item: 0, pagu_beda: None, tersimpan: None, galat: None,
             };
             let dibaca = match &galat_zip {
                 Some(galat) => Err(galat.clone()),
@@ -110,6 +112,7 @@ pub fn periksa(conn: &Connection, anggaran_id: i64, paths: &[String]) -> Hasil<V
             match dibaca {
                 Ok(x) => {
                     p.tersimpan = ada.get(&kunci_kode(&x.sub.kode)).map(|u| u.waktu_ekspor.clone());
+                    p.pagu_beda = x.pagu_validasi.filter(|a| !ekspor_sipd::sama(*a, x.total));
                     p.jumlah_item = x.sub.semua_item().count();
                     (p.kode, p.uraian, p.total) = (x.sub.kode, x.uraian, x.total);
                 }
@@ -768,6 +771,17 @@ mod tests {
     }
 
     #[test]
+    fn pagu_validasi_yang_berbeda_diberitahukan_dan_tetap_bisa_disimpan() {
+        let conn = db();
+        let path = tulis("pagu-beda", SUB_A, "Rp 10.000,00", &contoh());
+        let hasil = periksa(&conn, 1, &[path.clone()]).unwrap();
+        assert_eq!((hasil[0].galat.as_deref(), hasil[0].total, hasil[0].pagu_beda), (None, 10_775.0, Some(10_000.0)));
+        simpan(&conn, 1, &[BerkasInput { path: path.clone(), entri: None, waktu_ekspor: "2030-01-02T10:00".into() }]).unwrap();
+        assert_eq!(cocok(&conn).sub_kegiatan[0].total_sipd, Some(10_775.0));
+        std::fs::remove_file(path).unwrap();
+    }
+
+    #[test]
     fn zip_tanpa_excel_atau_rusak_ditolak_utuh() {
         let conn = db();
         let pdf = tulis_zip("pdf", &[("RKA A.pdf", None), ("RKA B.pdf", None)]);
@@ -860,7 +874,7 @@ mod tests {
     fn berkas_yang_ditolak_tidak_menyimpan_apa_pun() {
         let conn = db();
         let baik = tulis("baik", SUB_A, "Rp 10.775,00", &contoh());
-        let salah = tulis("salah", SUB_A, "Rp 1,00", &contoh());
+        let salah = tulis("salah", SUB_A, "Rp 10.775,00", &contoh()[..16]);
         let p = periksa(&conn, 1, &[baik.clone(), salah.clone()]).unwrap();
         assert_eq!((p[0].jumlah_item, p[0].total, p[0].galat.is_none(), p[0].diubah.is_some()), (5, 10_775.0, true, true));
         assert!(p[1].galat.is_some());

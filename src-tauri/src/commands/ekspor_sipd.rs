@@ -19,6 +19,9 @@ pub(super) struct Ekspor {
     pub tahun: i64,
     pub uraian: String,
     pub total: f64,
+    /// "Alokasi" tahun ini di kepala berkas, yaitu Pagu Validasi di SIPD. Nilainya belum mengikuti
+    /// rincian yang diubah sebelum divalidasi, jadi bedanya dengan `total` bukan tanda berkas salah.
+    pub pagu_validasi: Option<f64>,
     pub sub: Sub,
 }
 
@@ -125,10 +128,7 @@ fn baca_lembar(r: &Range<Data>) -> Result<Ekspor, String> {
     if !kode.contains('.') || !kode.starts_with(|c: char| c.is_ascii_digit()) {
         return Err(format!("Kode sub kegiatan tidak dikenali: \"{sub_kegiatan}\""));
     }
-    let label_alokasi = format!("Alokasi {tahun}");
-    let alokasi = isian(&label_alokasi)
-        .and_then(|t| baca_rupiah(&t))
-        .ok_or_else(|| format!("{label_alokasi} tidak ditemukan di kepala berkas"))?;
+    let pagu_validasi = isian(&format!("Alokasi {tahun}")).and_then(|t| baca_rupiah(&t));
 
     // ── Rincian ──
     let mut sub = Sub { kode: kode.to_string(), rekening: Vec::new() };
@@ -211,14 +211,12 @@ fn baca_lembar(r: &Range<Data>) -> Result<Ekspor, String> {
         ));
     }
     let jumlah_item: f64 = judul_keterangan.iter().map(|j| j.hitung).sum();
-    for (nama, nilai) in [("Jumlah di akhir rincian", total), (label_alokasi.as_str(), alokasi)] {
-        if !sama(nilai, jumlah_item) {
-            return Err(format!("{nama} {}, tetapi jumlah semua itemnya {}", rp(nilai), rp(jumlah_item)));
-        }
+    if !sama(total, jumlah_item) {
+        return Err(format!("Jumlah di akhir rincian {}, tetapi jumlah semua itemnya {}", rp(total), rp(jumlah_item)));
     }
     // Baris induk (akun sampai rincian objek) hanya membawa jumlah
     sub.rekening.retain(|r| !r.kelompok.is_empty());
-    Ok(Ekspor { tahun, uraian: uraian.to_string(), total, sub })
+    Ok(Ekspor { tahun, uraian: uraian.to_string(), total, pagu_validasi, sub })
 }
 
 fn rp(n: f64) -> String {
@@ -226,7 +224,7 @@ fn rp(n: f64) -> String {
 }
 
 /// SIPD membulatkan ke rupiah.
-fn sama(a: f64, b: f64) -> bool {
+pub(super) fn sama(a: f64, b: f64) -> bool {
     (a - b).abs() < 1.0
 }
 
@@ -401,6 +399,12 @@ pub(super) mod tests {
         assert!(coba("jumlah", &|b| b[16].5 = 1.0).contains("Jumlah di akhir"));
         assert!(coba("potong", &|b| b.truncate(16)).contains("terpotong"));
         assert!(coba("asing", &|b| b[9].2 = "").contains("tidak dikenali"));
-        assert!(baca_uji("alokasi", "Rp 10.000,00", &contoh()).unwrap_err().contains("Alokasi 2030"));
+    }
+
+    #[test]
+    fn pagu_validasi_yang_belum_mengikuti_rincian_tidak_menolak() {
+        let e = baca_uji("alokasi", "Rp 10.000,00", &contoh()).unwrap();
+        assert_eq!((e.total, e.pagu_validasi), (10_775.0, Some(10_000.0)));
+        assert_eq!(baca_uji("alokasi-kosong", "", &contoh()).unwrap().pagu_validasi, None);
     }
 }
