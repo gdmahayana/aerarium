@@ -1,0 +1,150 @@
+kode,uraian
+1,Aset
+2,Kewajiban
+3,Ekuitas
+4,Pendapatan Daerah
+5,Belanja Daerah
+5.1,Belanja Operasi
+5.1.01,Belanja Pegawai
+5.1.01.01,Belanja Gaji dan Tunjangan ASN
+5.1.01.01.001,Belanja Gaji Pokok ASN
+5.1.01.01.001.00001,Belanja Gaji Pokok PNS
+5.1.01.01.001.00002,Belanja Gaji Pokok PPPK
+5.1.01.01.002,Belanja Tunjangan Keluarga ASN
+5.1.01.01.002.00001,Belanja Tunjangan Keluarga PNS
+5.1.01.01.002.00002,Belanja Tunjangan Keluarga PPPK
+5.1.01.01.003,Belanja Tunjangan Jabatan ASN
+5.1.01.01.003.00001,Belanja Tunjangan Jabatan PNS
+5.1.01.01.004,Belanja Tunjangan Fungsional ASN
+5.1.01.01.004.00001,Belanja Tunjangan Fungsional PNS
+5.1.01.01.005,Belanja Tunjangan Fungsional Umum ASN
+5.1.01.01.005.00001,Belanja Tunjangan Fungsional Umum PNS
+5.1.01.01.005.00002,Belanja Tunjangan Fungsional Umum PPPK
+5.1.01.01.006,Belanja Tunjangan Beras ASN
+5.1.01.01.006.00001,Belanja Tunjangan Beras PNS
+5.1.01.01.006.00002,Belanja Tunjangan Beras PPPK
+5.1.01.01.007,Belanja Tunjangan PPh/Tunjangan Khusus ASN
+5.1.01.01.007.00001,Belanja Tunjangan PPh/Tunjangan Khusus PNS
+5.1.01.01.007.00002,Belanja Tunjangan PPh/Tunjangan Khusus PPPK
+5.1.01.01.008,Belanja Pembulatan Gaji ASN
+5.1.01.01.008.00001,Belanja Pembulatan Gaji PNS
+5.1.01.01.008.00002,Belanja Pembulatan Gaji PPPK
+5.1.01.01.009,Belanja Iuran Jaminan Kesehatan ASN
+5.1.01.01.009.00001,Belanja Iuran Jaminan Kesehatan PNS
+5.1.01.01.009.00002,Belanja Iuran Jaminan Kesehatan PPPK
+5.1.01.01.010,Belanja Iuran Jaminan Kecelakaan Kerja ASN
+5.1.01.01.010.00001,Belanja Iuran Jaminan Kecelakaan Kerja PNS
+5.1.01.01.010.00002,Belanja Iuran Jaminan Kecelakaan Kerja PPPK
+5.1.01.01.011,Belanja Iuran Jaminan Kematian ASN
+5.1.01.01.011.00001,Belanja Iuran Jaminan Kematian PNS
+5.1.01.01.011.00002,Belanja Iuran Jaminan Kematian PPPK
+5.1.01.01.012,Belanja Iuran Simpanan Peserta Tabungan Perumahan Rakyat ASN
+5.1.01.01.012.00001,Belanja Iuran Simpanan Peserta Tabungan Perumahan Rakyat PNS
+5.1.01.01.012.00002,Belanja Iuran Simpanan Peserta Tabungan Perumahan Rakyat PPPK
+5.1.01.02,Belanja Tambahan Penghasilan ASN
+5.1.01.02.001,Tambahan Penghasilan berdasarkan Beban Kerja ASN
+5.1.01.02.001.00001,Tambahan Penghasilan berdasarkan Beban Kerja PNS
+5.1.01.02.003,Tambahan Penghasilan berdasarkan Kondisi Kerja ASN
+5.1.01.02.003.00001,Tambahan Penghasilan berdasarkan Kondisi Kerja PNS
+5.1.01.02.003.00002,Tambahan Penghasilan berdasarkan Kondisi Kerja PPPK
+5.1.01.02.005,Tambahan Penghasilan berdasarkan Prestasi Kerja ASN
+5.1.01.02.005.00001,Tambahan Penghasilan berdasarkan Prestasi Kerja PNS
+5.1.01.02.005.00002,Tambahan Penghasilan berdasarkan Prestasi Kerja PPPK
+5.1.02,Belanja Barang dan Jasa
+5.1.02.01,Belanja Barang
+5.1.02.01.001,Belanja Barang Pakai Habis
+5.1.02.01.001.00001,Belanja Bahan-Bahan Bangunan dan Konstruksi
+5.1.02.01.001.00004,Belanja Bahan-Bahan Bakar dan Pelumas
+5.1.02.01.001.00012,Belanja Bahan-Bahan Lainnya
+5.1.02.01.001.00024,Belanja Alat/Bahan untuk Kegiatan Kantor-Alat Tulis Kantor
+5.1.02.01.001.00025,Belanja Alat/Bahan untuk Kegiatan Kantor- Kertas dan Cover
+5.1.02.01.001.00026,Belanja Alat/Bahan untuk Kegiatan Kantor- Bahan Cetak
+5.1.02.01.001.00027,Belanja Alat/Bahan untuk Kegiatan Kantor-Benda Pos
+5.1.02.01.001.00029,Belanja Alat/Bahan untuk Kegiatan Kantor-Bahan Komputer
+5.1.02.01.001.00030,Belanja Alat/Bahan untuk Kegiatan Kantor-Perabot Kantor
+5.1.02.01.001.00031,Belanja Alat/Bahan untuk Kegiatan Kantor-Alat Listrik
+5.1.02.01.001.00032,Belanja Alat/Bahan untuk Kegiatan Kantor-Perlengkapan Dinas
+5.1.02.01.001.00035,Belanja Alat/Bahan untuk Kegiatan Kantor- Suvenir/Cendera Mata
+5.1.02.01.001.00036,Belanja Alat/Bahan untuk Kegiatan Kantor-Alat/Bahan untuk Kegiatan Kantor Lainnya
+5.1.02.01.001.00039,Belanja Barang untuk Dijual/Diserahkan kepada Masyarakat
+5.1.02.01.001.00052,Belanja Makanan dan Minuman Rapat
+5.1.02.01.001.00058,Belanja Makanan dan Minuman Aktivitas Lapangan
+5.1.02.01.001.00064,Belanja Pakaian Dinas Lapangan (PDL)
+5.1.02.01.001.00066,Belanja Pakaian Dinas Upacara (PDU)
+5.1.02.01.001.00074,Belanja Pakaian Adat Daerah
+5.1.02.01.001.00076,Belanja Pakaian Olahraga
+5.1.02.02,Belanja Jasa
+5.1.02.02.001,Belanja Jasa Kantor
+5.1.02.02.001.00003,"Honorarium Narasumber atau Pembahas, Moderator, Pembawa Acara, dan Panitia"
+5.1.02.02.001.00004,Honorarium Tim Pelaksana Kegiatan dan Sekretariat Tim Pelaksana Kegiatan
+5.1.02.02.001.00028,Belanja Jasa Tenaga Pelayanan Umum
+5.1.02.02.001.00029,Belanja Jasa Tenaga Ahli
+5.1.02.02.001.00038,Belanja Jasa Tata Rias
+5.1.02.02.001.00042,Belanja Jasa Pelaksanaan Transaksi Keuangan
+5.1.02.02.001.00059,Belanja Tagihan Telepon
+5.1.02.02.001.00060,Belanja Tagihan Air
+5.1.02.02.001.00061,Belanja Tagihan Listrik
+5.1.02.02.001.00062,Belanja Langganan Jurnal/Surat Kabar/Majalah
+5.1.02.02.001.00067,"Belanja Pembayaran Pajak, Bea, dan Perizinan"
+5.1.02.02.001.00081,Belanja Honorarium Pengadaan Barang/Jasa
+5.1.02.02.001.00088,Belanja jasa Pegawai Pemerintah dengan Perjanjian Kerja (PPPK) Paruh Waktu pada jabatan operator layanan operasional
+5.1.02.02.001.00090,Belanja jasa Pegawai Pemerintah dengan Perjanjian Kerja (PPPK) Paruh Waktu pada jabatan penata layanan operasional
+5.1.02.02.002,Belanja Iuran Jaminan/Asuransi
+5.1.02.02.002.00001,Belanja Iuran Jaminan Kesehatan bagi Kepala Desa dan Perangkat Desa
+5.1.02.02.002.00019,Belanja Iuran Jaminan Kesehatan bagi PPPK Paruh Waktu pada Jabatan Operator Layanan Operasional
+5.1.02.02.002.00021,Belanja Iuran Jaminan Kesehatan bagi PPPK Paruh Waktu pada Jabatan Penata Layanan Operasional
+5.1.02.02.002.00027,Belanja Iuran Jaminan Kecelakaan Kerja bagi PPPK Paruh Waktu pada Jabatan Operator Layanan Operasional
+5.1.02.02.002.00029,Belanja Iuran Jaminan Kecelakaan Kerja bagi PPPK Paruh Waktu pada Jabatan Penata Layanan Operasional
+5.1.02.02.002.00035,Belanja Iuran Jaminan Kematian bagi PPPK Paruh Waktu pada Jabatan Operator Layanan Operasional
+5.1.02.02.002.00037,Belanja Iuran Jaminan Kematian bagi PPPK Paruh Waktu pada Jabatan Penata Layanan Operasional
+5.1.02.02.004,Belanja Sewa Peralatan dan Mesin
+5.1.02.02.004.00117,Belanja Sewa Alat Kantor Lainnya
+5.1.02.02.004.00118,Belanja Sewa Mebel
+5.1.02.02.004.00123,Belanja Sewa Alat Rumah Tangga Lainnya (Home Use)
+5.1.02.02.004.00355,Belanja Sewa Peralatan Umum
+5.1.02.02.005,Belanja Sewa Gedung dan Bangunan
+5.1.02.02.005.00036,Belanja Sewa Taman
+5.1.02.02.005.00043,Belanja Sewa Hotel
+5.1.02.03,Belanja Pemeliharaan
+5.1.02.03.002,Belanja Pemeliharaan Peralatan dan Mesin
+5.1.02.03.002.00036,Belanja Pemeliharaan Alat Angkutan-Alat Angkutan Darat Bermotor-Kendaraan Bermotor Penumpang
+5.1.02.03.002.00038,Belanja Pemeliharaan Alat Angkutan-Alat Angkutan Darat Bermotor-Kendaraan Bermotor Beroda Dua
+5.1.02.03.002.00121,Belanja Pemeliharaan Alat Kantor dan Rumah Tangga-Alat Rumah Tangga-Alat Pendingin
+5.1.02.03.002.00405,Belanja Pemeliharaan Komputer-Komputer Unit-Personal Computer
+5.1.02.03.002.00409,Belanja Pemeliharaan Komputer-Peralatan Komputer-Peralatan Personal Computer
+5.1.02.04,Belanja Perjalanan Dinas
+5.1.02.04.001,Belanja Perjalanan Dinas Dalam Negeri
+5.1.02.04.001.00001,Belanja Perjalanan Dinas Biasa
+5.1.02.04.001.00004,Belanja Perjalanan Dinas Paket Meeting Dalam Kota
+5.1.02.05,Belanja Uang dan/atau Jasa untuk Diberikan kepada Pihak Ketiga/Pihak Lain/Masyarakat
+5.1.02.05.001,Belanja Uang yang Diberikan kepada Pihak Ketiga/Pihak Lain/Masyarakat
+5.1.02.05.001.00002,Belanja Penghargaan atas Suatu Prestasi
+5.1.03,Belanja Bunga
+5.1.04,Belanja Subsidi
+5.1.05,Belanja Hibah
+5.1.06,Belanja Bantuan Sosial
+5.2,Belanja Modal
+5.2.01,Belanja Modal Tanah
+5.2.02,Belanja Modal Peralatan dan Mesin
+5.2.02.02,Belanja Modal Alat Angkutan
+5.2.02.02.001,Belanja Modal Alat Angkutan Darat Bermotor
+5.2.02.02.001.00004,Belanja Modal Kendaraan Bermotor Beroda Dua
+5.2.02.05,Belanja Modal Alat Kantor dan Rumah Tangga
+5.2.02.05.002,Belanja Modal Alat Rumah Tangga
+5.2.02.05.002.00006,Belanja Modal Alat Rumah Tangga Lainnya (Home Use)
+5.2.02.06,"Belanja Modal Alat Studio, Komunikasi, dan Pemancar"
+5.2.02.06.001,Belanja Modal Alat Studio
+5.2.02.06.001.00001,Belanja Modal Peralatan Studio Audio
+5.2.02.10,Belanja Modal Komputer
+5.2.02.10.001,Belanja Modal Komputer Unit
+5.2.02.10.001.00002,Belanja Modal Personal Computer
+5.2.02.10.002,Belanja Modal Peralatan Komputer
+5.2.02.10.002.00003,Belanja Modal Peralatan Personal Computer
+5.2.03,Belanja Modal Gedung dan Bangunan
+5.2.04,"Belanja Modal Jalan, Jaringan, dan Irigasi"
+5.2.05,Belanja Modal Aset Tetap Lainnya
+5.3,Belanja Tidak Terduga
+5.3.01,Belanja Tidak Terduga
+6,Pembiayaan Daerah
+7,Pendapatan Daerah-LO
+8,Beban Daerah

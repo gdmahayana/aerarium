@@ -12,9 +12,12 @@
   "app": {
     "windows": [
       {
-        "title": "aerarium",
-        "width": 800,
-        "height": 600
+        "title": "Aerarium",
+        "width": 1366,
+        "height": 820,
+        "minWidth": 1100,
+        "minHeight": 680,
+        "center": true
       }
     ],
     "security": {

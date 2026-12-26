@@ -167,7 +167,7 @@
 
         <!-- Kolom kiri: SHS Rencana -->
         <div>
-          <div style="font-size:11px; font-family:monospace; color:var(--text-3);">[{r.jenis}] {r.kode}</div>
+          <div style="font-size:12px; font-family:monospace; color:var(--text-3);">[{r.jenis}] {r.kode}</div>
           <div style="font-size:13px; font-weight:600; color:var(--text); margin-top:2px;">{r.uraian}</div>
           <div style="font-size:12px; color:var(--text-3); margin-top:2px;">{formatRp(r.harga)}</div>
         </div>
@@ -180,7 +180,7 @@
           {#if dipilih}
             <div style="padding:8px 12px; background:var(--surface-2); border:1px solid var(--accent); border-radius:6px; margin-bottom:8px; display:flex; justify-content:space-between; align-items:start;">
               <div>
-                <div style="font-size:11px; font-family:monospace; color:var(--text-3);">[{dipilih.jenis}] {dipilih.kode}</div>
+                <div style="font-size:12px; font-family:monospace; color:var(--text-3);">[{dipilih.jenis}] {dipilih.kode}</div>
                 <div style="font-size:13px; font-weight:600; color:var(--text);">{dipilih.uraian}</div>
                 <div style="font-size:12px; color:{dipilih.harga !== r.harga ? '#856404' : 'var(--text-3)'};">
                   {formatRp(dipilih.harga)}
@@ -189,7 +189,7 @@
                   {/if}
                 </div>
               </div>
-              <button class="btn btn-ghost" style="font-size:11px;" onclick={() => { pemetaan = { ...pemetaan, [r.id]: 0 }; dipilihMap = { ...dipilihMap }; delete dipilihMap[r.id]; cari = { ...cari, [r.id]: "" }; }}>Ganti</button>
+              <button class="btn btn-ghost" style="font-size:12px;" onclick={() => { pemetaan = { ...pemetaan, [r.id]: 0 }; dipilihMap = { ...dipilihMap }; delete dipilihMap[r.id]; cari = { ...cari, [r.id]: "" }; }}>Ganti</button>
             </div>
           {:else}
             <input
@@ -210,9 +210,9 @@
                     style="width:100%; text-align:left; padding:10px 12px; background:transparent; border:none; border-bottom:1px solid var(--border); cursor:pointer; display:flex; flex-direction:column; gap:2px;"
                     onclick={() => { pemetaan = { ...pemetaan, [r.id]: resmi.id }; dipilihMap = { ...dipilihMap, [r.id]: resmi }; cari = { ...cari, [r.id]: "" }; shsResults = { ...shsResults, [r.id]: [] }; }}
                   >
-                    <span style="font-size:11px; font-family:monospace; color:var(--text-3);">[{resmi.jenis}] {resmi.kode}</span>
+                    <span style="font-size:12px; font-family:monospace; color:var(--text-3);">[{resmi.jenis}] {resmi.kode}</span>
                     <span style="font-size:12px; color:var(--text);">{resmi.uraian}</span>
-                    <span style="font-size:11px; color:var(--text-3);">{formatRp(resmi.harga)} / {resmi.satuan}</span>
+                    <span style="font-size:12px; color:var(--text-3);">{formatRp(resmi.harga)} / {resmi.satuan}</span>
                   </button>
                 {/each}
               {/if}

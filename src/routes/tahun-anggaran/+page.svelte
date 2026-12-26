@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { tanya } from "$lib/stores/confirm";
   import { invoke } from "@tauri-apps/api/core";
   import { toast } from "$lib/stores/toast";
   import { onMount } from "svelte";
@@ -33,6 +34,7 @@
     submitting = true;
     try {
       await invoke("tambah_tahun_anggaran", { input: { tahun: Number(tahunBaru) } });
+      window.dispatchEvent(new Event("tahun-berubah"));
       tahunBaru = "";
       await muat();
     } catch (e) {
@@ -45,14 +47,16 @@
   async function setAktif(id: number) {
     try {
       await invoke("set_tahun_anggaran_aktif", { id });
+      window.dispatchEvent(new Event("tahun-berubah"));
       await muat();
     } catch (e) { toast.error(String(e)); }
   }
 
-  async function hapus(id: number) {
-    if (!confirm("Hapus tahun anggaran ini?")) return;
+  async function hapus(id: number, tahun: number) {
+    if (!(await tanya(`Hapus tahun anggaran ${tahun} beserta daftar sumber dananya? Tahun yang masih berisi data tidak akan dihapus.`))) return;
     try {
       await invoke("hapus_tahun_anggaran", { id });
+      window.dispatchEvent(new Event("tahun-berubah"));
       await muat();
     } catch (e) { toast.error(String(e)); }
   }
@@ -60,24 +64,25 @@
 
 <div class="page-header">
   <h2>Tahun Anggaran</h2>
-  <p>Kelola tahun anggaran yang digunakan</p>
+  <p>Tahun yang aktif dipakai di semua halaman. Bisa juga diganti dari pilihan di kiri atas.</p>
 </div>
 
 
 <div class="card" style="padding:20px; margin-bottom:20px; max-width:420px;">
   <div style="font-size:13px; font-weight:600; color:var(--text); margin-bottom:14px;">Tambah Tahun Anggaran</div>
-  <div style="display:flex; gap:10px;">
+  <form style="display:flex; gap:10px;" onsubmit={(e) => { e.preventDefault(); tambah(); }}>
     <input
+      aria-label="Tahun anggaran baru" min="2000" max="2100"
       type="number"
       placeholder="Contoh: 2026"
       bind:value={tahunBaru}
       class="input"
       style="max-width:160px;"
     />
-    <button onclick={tambah} disabled={submitting} class="btn btn-primary">
+    <button disabled={submitting || !tahunBaru} class="btn btn-primary">
       {submitting ? "Menyimpan..." : "Tambah"}
     </button>
-  </div>
+  </form>
 </div>
 
 {#if loading}
@@ -98,9 +103,9 @@
         </div>
         <div style="display:flex; gap:8px;">
           {#if !item.aktif}
-            <button onclick={() => setAktif(item.id)} class="btn btn-ghost">Set Aktif</button>
+            <button onclick={() => setAktif(item.id)} class="btn btn-ghost">Pakai tahun ini</button>
           {/if}
-          <button onclick={() => hapus(item.id)} class="btn btn-danger">Hapus</button>
+          <button onclick={() => hapus(item.id, item.tahun)} class="btn btn-danger">Hapus</button>
         </div>
       </div>
     {/each}
