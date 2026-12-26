@@ -1,213 +1,111 @@
-# Aerarium
+# Arsitektur Aerarium
 
-> Plan with Confidence. Change with Control.
+## Prinsip
 
-## Tentang
+**Mendukung, bukan menggantikan.** SIPD tetap sistem resminya. Aerarium membantu pekerjaan sebelum dan sesudah data masuk ke sana.
 
-Aerarium adalah aplikasi desktop open source untuk membantu perencana
-dan pengelola anggaran OPD di Indonesia mengelola siklus hidup dokumen
-anggaran.
+**Data di komputer sendiri.** Seluruh data tersimpan di satu file SQLite. Aplikasi tidak membutuhkan internet, akun, atau server.
 
-Aerarium bukan pengganti SIPD. Aerarium adalah ruang kerja pendukung
-yang membantu perencana mengelola kompleksitas pekerjaan di sekitar
-proses formal penganggaran.
+**Bebas mencoba, resmi bila berdasar hukum.** Perencana boleh mengubah isi anggaran kapan saja. Melebihi pagu, melebihi ancer-ancer, atau turun di bawah realisasi hanya ditandai. Yang dibatasi adalah tag resmi: tag hanya bisa dibuat bila dasar hukumnya lengkap.
 
-## Filosofi
+**Riwayat tidak berubah.** Isi rekam dan tag resmi dijaga trigger database, sehingga tidak bisa diubah lewat aplikasi.
 
-**Support, Not Replace**
-Mendukung proses formal penganggaran, bukan menggantikannya.
-Tetap berguna meski SIPD mengalami kendala.
+**Diperiksa dulu, baru disimpan.** Impor dan perubahan harga massal menampilkan akibatnya sebelum menulis ke database.
 
-**Offline-First, Desktop-First**
-Tidak membutuhkan koneksi internet untuk fungsi inti.
-Data utama tersimpan lokal, pengguna punya kendali penuh.
+## Model anggaran
 
-**Data Integrity**
-Data yang sudah memiliki konsekuensi tidak boleh diubah sembarangan.
-Setiap perubahan mempertahankan hubungan dengan kondisi sebelumnya.
+Satu tahun anggaran punya satu anggaran. RKA, DPA, dan DPPA bukan dokumen yang terpisah, melainkan keadaan anggaran yang sama pada waktu berbeda.
 
-**Traceability**
-Aerarium harus mampu menjelaskan perjalanan sebuah dokumen:
-dari mana asalnya, apa yang berubah, kapan, dan mengapa.
+```
+Bebas → PPAS → RKA → APBD → DPA → DPPA
+```
 
-**Open Source by Design**
-Kode terbuka untuk diperiksa, dipelajari, dikembangkan, dan
-disesuaikan oleh komunitas sesuai ketentuan lisensi.
+- **Tahap** (`bebas`, `ppas`, `rka`, `perubahan`) dipilih perencana dan boleh berpindah maju atau mundur.
+- **Tag resmi** menandai satu rekam sebagai RKA, APBD, DPA, DPPA, atau pergeseran DPA/DPPA beserta dasar hukumnya.
+- **Posisi** di halaman Anggaran adalah langkah terjauh menurut tahap dan tag (`src/lib/tahap.ts`).
+- **Surat Edaran** adalah acuan untuk tag RKA, bukan pemicu versi baru.
 
-## Stack
+Tag di Aerarium adalah catatan perencana. Penetapan resminya tetap dokumen pemerintah daerah.
 
-| Layer | Teknologi | Keterangan |
+### Rekam dan uji coba
+
+| Git | Aerarium | Tabel |
 |---|---|---|
-| Desktop Framework | Tauri v2 | Cross-platform, ringan |
-| Frontend | Svelte + TypeScript | UI reaktif, performa tinggi |
-| Backend | Rust | Logika bisnis, keamanan |
-| Database | SQLite (rusqlite bundled) | Lokal, tidak perlu install |
-| Build Tool | Vite + pnpm | Modern, cepat |
+| commit | Rekam | `rekam` |
+| branch | Uji coba | `uji_coba` |
+| working tree | Ruang kerja | `anggaran_sub_kegiatan`, `rincian_*` |
+| merge tiga sisi | Terapkan | dihitung dari `uji_coba.dasar_json` |
+| tag | Tag resmi | `penetapan` |
+| diff | Bandingkan | dihitung saat dibuka |
 
-## Adaptasi Konsep Git ke Penganggaran
+Ruang kerja selalu berisi satu cabang: anggaran utama atau satu uji coba. Saat berpindah, isi ruang kerja disimpan ke cabang asal, lalu isi cabang tujuan dimuat. Karena itu halaman penyusunan bekerja sama di cabang mana pun.
 
-| Konsep Git | Istilah Aerarium | Implementasi |
-|---|---|---|
-| commit | rekam | Simpan perubahan dengan pesan |
-| branch | tahap | RKA-SKPD, DPA-SKPD, DPPA-SKPD |
-| merge | tetapkan | Dokumen disahkan/final |
-| tag/release | dokumen final | Salinan saat dokumen dikunci |
-| diff | perbandingan | Selisih antar versi dokumen |
-| log | riwayat | jejak_rekam — audit trail |
-| snapshot | salinan final | State dokumen saat ditetapkan |
-| conflict | benturan | Benturan rencana vs realisasi |
-| lock | kunci | Bagian yang sudah ada realisasi |
-| stash | rencana sementara | Simulasi belum resmi |
-| parent | asal | DPA-SKPD berasal dari RKA-SKPD |
+Terapkan membandingkan tiga sisi: isi saat uji coba dibuat, isi uji coba sekarang, dan anggaran utama sekarang. Perubahan yang hanya terjadi di anggaran utama tidak tertimpa. Perubahan di kedua sisi yang hasilnya berbeda diputuskan perencana.
 
-## Prinsip Desain
+Tag resmi dan realisasi hanya dicatat di anggaran utama.
 
-**1. Jejak Rekam (Event Sourcing Hybrid)**
-Tabel utama menyimpan kondisi terkini. Tabel jejak_rekam menyimpan
-setiap perubahan penting secara append-only. Snapshot menyimpan
-kondisi dokumen pada tahap tertentu.
+### Susunan rincian
 
-**2. Catatan Permanen (Immutable Records)**
-Bagian yang sudah ada realisasi tidak bisa diubah. Namun bagian
-yang belum terealisasi tetap bisa disesuaikan melalui mekanisme
-perubahan yang sah.
+```
+Program → Kegiatan → Sub Kegiatan → Rekening → Pengelompokan [#] → Keterangan [-] → Item
+```
 
-**3. Salinan Final (Snapshot)**
-Saat dokumen ditetapkan, seluruh state disimpan sebagai salinan
-permanen yang tidak bisa diubah.
+Program, kegiatan, dan sub kegiatan adalah katalog yang tidak terikat tahun. Sub kegiatan yang dipakai dipilih untuk tiap anggaran beserta pagunya.
 
-**4. Salinan Penuh (Full Copy)**
-Saat RKA-SKPD baru dibuat, seluruh rincian disalin dari versi
-sebelumnya. Setiap dokumen berdiri sendiri sebagai audit trail.
+Data yang harus bertahan saat berpindah uji coba, misalnya anggaran kas dan realisasi, disimpan terpisah dari ruang kerja dengan kode atau id item sebagai kuncinya.
 
-**5. Realization Conflict Engine**
-Tiga level deteksi benturan:
-- Critical: pagu di bawah realisasi yang harus ditanggung
-- Warning: perubahan pada komponen yang sudah terealisasi
-- Information: konsekuensi perubahan yang perlu diketahui
+## Lapisan kode
 
-**6. Budget Impact Analyzer**
-Gambaran dampak perubahan sebelum direkam ke dokumen resmi:
-selisih pagu, sisa alokasi, perubahan rekening, potensi benturan.
+```
+Svelte (src/)  →  perintah Tauri (lib.rs)  →  commands/*.rs  →  SQLite
+```
 
-**7. Rencana Sementara**
-Simulasi potong/tambah/geser yang belum resmi direkam ke dokumen.
-Perencana bisa eksplorasi bebas sebelum memutuskan.
+- **Tampilan** ada di `src/routes`, dan komponen bersama di `src/lib/components`. Hitungan untuk tampilan, misalnya perkiraan kredit dan rencana gaji, ada di `src/lib/*.ts`.
+- **Perintah Tauri** di `src-tauri/src/lib.rs` membuka database lalu memanggil modul yang sesuai. Perintah baca yang berat berjalan di luar thread utama.
+- **Logika bisnis** ada di `src-tauri/src/commands`, satu modul per fitur. Aturan modul yang rumit ditulis di komentar awal berkasnya.
+- **Skema dan migrasi** ada di `src-tauri/src/db`.
 
-**8. Migrasi Schema**
-Database harus bisa diupgrade tanpa kehilangan data.
+### Modul utama di `src-tauri/src/commands`
 
-## State Machine Dokumen
-
-draft → konsep → ditetapkan → dikunci → diarsipkan
-
-
-Status internal Aerarium tidak sama dengan status penetapan resmi
-pemerintah.
-
-## Siklus Dokumen
-
-SE v1 → RKA-SKPD v1 (konsep) ──┐
-SE v2 → RKA-SKPD v2 (konsep) ──┤ versi lama otomatis dikunci
-SE v3 → RKA-SKPD v3 (konsep) ──┘
-↓ ditetapkan
-DPA-SKPD (asal: RKA-SKPD v3)
-↓ dikunci
-SE Perubahan v1 → RKA-SKPD Perubahan v1 ──┐
-SE Perubahan v2 → RKA-SKPD Perubahan v2 ──┘
-↓ ditetapkan
-DPPA-SKPD (asal: RKA-SKPD Perubahan v2)
-
-
-### Aturan Siklus
-- Setiap RKA-SKPD/RKA-SKPD Perubahan baru dipicu oleh SE resmi
-- Saat vN dibuat, v(N-1) otomatis dikunci
-- Hanya versi terakhir yang bisa ditetapkan
-- Realisasi tidak mengunci seluruh kegiatan, hanya bagian terealisasi
-
-## Arsitektur Berlapis
-
-Presentation Layer → UI, dashboard, editor, simulasi
-Application Layer → commands, use case, orkestrasi
-Domain Layer → aturan penganggaran, versioning, validasi
-Persistence Layer → SQLite, repository, migrasi
-Audit Layer → jejak_rekam, append-only
-Document Layer → import, ekspor, parsing
-
-
-Logika bisnis penting dijalankan di backend Rust, bukan frontend.
-
-## Peran Pengguna
-
-| Peran | Akses | Keterangan |
-|---|---|---|
-| Perencana | Penuh | Satu-satunya yang edit dan putuskan |
-| Kontributor | Lihat + komentar | Via web app (fitur v1.x) |
-
-## Struktur Folder
-
-aerarium/
-├── src/ # Frontend Svelte
-│ ├── routes/ # Halaman-halaman app
-│ ├── lib/
-│ │ ├── components/ # Komponen UI reusable
-│ │ ├── stores/ # State management Svelte
-│ │ └── utils/ # Helper functions
-│ └── app.html
-├── src-tauri/ # Backend Rust
-│ ├── src/
-│ │ ├── commands/ # Tauri commands
-│ │ │ ├── mod.rs
-│ │ │ └── import_ssh.rs
-│ │ ├── db/ # Database
-│ │ │ ├── mod.rs
-│ │ │ └── schema.rs
-│ │ ├── models/ # Struktur data
-│ │ ├── lib.rs
-│ │ └── main.rs
-│ └── Cargo.toml
-├── docs/
-│ ├── architecture.md
-│ ├── database.md
-│ ├── features.md
-│ └── workflow.md
-└── static/
-
-
-## Identitas
-
-| | |
+| Modul | Tugas |
 |---|---|
-| **Nama** | Aerarium |
-| **Tagline** | Plan with Confidence. Change with Control. |
-| **Kategori** | Open Source Budget Management Workspace |
-| **Identifier** | com.gdmahayana.aerarium |
-| **Lisensi** | GNU Affero General Public License v3.0 |
-| **Repository** | https://github.com/gdmahayana/aerarium |
-| **Target** | OPD/SKPD pemerintah daerah Indonesia |
+| `anggaran`, `rincian`, `kegiatan`, `rekening`, `tahun_anggaran` | Data dasar anggaran dan katalog |
+| `ruang_kerja`, `terapkan` | Rekam, uji coba, dan penerapannya |
+| `bandingkan`, `anggap_sama`, `pergeseran` | Perbandingan dan pemeriksaan pergeseran |
+| `import_ssh`, `tautan_shs`, `usulan_shs`, `berkas_usulan` | SHS, tautan ke item, dan usulannya |
+| `nomenklatur`, `referensi_sipd`, `impor_pagu`, `impor_rincian`, `salin` | Impor dan salin data |
+| `ekspor_sipd`, `cocokkan_sipd` | Membaca ekspor SIPD dan mencocokkannya |
+| `ancer_ancer`, `tempel_gaji`, `prakiraan_maju` | Alat bantu penyusunan |
+| `anggaran_kas`, `banding_kas` | Anggaran kas dan perbandingannya |
+| `realisasi`, `realisasi_fisik`, `bidang`, `laporan_realisasi`, `pdf` | Realisasi dan laporan |
+| `cadangan` | Cadangan dan pemulihan |
+| `rujukan_kode`, `jalur`, `export` | Rujukan kode, nama program dan kegiatan, dan ekspor Excel |
 
-## Roadmap
+### Data bawaan
 
-### v0.1.0 — Fondasi
-- Setup database + migrasi schema
-- Manajemen tahun anggaran dan dokumen
-- Import SSH/SHBJ dari Excel SIPD
-- Penyusunan rincian belanja
+`src-tauri/src/data` berisi nomenklatur urusan 2.13, nama rekening belanja, kodefikasi kelompok aset, dan daftar satuan. Isinya data rujukan, bukan anggaran suatu OPD.
 
-### v0.2.0 — Versioning dan Simulasi
-- Jejak rekam dan riwayat
-- Rencana sementara (simulasi)
-- Perbandingan antar dokumen
-- Realization Conflict Engine
-- Budget Impact Analyzer
-- Export Excel + PDF
+## Susunan folder
 
-### v0.3.0 — Penguatan
-- Backup dan restore
-- Import reconciliation engine
-- Pengujian integritas database
-
-### v1.0.0 — Self-Hosting
-- Server OPD opsional
-- Web app kontributor (lihat + komentar)
-- Fitur kirim/tarik dokumen
+```
+aerarium/
+├── src/                    Tampilan (SvelteKit)
+│   ├── routes/
+│   │   ├── anggaran/       Anggaran, rincian, uji coba, bandingkan, kas, realisasi
+│   │   ├── alat/           Gaji & TPP, Usulan SHS, Prakiraan Maju
+│   │   ├── ssh/            Database SHS
+│   │   ├── kode/           Rujukan Kode
+│   │   ├── master-data/    Katalog, sumber dana, rekening, bidang
+│   │   ├── cadangan/       Cadangan dan pemulihan
+│   │   ├── tahun-anggaran/
+│   │   └── dokumen/        Halaman model lama, tidak lagi ditautkan dari menu
+│   └── lib/                Komponen, store, dan hitungan tampilan
+├── src-tauri/              Aplikasi Tauri (Rust)
+│   └── src/
+│       ├── commands/       Logika bisnis per fitur
+│       ├── db/             Skema, migrasi, dan tes database
+│       ├── data/           Data bawaan
+│       ├── models/         Struktur data
+│       └── lib.rs          Daftar perintah Tauri
+└── docs/                   Dokumentasi
+```
