@@ -53,6 +53,15 @@ pub fn daftar_kelompok() -> &'static [KelompokAset] {
     })
 }
 
+/// Nama kode barang di semua tingkat (mis. 1.1.12 Persediaan) menurut daftar kodefikasi.
+/// SHS hanya memuat nama tingkat keenam.
+pub(super) fn nama_kode_barang() -> impl Iterator<Item = (String, String)> {
+    csv::Reader::from_reader(DAFTAR.as_bytes())
+        .into_records()
+        .filter_map(Result::ok)
+        .map(|r| (kunci_kode(&r[0]), r[1].to_string()))
+}
+
 /// Kelompok yang pernah dipasangkan dengan sebuah rekening.
 #[derive(Debug, Serialize, PartialEq)]
 pub struct Saran {
