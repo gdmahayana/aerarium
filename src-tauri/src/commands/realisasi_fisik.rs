@@ -515,10 +515,11 @@ pub fn buat_lembar(conn: &Connection, anggaran_id: i64, bulan: usize, folder: &s
     if d.bidang.is_empty() {
         return Err("Belum ada sub kegiatan yang diberi bidang. Pasang dulu di Master Data, tab Bidang".into());
     }
+    let jalur = super::jalur::baca(conn)?;
     let mut nama_berkas = Vec::new();
     for b in &d.bidang {
         let sub: Vec<&SubFisik> = d.sub.iter().filter(|s| s.bidang.as_ref() == Some(&b.nama)).collect();
-        let mut buku = susun_lembar(&b.nama, d.tahun, bulan, &sub).map_err(e)?;
+        let mut buku = susun_lembar(&b.nama, d.tahun, bulan, &sub, &jalur).map_err(e)?;
         let aman: String = b.nama.chars().map(|c| if c.is_alphanumeric() || " .-_()".contains(c) { c } else { ' ' }).collect();
         let dasar = format!("Realisasi Fisik {} {} - {}", BULAN[bulan - 1], d.tahun, rapikan(&aman));
         let mut nama = format!("{dasar}.xlsx");
@@ -533,7 +534,7 @@ pub fn buat_lembar(conn: &Connection, anggaran_id: i64, bulan: usize, folder: &s
     Ok(nama_berkas)
 }
 
-fn susun_lembar(bidang: &str, tahun: i64, bulan: usize, sub: &[&SubFisik]) -> Result<Workbook, XlsxError> {
+fn susun_lembar(bidang: &str, tahun: i64, bulan: usize, sub: &[&SubFisik], jalur: &super::jalur::NamaJalur) -> Result<Workbook, XlsxError> {
     let mut buku = Workbook::new();
     let l = buku.add_worksheet().set_name("Isian")?;
     let garis = Format::new().set_border(FormatBorder::Thin).set_border_color(Color::RGB(0xBFBFBF)).set_align(FormatAlign::Top);
@@ -545,6 +546,7 @@ fn susun_lembar(bidang: &str, tahun: i64, bulan: usize, sub: &[&SubFisik]) -> Re
     let persen = garis.clone().set_num_format("0.00%");
     let kepala = garis.clone().set_bold().set_text_wrap().set_align(FormatAlign::Center).set_background_color(Color::RGB(0xD9E2EC));
     let judul_sub = garis.clone().set_bold().set_background_color(Color::RGB(0xE8EEF4));
+    let judul_jalur = garis.clone().set_bold();
     let judul_rek = garis.clone().set_italic();
 
     l.write(0, 0, PENANDA)?;
@@ -567,7 +569,13 @@ fn susun_lembar(bidang: &str, tahun: i64, bulan: usize, sub: &[&SubFisik]) -> Re
     let judul = |l: &mut Worksheet, b: u32, t: String, f: &Format| -> Result<(), XlsxError> {
         l.merge_range(b, 1, b, akhir, &t, f).map(|_| ())
     };
+    let mut sebelum = None;
     for s in sub {
+        for k in jalur.kepala(&s.kode, sebelum) {
+            judul(l, b, format!("{} {}", k.kode, k.nama), &judul_jalur)?;
+            b += 1;
+        }
+        sebelum = Some(s.kode.as_str());
         judul(l, b, format!("{} {}", s.kode, s.uraian), &judul_sub)?;
         b += 1;
         for r in &s.rekening {

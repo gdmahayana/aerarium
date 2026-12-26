@@ -3,6 +3,7 @@ use rust_xlsxwriter::*;
 use serde_json::Value;
 
 use super::bandingkan::HasilBandingkan;
+use super::jalur::NamaJalur;
 
 pub fn export_shs_rencana(conn: &Connection, tahun_anggaran_id: i64, output_path: &str) -> Result<usize, String> {
     let mut stmt = conn.prepare(
@@ -386,10 +387,21 @@ pub fn export_kertas_kerja(
         if let Some(last) = rekap.last_mut() { last.total += hitung_jumlah(rd); }
     }
 
+    let jalur = super::jalur::baca(conn)?;
     let mut grand_pagu:  f64 = 0.0;
     let mut grand_total: f64 = 0.0;
-    for (i, item) in rekap.iter().enumerate() {
-        let rr = (i + 1) as u32;
+    let mut rr: u32 = 1;
+    let mut sebelum = None;
+    for item in &rekap {
+        for k in jalur.kepala(&item.kode, sebelum) {
+            sheet2.write_with_format(rr, 0, &k.kode, if k.program { &fmt_program } else { &fmt_kegiatan }).map_err(|e| e.to_string())?;
+            sheet2.write_with_format(rr, 1, &k.nama, if k.program { &fmt_program } else { &fmt_kegiatan }).map_err(|e| e.to_string())?;
+            for kolom in 2..5 {
+                sheet2.write_blank(rr, kolom, if k.program { &fmt_program } else { &fmt_kegiatan }).map_err(|e| e.to_string())?;
+            }
+            rr += 1;
+        }
+        sebelum = Some(item.kode.as_str());
         let selisih = item.pagu - item.total;
         let f_sel = if selisih >= 0.0 { &fmt_selisih_ok } else { &fmt_selisih_warn };
         sheet2.write_with_format(rr, 0, &item.kode,  &fmt_item).map_err(|e| e.to_string())?;
@@ -399,8 +411,9 @@ pub fn export_kertas_kerja(
         sheet2.write_with_format(rr, 4, selisih,      f_sel).map_err(|e| e.to_string())?;
         grand_pagu  += item.pagu;
         grand_total += item.total;
+        rr += 1;
     }
-    let gr = rekap.len() as u32 + 1;
+    let gr = rr;
     let grand_selisih = grand_pagu - grand_total;
     let f_gs = if grand_selisih >= 0.0 { &fmt_selisih_ok } else { &fmt_selisih_warn };
     sheet2.write_with_format(gr, 0, "TOTAL",       &fmt_program).map_err(|e| e.to_string())?;
@@ -469,13 +482,13 @@ pub fn export_shs_resmi(conn: &Connection, tahun_anggaran_id: i64, output_path: 
 }
 
 /// Hasil Bandingkan ke Excel: lembar rincian perubahan dan rekap per rekening.
-pub fn export_bandingkan(h: &HasilBandingkan, hanya_berubah: bool, output_path: &str) -> Result<(), String> {
-    buku_bandingkan(h, hanya_berubah)
+pub fn export_bandingkan(h: &HasilBandingkan, jalur: &NamaJalur, hanya_berubah: bool, output_path: &str) -> Result<(), String> {
+    buku_bandingkan(h, jalur, hanya_berubah)
         .and_then(|mut buku| buku.save(output_path))
         .map_err(|e| e.to_string())
 }
 
-fn buku_bandingkan(h: &HasilBandingkan, hanya_berubah: bool) -> Result<Workbook, XlsxError> {
+fn buku_bandingkan(h: &HasilBandingkan, jalur: &NamaJalur, hanya_berubah: bool) -> Result<Workbook, XlsxError> {
     let mut buku = Workbook::new();
     let kepala = Format::new()
         .set_bold()
@@ -517,11 +530,24 @@ fn buku_bandingkan(h: &HasilBandingkan, hanya_berubah: bool) -> Result<Workbook,
         ("Status", 11.0), ("Perubahan", 50.0), ("Kode SHS", 28.0), ("Kode kelompok barang", 24.0),
     ])?;
     let mut baris = 5;
+    let mut sebelum: Option<String> = None;
     let mut antre: Vec<(usize, &Value)> = h.sub_kegiatan.iter().rev().map(|n| (0, n)).collect();
     while let Some((tingkat, n)) = antre.pop() {
         let status = n["status"].as_str().unwrap_or("");
         if hanya_berubah && status == "sama" {
             continue;
+        }
+        if tingkat == 0 {
+            // Label sub kegiatan diawali kodenya
+            let kode = n["label"].as_str().and_then(|l| l.split_whitespace().next()).unwrap_or("").to_string();
+            for k in jalur.kepala(&kode, sebelum.as_deref()) {
+                lembar.write_with_format(baris, 0, format!("{} \u{2014} {}", k.kode, k.nama), &teks(0, true))?;
+                for kolom in 1..8 {
+                    lembar.write_blank(baris, kolom, &teks(0, false))?;
+                }
+                baris += 1;
+            }
+            sebelum = Some(kode);
         }
         let tebal = tingkat <= 1;
         lembar.write_with_format(baris, 0, n["label"].as_str().unwrap_or(""), &teks(tingkat, tebal))?;

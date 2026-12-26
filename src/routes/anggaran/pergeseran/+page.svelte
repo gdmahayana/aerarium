@@ -1,4 +1,5 @@
 <script lang="ts">
+  import JalurKegiatan from "$lib/components/JalurKegiatan.svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { onMount } from "svelte";
   import { goto } from "$app/navigation";
@@ -257,6 +258,7 @@
       <div class="card sub">
         <div class="kepala">
           <div class="nama">
+            <JalurKegiatan kode={s.kode} />
             <span class="kecil blok">{s.kode}</span>
             <strong>{s.uraian}</strong>
             <span class="kecil blok">{s.geser.map(g => g.nama).join(", ")}</span>

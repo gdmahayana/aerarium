@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { jalur, namaJalur } from "$lib/stores/jalur";
   import { invoke } from "@tauri-apps/api/core";
   import { onMount } from "svelte";
   import { tulisAngka } from "$lib/angka";
@@ -207,7 +208,13 @@
         {@const maju = jumlah(p.sub, prakiraan)}
         <tbody>
           <tr class="program"><td>{p.uraian}</td><td class="kanan">{formatRp(pagu)}</td><td class="kanan">{formatRp(maju)}</td><td class="kanan">{beda(maju, pagu)}</td></tr>
-          {#each p.sub as s (s.id)}
+          {#each p.sub as s, i (s.id)}
+            {@const k = jalur($namaJalur, s.kode)?.kegiatan}
+            {#if k && k.kode !== jalur($namaJalur, p.sub[i - 1]?.kode)?.kegiatan.kode}
+              {@const isi = p.sub.filter(x => x.kode.startsWith(k.kode + "."))}
+              {@const [paguK, majuK] = [jumlah(isi, s => s.pagu), jumlah(isi, prakiraan)]}
+              <tr class="kegiatan"><td title={k.kode}>{k.nama}</td><td class="kanan">{formatRp(paguK)}</td><td class="kanan">{formatRp(majuK)}</td><td class="kanan">{beda(majuK, paguK)}</td></tr>
+            {/if}
             <tr>
               <td><a href="/anggaran/sub/{s.id}">{s.uraian}</a><span class="kode">{s.kode}</span></td>
               <td class="kanan">{formatRp(s.pagu)}</td>
@@ -269,6 +276,7 @@
   th, td { padding: 8px 14px; text-align: left; border-bottom: 1px solid var(--border); }
   th { font-size: 12px; font-weight: 600; color: var(--text-2); background: var(--surface-2); }
   tbody:last-child tr:last-child td { border-bottom: none; }
+  .kegiatan td { padding-top: 12px; font-weight: 600; color: var(--text-2); }
   .program td { font-weight: 600; background: var(--surface-2); }
   .kanan { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .isi { width: 230px; }

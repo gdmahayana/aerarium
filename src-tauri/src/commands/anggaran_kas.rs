@@ -14,6 +14,8 @@ use std::collections::{BTreeMap, HashMap};
 
 use rusqlite::{params, Connection, OptionalExtension};
 use rust_xlsxwriter::*;
+
+use super::jalur::{Kepala, NamaJalur};
 use serde::{Deserialize, Serialize};
 
 use super::rekening::uraian_tampil;
@@ -608,6 +610,18 @@ fn kepala(l: &mut Worksheet, g: &Gaya, judul: &[String], kolom_awal: &[(&str, f6
     Ok(r + 2)
 }
 
+/// Baris nama program dan kegiatan di atas sub kegiatan, tanpa angka supaya tidak ikut terjumlah
+fn isi_jalur(l: &mut Worksheet, r: &mut u32, kepala: Vec<Kepala>, kolom: u16, f: &Format) -> Result<(), XlsxError> {
+    for k in kepala {
+        isi_baris(l, *r, &[&k.kode, &k.nama], &[], f, f)?;
+        for i in 2..kolom {
+            l.write_blank(*r, i, f)?;
+        }
+        *r += 1;
+    }
+    Ok(())
+}
+
 fn isi_baris(l: &mut Worksheet, r: u32, teks: &[&str], angka: &[f64], ft: &Format, fa: &Format) -> Result<(), XlsxError> {
     for (k, t) in teks.iter().enumerate() {
         l.write_with_format(r, k as u16, *t, ft)?;
@@ -620,10 +634,10 @@ fn isi_baris(l: &mut Worksheet, r: u32, teks: &[&str], angka: &[f64], ft: &Forma
 
 pub fn ekspor(conn: &Connection, anggaran_id: i64, path: &str) -> Hasil<()> {
     let kas = baca(conn, anggaran_id)?;
-    susun_buku(&kas).and_then(|mut b| b.save(path)).map_err(e)
+    susun_buku(&kas, &super::jalur::baca(conn)?).and_then(|mut b| b.save(path)).map_err(e)
 }
 
-fn susun_buku(kas: &AnggaranKas) -> Result<Workbook, XlsxError> {
+fn susun_buku(kas: &AnggaranKas, jalur: &NamaJalur) -> Result<Workbook, XlsxError> {
     let garis = || Format::new().set_border(FormatBorder::Thin).set_align(FormatAlign::Top);
     let g = Gaya {
         judul: Format::new().set_bold().set_align(FormatAlign::Center),
@@ -673,7 +687,10 @@ fn susun_buku(kas: &AnggaranKas) -> Result<Workbook, XlsxError> {
     let l = buku.add_worksheet().set_name("Per Rekening")?;
     let mut r = kepala(l, &g, &judul("RENCANA PENARIKAN DANA PER REKENING"),
         &[("Kode", 20.0), ("Uraian", 45.0), ("Jumlah Anggaran", 17.0)], &["Belum dibagi"])?;
+    let mut sebelum = None;
     for s in &kas.sub {
+        isi_jalur(l, &mut r, jalur.kepala(&s.kode, sebelum), 16, &g.teks_tebal)?;
+        sebelum = Some(s.kode.as_str());
         let bulan = jumlahkan(s.rekening.iter().map(|b| &b.bulan));
         let mut n = nilai(s.rekening.iter().map(|b| b.anggaran).sum(), &bulan);
         n.push(s.rekening.iter().map(Baris::selisih).sum());
@@ -695,7 +712,10 @@ fn susun_buku(kas: &AnggaranKas) -> Result<Workbook, XlsxError> {
     let mut r = kepala(l, &g, &judul("RENCANA PENARIKAN DANA PER ITEM"),
         &[("Kode Rekening", 20.0), ("Uraian", 45.0), ("Satuan", 14.0), ("", 9.0), ("Harga Satuan", 15.0), ("Jumlah", 17.0)], &["Belum dibagi"])?;
     let volume = garis().set_num_format("#,##0.##");
+    let mut sebelum = None;
     for s in &kas.sub {
+        isi_jalur(l, &mut r, jalur.kepala(&s.kode, sebelum), 19, &g.teks_tebal)?;
+        sebelum = Some(s.kode.as_str());
         isi_baris(l, r, &[&s.kode, &s.uraian, "", ""], &[], &g.teks_tebal, &g.angka_tebal)?;
         for k in 4..19 {
             l.write_blank(r, k, &g.teks)?;

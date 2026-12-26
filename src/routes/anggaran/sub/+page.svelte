@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { jalur, namaJalur } from "$lib/stores/jalur";
   import { tanya } from "$lib/stores/confirm";
   import { invoke } from "@tauri-apps/api/core";
   import { onMount, tick } from "svelte";
@@ -75,7 +76,6 @@
       tahunAktif = semuaTahun.find(t => t.aktif) || null;
       if (tahunAktif) {
         anggaran = await invoke<Anggaran>("get_anggaran", { tahunAnggaranId: tahunAktif.id });
-        namaProgram = Object.fromEntries((await invoke<{ kode: string; uraian: string }[]>("get_master_program")).map(p => [p.kode, p.uraian]));
         if (anggaran) await muat();
         tahapAwal = (await invoke<{ tahap_awal: boolean }>("get_ancer_ancer", { anggaranId: anggaran.id })).tahap_awal;
       }
@@ -119,21 +119,25 @@
     const kata = daftarSub.cari.toLowerCase().split(/\s+/).filter(Boolean);
     const cocok = SARINGAN.find(s => s.kunci === daftarSub.saring)!.cocok;
     return askList.filter(a => {
-      const teks = `${ringkasan[a.id]?.kode ?? ""} ${ringkasan[a.id]?.uraian ?? ""}`.toLowerCase();
+      const j = jalurSub(a);
+      const teks = `${ringkasan[a.id]?.kode ?? ""} ${ringkasan[a.id]?.uraian ?? ""} ${j?.program.nama ?? ""} ${j?.kegiatan.nama ?? ""}`.toLowerCase();
       return cocok(a) && kata.every(k => teks.includes(k));
     });
   });
 
-  let namaProgram = $state<Record<string, string>>({});
-  /** Tiga bagian pertama kode sub kegiatan adalah kode programnya */
-  let perProgram = $derived.by(() => {
-    const grup = new Map<string, AnggaranSubKegiatan[]>();
-    for (const a of subTampil) {
-      const kode = (ringkasan[a.id]?.kode ?? "").split(".").slice(0, 3).join(".");
-      grup.set(kode, [...(grup.get(kode) ?? []), a]);
+  const jalurSub = (a: AnggaranSubKegiatan) => jalur($namaJalur, ringkasan[a.id]?.kode);
+  function kelompokkan(daftar: AnggaranSubKegiatan[], tingkat: "program" | "kegiatan") {
+    const grup = new Map<string, { kode: string; nama: string; pagu: number; isi: AnggaranSubKegiatan[] }>();
+    for (const a of daftar) {
+      const { kode, nama } = jalurSub(a)?.[tingkat] ?? { kode: "", nama: "Tanpa program" };
+      const g = grup.get(kode) ?? { kode, nama, pagu: 0, isi: [] };
+      g.pagu += a.pagu;
+      g.isi.push(a);
+      grup.set(kode, g);
     }
-    return [...grup].map(([kode, isi]) => ({ kode, isi, nama: namaProgram[kode] ?? kode, pagu: isi.reduce((n, a) => n + a.pagu, 0) }));
-  });
+    return [...grup.values()];
+  }
+  let perProgram = $derived(kelompokkan(subTampil, "program").map(p => ({ ...p, kegiatan: kelompokkan(p.isi, "kegiatan") })));
 
   // Tombol sebelumnya dan berikutnya di halaman rincian mengikuti daftar yang sedang disaring
   $effect(() => {
@@ -413,7 +417,7 @@
 {:else}
   {#if askList.length}
     <div class="saringan">
-      <input class="input" type="search" style="width:260px;" aria-label="Cari sub kegiatan di anggaran" bind:value={daftarSub.cari} placeholder="Cari kode atau nama" />
+      <input class="input" type="search" style="width:260px;" aria-label="Cari sub kegiatan di anggaran" bind:value={daftarSub.cari} placeholder="Cari kode, nama, atau kegiatan" />
       {#each SARINGAN as s (s.kunci)}
         {@const jumlah = askList.filter(s.cocok).length}
         {#if jumlah || daftarSub.saring === s.kunci}
@@ -569,7 +573,9 @@
     {#each perProgram as p (p.kode)}
       <section class="card program">
         <div class="kepala-program"><h3>{p.nama}</h3><span>{formatRp(p.pagu)}</span></div>
-        {#each p.isi as ask (ask.id)}
+        {#each p.kegiatan as k (k.kode)}
+        <div class="kepala-kegiatan" title={k.kode}><h4>{k.nama}</h4><span>{formatRp(k.pagu)}</span></div>
+        {#each k.isi as ask (ask.id)}
           {@const r = ringkasan[ask.id]}
           {@const rincian = r?.total_rincian ?? 0}
           {@const beda = ask.pagu - rincian}
@@ -604,6 +610,7 @@
               <button class="pilihan-menu bahaya" onclick={() => hapus(ask)}>Hapus sub kegiatan</button>
             </MenuTombol>
           </div>
+        {/each}
         {/each}
       </section>
     {/each}
@@ -696,6 +703,9 @@
   .program { margin-bottom: 16px; }
   .kepala-program { display: flex; justify-content: space-between; gap: 16px; padding: 10px 60px 10px 16px; border-radius: 8px 8px 0 0; background: var(--surface-2); font-size: 12px; font-weight: 600; color: var(--text-2); font-variant-numeric: tabular-nums; }
   .kepala-program h3 { font-size: 12px; font-weight: 600; letter-spacing: 0; }
+  .kepala-kegiatan { display: flex; justify-content: space-between; gap: 16px; padding: 10px 60px 4px 16px; border-top: 1px solid var(--border); font-size: 12px; color: var(--text-2); font-variant-numeric: tabular-nums; }
+  .kepala-kegiatan h4 { font-size: 12px; font-weight: 600; }
+  .kepala-kegiatan + .sub { border-top: none; }
   .sub { display: flex; align-items: center; gap: 16px; padding: 0 16px; border-top: 1px solid var(--border); }
   .sub:hover { background: var(--surface-2); }
   .sub:last-child { border-radius: 0 0 8px 8px; }

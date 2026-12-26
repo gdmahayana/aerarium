@@ -1,4 +1,5 @@
 <script lang="ts">
+  import KepalaKegiatan from "$lib/components/KepalaKegiatan.svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { onMount } from "svelte";
   import { toast } from "$lib/stores/toast";
@@ -295,8 +296,9 @@
         <div class="kepala-sub judul">
           <span></span><span class="angka">Di SIPD</span><span class="angka">Rencana</span><span class="angka">Selisih</span>
         </div>
-        {#each subTampil as s (s.kode)}
+        {#each subTampil as s, i (s.kode)}
           {@const buka = terbuka.has(s.kode)}
+          <KepalaKegiatan kode={s.kode} sebelum={subTampil[i - 1]?.kode} />
           <div class="sub">
             <div class="kepala-sub">
               <button class="buka" onclick={() => toggle(s.kode)} aria-expanded={buka} disabled={s.total_sipd === null}>

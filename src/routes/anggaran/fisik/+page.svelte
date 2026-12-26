@@ -1,4 +1,5 @@
 <script lang="ts">
+  import KepalaKegiatan from "$lib/components/KepalaKegiatan.svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { onMount } from "svelte";
   import { page } from "$app/stores";
@@ -378,7 +379,8 @@
       <table>
         <thead><tr><th>{TINGKAT[tingkat]}</th><th>Item</th><th class="kanan">Pagu</th>{#if data.gabungan !== "tidak"}<th class="kanan">Fisik</th>{/if}<th class="kanan">Keuangan</th></tr></thead>
         <tbody>
-          {#each barisRekap as l (l.kode || l.uraian)}
+          {#each barisRekap as l, i (l.kode || l.uraian)}
+            {#if tingkat === "sub" || tingkat === "kegiatan"}<KepalaKegiatan kode={l.kode} sebelum={barisRekap[i - 1]?.kode} kolom={data.gabungan === "tidak" ? 4 : 5} hanyaProgram={tingkat === "kegiatan"} />{/if}
             <tr class:induk={l.tanpaGaji} class:jumlah={!l.kode && l.uraian === "Jumlah"}>
               <td>{l.uraian}{#if l.kode || l.sub}<br /><span class="kecil">{[l.kode, l.sub ? `${l.sub} sub kegiatan` : ""].filter(Boolean).join(" · ")}</span>{/if}</td>
               <td class="status">{tulisStatus(l.status)}</td>
@@ -425,9 +427,10 @@
     <div class="card daftar">
       <table>
         <thead><tr><th>Item</th><th>Metode</th><th class="kanan">Target</th><th class="kanan">Diterima</th><th class="kanan">Bulan ini</th><th class="kanan">Fisik</th><th class="kanan">Dibayar</th></tr></thead>
-        {#each tampil as s (s.kode)}
+        {#each tampil as s, i (s.kode)}
           {@const l = perSub.get(s.kode)}
           <tbody>
+            <KepalaKegiatan kode={s.kode} sebelum={tampil[i - 1]?.kode} kolom={7} />
             <tr class="sub">
               <td colspan="5">
                 <button class="lipat" aria-expanded={terbuka(s.kode)} onclick={() => buka[s.kode] = !terbuka(s.kode)}>
@@ -543,7 +546,7 @@
   th { font-size: 12px; color: var(--text-2); font-weight: 600; background: var(--surface-2); vertical-align: middle; }
   tbody:last-child tr:last-child td { border-bottom: none; }
   .sub td { background: var(--surface-2); font-weight: 600; }
-  .sub .kode, .sub .redup, .sub .kecil { font-weight: 400; }
+  .sub .kecil { font-weight: 400; }
   .rek td { font-weight: 600; }
   .rek .kecil { font-weight: 400; }
   .anak { padding-left: 34px; }

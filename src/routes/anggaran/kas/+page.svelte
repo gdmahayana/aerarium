@@ -1,4 +1,6 @@
 <script lang="ts">
+  import KepalaKegiatan from "$lib/components/KepalaKegiatan.svelte";
+  import JalurKegiatan from "$lib/components/JalurKegiatan.svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { onMount } from "svelte";
   import { goto } from "$app/navigation";
@@ -173,6 +175,7 @@
 
 <div class="page-header">
   {#if sub}<div><a href="/anggaran/kas" style="font-size:12px; color:var(--text-2);">← Semua sub kegiatan</a></div>{/if}
+  {#if sub}<JalurKegiatan kode={sub.kode} />{/if}
   <h2>{sub ? sub.uraian : "Anggaran Kas"}</h2>
   {#if sub}<p>{sub.kode}</p>{/if}
 </div>
@@ -299,8 +302,9 @@
           {#each perBulan ? PILIHAN_BULAN.map(b => b.nama) : TRIWULAN as n}<th class="kanan">{n}</th>{/each}
         </tr></thead>
         <tbody>
-          {#each kas.sub as s (s.kode)}
+          {#each kas.sub as s, i (s.kode)}
             {@const bulan = perBulanDari(s.rekening)}
+            <KepalaKegiatan kode={s.kode} sebelum={kas.sub[i - 1]?.kode} kolom={perBulan ? 15 : 7} />
             <tr>
               <td class="tetap"><a href="?sub={s.kode}">{s.uraian}<br /><span class="kode">{s.kode}</span></a>{#if s.rekening.some(bergeser)}<br /><span class="semula kiri">bergeser</span>{/if}</td>
               <td class="kanan">{formatRp(s.rekening.reduce((n, b) => n + b.anggaran, 0))}</td>

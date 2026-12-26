@@ -1,4 +1,5 @@
 <script lang="ts">
+  import KepalaKegiatan from "$lib/components/KepalaKegiatan.svelte";
   import { invoke } from "@tauri-apps/api/core";
   import { onMount } from "svelte";
   import { page } from "$app/stores";
@@ -239,6 +240,8 @@
   let subTampil = $derived(
     hasil ? hasil.sub_kegiatan.map((n, i) => ({ n, i })).filter(({ n }) => !hanyaBerubah || n.status !== "sama") : []
   );
+  /** Label sub kegiatan diawali kodenya */
+  const kodeSub = (n: Simpul) => n.label.split(" ")[0];
   let rekapTampil = $derived(hasil ? hasil.rekap_rekening.filter(r => !hanyaBerubah || r.berubah) : []);
   const kumpulkan = (n: Simpul): Kecil[] => [...n.kecil, ...n.anak.flatMap(kumpulkan)];
   let semuaKecil = $derived(hasil ? hasil.sub_kegiatan.flatMap(kumpulkan) : []);
@@ -416,7 +419,8 @@
       {:else if subTampil.length === 0}
         <div style="padding:24px; text-align:center; font-size:13px; color:var(--text-3);">Tidak ada perbedaan.</div>
       {:else}
-        {#each subTampil as { n, i } (i)}
+        {#each subTampil as { n, i }, u (i)}
+          <KepalaKegiatan kode={kodeSub(n)} sebelum={subTampil[u - 1] ? kodeSub(subTampil[u - 1].n) : null} />
           {@render baris(n, `${i}`)}
         {/each}
       {/if}

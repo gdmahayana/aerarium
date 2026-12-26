@@ -9,6 +9,7 @@
   import BilahKerja from "$lib/components/BilahKerja.svelte";
   import { segarkanUjiCobaAktif } from "$lib/stores/ruang-kerja";
   import { cadanganOtomatis, cadanganTerakhir, jalankanCadanganOtomatis, segarkanCadangan, umurCadangan } from "$lib/stores/cadangan";
+  import { segarkanJalur } from "$lib/stores/jalur";
   import { invoke } from "@tauri-apps/api/core";
 
   let { children } = $props();
@@ -59,6 +60,7 @@
     // Cadangan otomatis: saat dibuka, lalu tiap jam selama aplikasi tetap terbuka
     const cadangkan = () => jalankanCadanganOtomatis().catch(console.error);
     segarkanCadangan().catch(console.error);
+    segarkanJalur().catch(console.error);
     cadangkan();
     setInterval(cadangkan, 3_600_000);
     const saved = localStorage.getItem("aerarium-theme") || "dark";
@@ -72,6 +74,8 @@
     // Yang bergulir adalah <main>, bukan jendela, jadi SvelteKit tidak mengembalikannya ke atas
     if (from?.url && from.url.pathname !== to?.url?.pathname) isi?.scrollTo(0, 0);
     segarkanUjiCobaAktif().catch(console.error);
+    // Program dan kegiatan hanya berubah lewat Master Data atau pemulihan cadangan
+    if (from?.url && PENGATURAN.includes(from.url.pathname)) segarkanJalur().catch(console.error);
   });
 
   /** Dinaikkan supaya halaman yang terbuka dimuat ulang setelah isi ruang kerja berganti */
