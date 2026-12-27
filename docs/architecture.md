@@ -78,6 +78,7 @@ Svelte (src/)  →  perintah Tauri (lib.rs)  →  commands/*.rs  →  SQLite
 | `ancer_ancer`, `tempel_gaji`, `prakiraan_maju` | Alat bantu penyusunan |
 | `anggaran_kas`, `banding_kas` | Anggaran kas dan perbandingannya |
 | `realisasi`, `realisasi_fisik`, `bidang`, `laporan_realisasi`, `pdf` | Realisasi dan laporan |
+| `profil` | Profil OPD |
 | `cadangan` | Cadangan dan pemulihan |
 | `rujukan_kode`, `jalur`, `export` | Rujukan kode, nama program dan kegiatan, dan ekspor Excel |
 

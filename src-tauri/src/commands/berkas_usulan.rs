@@ -339,7 +339,7 @@ pub fn impor(conn: &Connection, tahun_id: i64, path: &str) -> Result<i64, String
     }
 
     let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
-    let id = buat(&tx, tahun_id).map_err(|e| e.to_string())?;
+    let id = buat(&tx, tahun_id)?;
     let mut u = baca(&tx, id).map_err(|e| e.to_string())?.ok_or("Usulan tidak tersimpan")?;
     for b in l.rows().take(judul) {
         let t = teks(b.first());

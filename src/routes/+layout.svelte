@@ -10,6 +10,8 @@
   import { segarkanUjiCobaAktif } from "$lib/stores/ruang-kerja";
   import { cadanganOtomatis, cadanganTerakhir, jalankanCadanganOtomatis, segarkanCadangan, umurCadangan } from "$lib/stores/cadangan";
   import { segarkanJalur } from "$lib/stores/jalur";
+  import { mulaiProfil } from "$lib/stores/profil";
+  import ProfilOpd from "$lib/components/ProfilOpd.svelte";
   import { invoke } from "@tauri-apps/api/core";
 
   let { children } = $props();
@@ -61,6 +63,7 @@
     const cadangkan = () => jalankanCadanganOtomatis().catch(console.error);
     segarkanCadangan().catch(console.error);
     segarkanJalur().catch(console.error);
+    mulaiProfil().catch(console.error);
     cadangkan();
     setInterval(cadangkan, 3_600_000);
     const saved = localStorage.getItem("aerarium-theme") || "dark";
@@ -193,6 +196,7 @@
 </div>
 <Toast />
 <ConfirmDialog />
+<ProfilOpd onsimpan={() => { versiIsi++; segarkanJalur().catch(console.error); }} />
 
 <style>
   .kepala-samping { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 12px 12px 20px; }

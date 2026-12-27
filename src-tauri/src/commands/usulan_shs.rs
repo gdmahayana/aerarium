@@ -359,20 +359,22 @@ pub fn semua(conn: &Connection, tahun_id: i64) -> Hasil<Vec<Usulan>> {
 }
 
 /// Usulan kosong. Pengusul dan pengalinya mengikuti usulan terakhir, dari tahun mana pun.
-pub fn buat(conn: &Connection, tahun_id: i64) -> Hasil<i64> {
+/// Nama dan singkatan dinasnya dari Profil OPD.
+pub fn buat(conn: &Connection, tahun_id: i64) -> Result<i64, String> {
+    let e = |e: rusqlite::Error| e.to_string();
     let n = conn.execute(
         "INSERT INTO usulan_shs (tahun_anggaran_id, nama, jabatan, opd, singkatan, justifikasi, inflasi)
          SELECT ?1, nama, jabatan, opd, singkatan, justifikasi, inflasi FROM usulan_shs ORDER BY id DESC LIMIT 1",
         [tahun_id],
-    )?;
+    ).map_err(e)?;
     if n == 0 {
-        conn.execute(
-            "INSERT INTO usulan_shs (tahun_anggaran_id, opd, singkatan)
-             VALUES (?1, 'Dinas Pemberdayaan Masyarakat dan Desa', 'DPMD')",
-            [tahun_id],
-        )?;
+        conn.execute("INSERT INTO usulan_shs (tahun_anggaran_id) VALUES (?1)", [tahun_id]).map_err(e)?;
     }
-    Ok(conn.last_insert_rowid())
+    let id = conn.last_insert_rowid();
+    if let Some(p) = super::profil::baca(conn)? {
+        conn.execute("UPDATE usulan_shs SET opd = ?2, singkatan = ?3 WHERE id = ?1", params![id, p.nama, p.singkatan]).map_err(e)?;
+    }
+    Ok(id)
 }
 
 /// Simpan seluruh isi usulan, menggantikan yang lama, lalu samakan SHS rencananya.
@@ -800,7 +802,11 @@ mod tests {
         assert_eq!(ringkas, [("usulan", "8.1.02.02.01.0030", "SBU", 1), ("shs", "8.1.02.02.01.0033", "SBU", 1)]);
 
         // Pengusul diteruskan ke usulan berikutnya, juga di tahun lain
+        let profil = r#"{"nama":"Dinas Contoh","singkatan":"DC","daerah":"","bidang_urusan":"1.02"}"#;
+        conn.execute("INSERT INTO pengaturan (kunci, nilai) VALUES ('profil_opd', ?1)", [profil]).unwrap();
         let baru = buat(&conn, 2).unwrap();
+        let dinas = conn.query_row("SELECT opd || '/' || singkatan FROM usulan_shs WHERE id = ?1", [baru], |r| r.get::<_, String>(0));
+        assert_eq!(dinas.unwrap(), "Dinas Contoh/DC");
         assert_eq!(baca(&conn, baru).unwrap().unwrap().nama, "Perencana");
         hapus(&conn, id).unwrap();
         assert!(simpan(&conn, &u).is_err());

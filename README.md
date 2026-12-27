@@ -83,8 +83,8 @@ Hasilnya ada di `src-tauri/target/release/bundle/`.
 
 ### Langkah pertama di aplikasi
 
-1. Buat tahun anggaran di kiri atas.
-2. Lengkapi **Master Data**. Nomenklatur urusan 2.13 (Pemberdayaan Masyarakat dan Desa) sudah terpasang; urusan lain, akun, dan sumber dana bisa diimpor dari Excel SIPD.
+1. Isi **Profil OPD** yang muncul saat aplikasi pertama dibuka, lalu buat tahun anggaran di kiri atas.
+2. Lengkapi **Master Data**. Nomenklatur urusan 2.13 (Pemberdayaan Masyarakat dan Desa) terpasang bila itu bidang urusan OPD Anda; urusan lain, akun, dan sumber dana bisa diimpor dari Excel SIPD.
 3. Impor harga di **Database SHS**.
 4. Tambahkan sub kegiatan dan pagunya di **Rincian Belanja**, lalu isi rinciannya.
 5. Nyalakan cadangan otomatis lewat **Cadangan data** di kiri bawah.
