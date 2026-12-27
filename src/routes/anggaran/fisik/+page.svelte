@@ -13,6 +13,7 @@
   import { namaBulan, type DaftarKredit } from "$lib/kredit";
   import { salin } from "$lib/salin";
   import { toast } from "$lib/stores/toast";
+  import { bukaProfil, namaLengkap, profilOpd } from "$lib/stores/profil";
   import TabRealisasi from "$lib/components/TabRealisasi.svelte";
   import Modal from "$lib/components/Modal.svelte";
 
@@ -26,7 +27,7 @@
   interface Letak { kode: string; kode_program: string; program: string; kode_kegiatan: string; kegiatan: string; bidang: string | null; }
   type Tingkat = "bidang" | "program" | "kegiatan" | "sub";
   const TINGKAT: Record<Tingkat, string> = { bidang: "Bidang", program: "Program", kegiatan: "Kegiatan", sub: "Sub kegiatan" };
-  interface Penanda { opd: string; jabatan: string; nama: string; }
+  interface Penanda { jabatan: string; nama: string; }
   interface ItemLaporan { rekening: string; uraian: string; metode: string; target: string; diterima: string; persen: number; bukti: string; }
   interface Masuk { bidang: string; bulan: number; terisi: number; kosong: number; tidak_dikenali: string[]; }
   type Saringan = "sub" | "ada" | "tanpa_bukti" | "lebih" | "beda" | "gaji" | "semua";
@@ -167,19 +168,26 @@
   }
 
   let cetak = $state<(Penanda & { tempat_tanggal: string; rincian: boolean; bidang: boolean }) | null>(null);
-  const bukaCetak = () => { if (data) cetak = { ...data.penanda, tempat_tanggal: "", rincian: false, bidang: true }; };
+  function bukaCetak() {
+    if (!$profilOpd) {
+      toast.error("Isi Profil OPD dulu, karena namanya tercetak di laporan.");
+      bukaProfil().catch(e => toast.error(String(e)));
+      return;
+    }
+    if (data) cetak = { ...data.penanda, tempat_tanggal: "", rincian: false, bidang: true };
+  }
 
   async function simpanLaporan(jenis: "pdf" | "xlsx") {
     if (!cetak || !data) return;
-    const { opd, jabatan, nama } = cetak;
+    const { jabatan, nama } = cetak;
     try {
       const { save } = await import("@tauri-apps/plugin-dialog");
       const path = await save({ filters: [{ name: jenis === "pdf" ? "PDF" : "Excel", extensions: [jenis] }], defaultPath: `Laporan Realisasi ${namaBulan(Number(bulan))} ${data.tahun}.${jenis}` });
       if (!path) return;
       sibuk = true;
       await invoke("ekspor_laporan_realisasi", { path, laporan: susunLaporan() });
-      await invoke("simpan_penanda_tangan", { penanda: { opd, jabatan, nama } });
-      data.penanda = { opd, jabatan, nama };
+      await invoke("simpan_penanda_tangan", { penanda: { jabatan, nama } });
+      data.penanda = { jabatan, nama };
       toast.success(`Laporan tersimpan di ${path}`);
       cetak = null;
     } catch (e) { toast.error(String(e), 10000); }
@@ -190,7 +198,7 @@
     const digabung = data!.gabungan !== "tidak";
     const jumlah = seluruhnya(laporan).flatMap(l => barisLaporan("opd", l));
     return {
-      ...cetak, tahun: data!.tahun, bulan: Number(bulan), gabungan: digabung ? GABUNGAN[data!.gabungan].nama : null,
+      ...cetak, opd: $profilOpd ? namaLengkap($profilOpd) : "", tahun: data!.tahun, bulan: Number(bulan), gabungan: digabung ? GABUNGAN[data!.gabungan].nama : null,
       catatan: [
         ...(data!.keuangan.length ? ["Realisasi keuangan menurut LPJ Fungsional SIPD."] : [`Realisasi keuangan belum ada karena LPJ ${namaBulan(Number(bulan))} belum diunggah.`]),
         ...(digabung ? [`Fisik sub kegiatan digabung dari itemnya dengan cara ${GABUNGAN[data!.gabungan].nama.toLowerCase()}. Fisik kegiatan, program, bidang, dan jumlahnya digabung dari sub kegiatannya dengan cara yang sama.`] : []),
@@ -500,7 +508,7 @@
 <Modal open={cetak !== null} judul="Laporan realisasi keuangan dan fisik" onclose={() => cetak = null}>
   {#if cetak}
     <p class="info">Sampai {namaBulan(Number(bulan))} {data?.tahun}, {laporan.length} sub kegiatan.</p>
-    <label class="isian">Nama OPD<input class="input" bind:value={cetak.opd} /></label>
+    <p class="info">Atas nama {$profilOpd ? namaLengkap($profilOpd) : ""}, dari Profil OPD di Master Data.</p>
     <div class="dua">
       <label class="isian">Jabatan penanda tangan<input class="input" bind:value={cetak.jabatan} /></label>
       <label class="isian">Nama penanda tangan<input class="input" bind:value={cetak.nama} /></label>

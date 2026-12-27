@@ -357,10 +357,15 @@ pub fn daftar_satuan(conn: &Connection) -> Hasil<Vec<String>> {
 mod tests {
     use super::*;
 
+    fn profil(bidang: &str) -> crate::commands::profil::Profil {
+        crate::commands::profil::Profil { nama: "Dinas Contoh".into(), bidang_urusan: bidang.into(), ..Default::default() }
+    }
+
     fn db() -> Connection {
         let mut conn = Connection::open_in_memory().unwrap();
         crate::db::siapkan(&conn, None).unwrap();
         nomenklatur::pasang_katalog_bawaan(&mut conn).unwrap();
+        crate::commands::profil::simpan(&mut conn, &profil("2.13")).unwrap();
         conn.execute("INSERT INTO tahun_anggaran (id, tahun) VALUES (1, 2027), (2, 2028)", []).unwrap();
         conn
     }
@@ -392,6 +397,24 @@ mod tests {
         "No", "Jenis Pemda", "Kode", "Urusan", "Bidang Urusan", "Program", "Kegiatan", "Sub Kegiatan", "Kinerja",
         "Indikator", "Satuan", "SPM", "Aktivitas/Layanan",
     ];
+
+    #[test]
+    fn penunjang_dinas_lain_tidak_masuk_ke_nomenklatur_bawaan() {
+        let mut conn = db();
+        let baris: &[&[&str]] = &[
+            KEPALA_NOMENKLATUR,
+            &["1", "Kab/Kota", "X.XX.01.2.01.0001", "U", "B", "P", "Kegiatan", "Sub", "K", "I", "Dokumen", "-", "Aktifitas"],
+        ];
+        crate::commands::profil::simpan(&mut conn, &profil("1.02")).unwrap();
+        let h = jalankan(&conn, baris, Opsi::default());
+        assert_eq!((h.program_baru, h.kegiatan_baru, h.baru), (1, 1, 1));
+        assert_eq!(teks(&conn, "SELECT uraian FROM master_sub_kegiatan WHERE kode = '1.02.01.2.01.0001'"), "Sub");
+        assert_eq!(hitung(&conn, "SELECT COUNT(*) FROM master_sub_kegiatan WHERE kode LIKE '2.13.%'"), 115);
+
+        conn.execute("DELETE FROM pengaturan", []).unwrap();
+        let sel: Vec<String> = ["X.XX.01.2.01.0001", "Sub", "P", "Kegiatan", "K", "I", "Dokumen"].map(String::from).into();
+        assert!(nomenklatur::impor_baris_sipd(&conn, &[&sel], false).unwrap_err().contains("Profil OPD"));
+    }
 
     #[test]
     fn nomenklatur_penunjang_masuk_ke_bidang_urusan_dinas() {

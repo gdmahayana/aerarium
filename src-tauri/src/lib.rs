@@ -312,7 +312,7 @@ fn get_usulan_shs(tahun_anggaran_id: i64) -> Result<Vec<commands::usulan_shs::Us
 #[tauri::command]
 fn buat_usulan_shs(tahun_anggaran_id: i64) -> Result<i64, String> {
     let conn = db::init_db().map_err(|e| e.to_string())?;
-    commands::usulan_shs::buat(&conn, tahun_anggaran_id).map_err(|e| e.to_string())
+    commands::usulan_shs::buat(&conn, tahun_anggaran_id)
 }
 
 #[tauri::command]
@@ -881,6 +881,17 @@ fn ekspor_laporan_realisasi(laporan: commands::laporan_realisasi::Laporan, path:
     commands::laporan_realisasi::tulis(&laporan, &path)
 }
 
+#[tauri::command(async)]
+fn get_profil_opd() -> Result<commands::profil::IsiProfil, String> {
+    baca(commands::profil::isi)
+}
+
+#[tauri::command]
+fn simpan_profil_opd(profil: commands::profil::Profil) -> Result<commands::profil::Profil, String> {
+    let mut conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::profil::simpan(&mut conn, &profil)
+}
+
 #[tauri::command]
 fn simpan_penanda_tangan(penanda: commands::realisasi_fisik::Penanda) -> Result<(), String> {
     let conn = db::init_db().map_err(|e| e.to_string())?;
@@ -1319,6 +1330,8 @@ pub fn run() {
             get_realisasi_fisik,
             atur_cara_fisik,
             atur_gabungan_fisik,
+            get_profil_opd,
+            simpan_profil_opd,
             simpan_penanda_tangan,
             ekspor_laporan_realisasi,
             buat_lembar_fisik,

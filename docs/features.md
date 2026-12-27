@@ -242,9 +242,15 @@ Belum ada: pendapatan dan pembiayaan, serta perbandingan dengan SPD.
 
 Program, kegiatan, sub kegiatan, sumber dana, rekening, dan bidang.
 
+**Profil OPD**
+
+- Nama, singkatan, kabupaten/kota, dan kode bidang urusan. Ditanyakan saat aplikasi pertama dibuka, dan bisa diubah di Master Data
+- Dipakai sebagai nama dinas di laporan realisasi dan usulan SHS baru, dan sebagai tujuan program penunjang saat impor dari SIPD
+- Database yang sudah berisi mendapat isian awal dari datanya sendiri; anggaran dan Master Data tidak diubah
+
 **Nomenklatur dari CSV**
 
-- Katalog urusan 2.13 (Pemberdayaan Masyarakat dan Desa) terpasang otomatis satu kali,
+- Katalog urusan 2.13 (Pemberdayaan Masyarakat dan Desa) terpasang satu kali bila bidang urusan di Profil OPD 2.13,
   tanpa menimpa isian yang sudah ada
 - Impor program, kegiatan, dan sub kegiatan beserta kinerja, indikator, dan satuan
   dari CSV nomenklatur Kemendagri (Master Data → Impor Nomenklatur)
@@ -257,7 +263,7 @@ Program, kegiatan, sub kegiatan, sumber dana, rekening, dan bidang.
   (Master Data → Impor dari SIPD). Beberapa berkas bisa dipilih sekaligus; jenisnya dikenali dari judul kolom
 - Hasil diperiksa dulu sebelum disimpan. Data yang tidak ada di berkas tidak dihapus, dan
   nama yang berbeda hanya diganti bila diminta
-- Program penunjang (`X.XX.01`) masuk ke bidang urusan dinas. Sub kegiatan otonomi khusus serta akun
+- Program penunjang (`X.XX.01`) masuk ke bidang urusan di Profil OPD. Sub kegiatan otonomi khusus serta akun
   pendapatan dan pembiayaan hanya ikut bila dicentang
 - Sumber dana yang sudah dipakai dipasangkan dengan kode SIPD; bila namanya ada dua, kodenya bisa dipilih
 - Daftar satuan hanya mengganti saran isian

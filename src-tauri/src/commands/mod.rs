@@ -33,3 +33,4 @@ pub mod berkas_usulan;
 pub mod terapkan;
 pub mod pergeseran;
 pub mod prakiraan_maju;
+pub mod profil;

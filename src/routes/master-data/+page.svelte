@@ -6,6 +6,7 @@
   import { bacaRekening, indukRekening } from "$lib/rekening";
   import { onMount } from "svelte";
   import { page } from "$app/stores";
+  import { bukaProfil, namaLengkap, profilOpd } from "$lib/stores/profil";
   import Bidang from "./Bidang.svelte";
   import ImporReferensi from "$lib/components/ImporReferensi.svelte";
 
@@ -365,6 +366,21 @@
   <p>Program, kegiatan, sub kegiatan, bidang, sumber dana, dan rekening yang dipakai saat menyusun anggaran.</p>
 </div>
 
+{#if $profilOpd !== undefined}
+  <div class="card" style="padding:16px; margin-bottom:12px; display:flex; justify-content:space-between; align-items:center; gap:24px;">
+    <div>
+      <div style="font-size:13px; font-weight:600;">Profil OPD</div>
+      <div style="font-size:12px; color:var(--text-2); margin-top:2px;">
+        {#if $profilOpd}
+          {namaLengkap($profilOpd)}{$profilOpd.singkatan ? ` (${$profilOpd.singkatan})` : ""}, bidang urusan {$profilOpd.bidang_urusan}
+        {:else}
+          Belum diisi. Dipakai di laporan, usulan SHS, dan impor nomenklatur.
+        {/if}
+      </div>
+    </div>
+    <button class="btn btn-ghost" onclick={() => bukaProfil().catch(e => toast.error(String(e)))}>{$profilOpd ? "Ubah" : "Isi profil"}</button>
+  </div>
+{/if}
 
 {#if tahunDimuat}
   <ImporReferensi tahunId={tahunAktifId} tahun={tahunAktif} onselesai={setelahImporReferensi} />
@@ -458,7 +474,7 @@
   <p style="font-size:13px; color:var(--text-3);">Memuat...</p>
 {:else if programs.length === 0}
   <div class="card" style="padding:48px; text-align:center;">
-    <p style="font-size:13px; color:var(--text-3);">Belum ada program. Tambah program dari Renstra/Renja.</p>
+    <p style="font-size:13px; color:var(--text-3);">Belum ada program. Isi Profil OPD, lalu impor nomenklatur dari SIPD atau tambah program dari Renstra/Renja.</p>
   </div>
 {:else}
   <div style="display:flex; flex-direction:column; gap:8px;">

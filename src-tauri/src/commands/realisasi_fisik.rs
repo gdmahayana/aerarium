@@ -124,7 +124,6 @@ pub struct DaftarFisik {
 /// Kepala dan tanda tangan laporan, dipakai lagi di laporan berikutnya
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Penanda {
-    pub opd: String,
     pub jabatan: String,
     pub nama: String,
 }
@@ -410,7 +409,7 @@ pub fn daftar(conn: &Connection, anggaran_id: i64, bulan: usize) -> Hasil<Daftar
         .collect();
     let gabungan = pengaturan(conn, "gabungan_fisik")?.unwrap_or_else(|| GABUNGAN[0].to_string());
     let penanda = pengaturan(conn, "penanda_laporan")?.and_then(|p| serde_json::from_str(&p).ok()).unwrap_or_else(|| Penanda {
-        opd: "Dinas Pemberdayaan Masyarakat dan Desa".into(), jabatan: "Kepala Dinas".into(), nama: String::new(),
+        jabatan: "Kepala Dinas".into(), nama: String::new(),
     });
     let keuangan = conn
         .prepare(

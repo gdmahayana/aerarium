@@ -62,12 +62,15 @@ pub fn impor(conn: &Connection, path: &str, timpa: bool) -> Result<HasilImpor, S
     Ok(hasil)
 }
 
+/// Bidang urusan yang nomenklaturnya tersedia di aplikasi. Yang lain diimpor dari SIPD.
+const BIDANG_BAWAAN: &str = "2.13";
 const KATALOG_BAWAAN: &str = include_str!("../data/nomenklatur-2.13.csv");
 /// Dicatat di `PRAGMA user_version`: 1 = nomenklatur, 2 = ditambah kode rekening.
 const VERSI_KATALOG: i64 = 2;
 
-/// Isi Master Data dengan katalog bawaan (urusan 2.13 dan kode rekening), sekali per database.
-/// Isian yang sudah ada tidak ditimpa, dan yang kemudian dihapus tidak kembali.
+/// Isi Master Data dengan nama rekening bawaan, sekali per database. Isian yang sudah ada tidak
+/// ditimpa, dan yang kemudian dihapus tidak kembali. Nomenklatur di database baru menunggu
+/// Profil OPD; di sini hanya database lama yang sudah memakainya yang dilengkapi.
 pub fn pasang_katalog_bawaan(conn: &mut Connection) -> rusqlite::Result<()> {
     let terpasang = |c: &Connection| c.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0));
     if terpasang(conn)? >= VERSI_KATALOG {
@@ -79,13 +82,25 @@ pub fn pasang_katalog_bawaan(conn: &mut Connection) -> rusqlite::Result<()> {
     if versi >= VERSI_KATALOG {
         return Ok(());
     }
-    if versi < 1 {
+    if versi < 1 && ada_bidang(&tx, BIDANG_BAWAAN)? {
         let baris = baca_csv(KATALOG_BAWAAN).expect("katalog bawaan harus sah");
         terapkan_sql(&tx, &baris, false)?;
     }
     super::rekening::pasang_katalog(&tx)?;
     tx.pragma_update(None, "user_version", VERSI_KATALOG)?;
     tx.commit()
+}
+
+fn ada_bidang(conn: &Connection, bidang: &str) -> rusqlite::Result<bool> {
+    conn.query_row("SELECT EXISTS (SELECT 1 FROM master_program WHERE kode LIKE ?1 || '.%')", [bidang], |r| r.get(0))
+}
+
+/// Pasang nomenklatur bawaan untuk bidang urusan ini, bila tersedia dan belum ada di Master Data.
+pub(super) fn pasang_nomenklatur_bawaan(conn: &Connection, bidang: &str) -> Result<(), String> {
+    if bidang != BIDANG_BAWAAN || ada_bidang(conn, bidang).map_err(|e| e.to_string())? {
+        return Ok(());
+    }
+    terapkan(conn, &baca_csv(KATALOG_BAWAAN)?, false).map(|_| ())
 }
 
 fn baca_file(path: &str) -> Result<Vec<Baris>, String> {
@@ -205,26 +220,12 @@ pub(super) fn impor_baris_sipd(conn: &Connection, sub: &[&[String]], timpa: bool
     terapkan(conn, &baris, timpa)
 }
 
-/// Bidang urusan dinas ini, misalnya `2.13`, menurut program di Master Data.
+/// Bidang urusan dinas ini, misalnya `2.13`. Tidak ditebak dari Master Data, karena isinya bisa
+/// milik bidang urusan lain dan program penunjangnya akan masuk ke sana.
 fn cari_bidang_dinas(conn: &Connection) -> Result<String, String> {
-    let kode: Vec<String> = conn
-        .prepare("SELECT kode FROM master_program")
-        .and_then(|mut s| s.query_map([], |r| r.get(0))?.collect())
-        .map_err(|e| e.to_string())?;
-    let bidang = |penunjang: bool| -> HashSet<String> {
-        kode.iter()
-            .filter_map(|k| k.trim().rsplit_once('.'))
-            .filter(|(b, p)| b.contains('.') && (!penunjang || *p == "01"))
-            .map(|(b, _)| b.to_string())
-            .collect()
-    };
-    [bidang(true), bidang(false)]
-        .into_iter()
-        .find(|b| b.len() == 1)
-        .and_then(|b| b.into_iter().next())
-        .ok_or_else(|| {
-            "Program penunjang di berkas ini berkode X.XX, dan bidang urusan dinas tidak bisa dipastikan dari Master Data".to_string()
-        })
+    super::profil::baca(conn)?.map(|p| p.bidang_urusan).ok_or_else(|| {
+        "Program penunjang di berkas ini berkode X.XX. Isi bidang urusan di Profil OPD (Master Data) dulu, lalu impor lagi".to_string()
+    })
 }
 
 fn semua_angka(s: &str) -> bool {
