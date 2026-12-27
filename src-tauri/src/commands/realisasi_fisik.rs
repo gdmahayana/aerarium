@@ -23,7 +23,7 @@ use super::nomenklatur::{kunci_kode, rapikan};
 use super::realisasi::BULAN;
 use super::rekening::uraian_tampil;
 use super::tautan_shs::rekening_gaji;
-use super::{anggaran_kas, bidang};
+use super::{anggaran_kas, bidang, nama_tahun};
 use crate::models::ruang_kerja::IsiItem;
 
 type Hasil<T> = Result<T, String>;
@@ -251,19 +251,19 @@ fn periksa_bulan(bulan: usize) -> Hasil<()> {
 
 pub fn daftar(conn: &Connection, anggaran_id: i64, bulan: usize) -> Hasil<DaftarFisik> {
     periksa_bulan(bulan)?;
-    let tahun = conn
+    let tahun: i64 = conn
         .query_row(
             "SELECT t.tahun FROM anggaran a JOIN tahun_anggaran t ON t.id = a.tahun_anggaran_id WHERE a.id = ?1",
             [anggaran_id], |r| r.get(0),
         )
         .map_err(e)?;
-    let peta = |sql: &str| -> Hasil<HashMap<String, String>> {
-        conn.prepare(sql)
-            .and_then(|mut s| s.query_map([], |r| Ok((kunci_kode(&r.get::<_, String>(0)?), r.get(1)?)))?.collect())
+    let peta = |tabel: &str| -> Hasil<HashMap<String, String>> {
+        conn.prepare(&format!("SELECT m.kode, {} FROM {tabel} m ORDER BY m.aktif", nama_tahun::uraian(tabel, "m", "?1")))
+            .and_then(|mut s| s.query_map([tahun], |r| Ok((kunci_kode(&r.get::<_, String>(0)?), r.get(1)?)))?.collect())
             .map_err(e)
     };
-    let program = peta("SELECT kode, uraian FROM master_program ORDER BY aktif")?;
-    let nama_sub = peta("SELECT kode, uraian FROM master_sub_kegiatan ORDER BY aktif")?;
+    let program = peta("master_program")?;
+    let nama_sub = peta("master_sub_kegiatan")?;
     let bidang = bidang::peta(conn)?;
     let cara: HashMap<i64, Cara> = conn
         .prepare("SELECT item_id, metode, target, alasan, satuan, selesai FROM cara_fisik WHERE anggaran_id = ?1")
@@ -378,8 +378,11 @@ pub fn daftar(conn: &Connection, anggaran_id: i64, bulan: usize) -> Hasil<Daftar
         .and_then(|mut s| s.query_map([anggaran_id], |r| r.get(0))?.collect())
         .map_err(e)?;
     kode.extend(sub.iter().map(|s| s.kode.clone()));
-    let nama_kegiatan = peta("SELECT kode, uraian FROM master_kegiatan ORDER BY aktif")?;
-    let kode_master = peta("SELECT kode, kode FROM master_sub_kegiatan ORDER BY aktif")?;
+    let nama_kegiatan = peta("master_kegiatan")?;
+    let kode_master: HashMap<String, String> = conn
+        .prepare("SELECT kode FROM master_sub_kegiatan ORDER BY aktif")
+        .and_then(|mut s| s.query_map([], |r| r.get::<_, String>(0).map(|k| (kunci_kode(&k), k)))?.collect())
+        .map_err(e)?;
     let letak = kode
         .into_iter()
         .map(|kode| {
@@ -514,7 +517,7 @@ pub fn buat_lembar(conn: &Connection, anggaran_id: i64, bulan: usize, folder: &s
     if d.bidang.is_empty() {
         return Err("Belum ada sub kegiatan yang diberi bidang. Pasang dulu di Master Data, tab Bidang".into());
     }
-    let jalur = super::jalur::baca(conn)?;
+    let jalur = super::jalur::baca(conn, d.tahun)?;
     let mut nama_berkas = Vec::new();
     for b in &d.bidang {
         let sub: Vec<&SubFisik> = d.sub.iter().filter(|s| s.bidang.as_ref() == Some(&b.nama)).collect();

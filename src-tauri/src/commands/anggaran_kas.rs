@@ -19,7 +19,7 @@ use super::jalur::{Kepala, NamaJalur};
 use serde::{Deserialize, Serialize};
 
 use super::rekening::uraian_tampil;
-use super::{anggaran, pergeseran, ruang_kerja};
+use super::{anggaran, nama_tahun, pergeseran, ruang_kerja};
 use crate::models::ruang_kerja::{Isi, IsiItem};
 
 type Hasil<T> = Result<T, String>;
@@ -248,14 +248,17 @@ fn baca_volume(conn: &Connection, anggaran_id: i64) -> rusqlite::Result<HashMap<
 
 /// Rekening yang masih punya rencana kas tetapi sudah hilang dari dasarnya tetap ditampilkan
 /// dengan anggaran 0, supaya kasnya terlihat harus dipindahkan.
-fn baris_ada<'a>(conn: &Connection, sub: &'a mut Vec<Sub>, (kode_sub, kode): &Kunci) -> Hasil<&'a mut Baris> {
+fn baris_ada<'a>(conn: &Connection, tahun: i64, sub: &'a mut Vec<Sub>, (kode_sub, kode): &Kunci) -> Hasil<&'a mut Baris> {
     let nama = |sql: &str, kode: &str| -> Hasil<String> {
-        Ok(conn.query_row(sql, [kode], |r| r.get(0)).optional().map_err(e)?.unwrap_or_default())
+        Ok(conn.query_row(sql, params![kode, tahun], |r| r.get(0)).optional().map_err(e)?.unwrap_or_default())
     };
     let i = match sub.iter().position(|s| s.kode == *kode_sub) {
         Some(i) => i,
         None => {
-            let uraian = nama("SELECT uraian FROM master_sub_kegiatan WHERE kode = ?1 ORDER BY aktif DESC, id LIMIT 1", kode_sub)?;
+            let uraian = nama(
+                &format!("SELECT {} FROM master_sub_kegiatan m WHERE kode = ?1 ORDER BY aktif DESC, id LIMIT 1", nama_tahun::uraian("master_sub_kegiatan", "m", "?2")),
+                kode_sub,
+            )?;
             sub.push(Sub { kode: kode_sub.clone(), uraian, rekening: Vec::new() });
             sub.sort_by(|a, b| a.kode.cmp(&b.kode));
             sub.iter().position(|s| s.kode == *kode_sub).ok_or("Sub kegiatan tidak ditemukan")?
@@ -265,7 +268,7 @@ fn baris_ada<'a>(conn: &Connection, sub: &'a mut Vec<Sub>, (kode_sub, kode): &Ku
     let j = match rekening.iter().position(|b| b.kode == *kode) {
         Some(j) => j,
         None => {
-            let uraian = uraian_tampil(kode, nama("SELECT uraian FROM rekening WHERE kode = ?1", kode)?);
+            let uraian = uraian_tampil(kode, nama(&format!("SELECT {} FROM rekening r WHERE kode = ?1", nama_tahun::uraian("rekening", "r", "?2")), kode)?);
             rekening.push(Baris { kode: kode.clone(), uraian, anggaran: 0.0, bulan: [0.0; 12], semula: None, item: Vec::new(), sesuai: false });
             rekening.len() - 1
         }
@@ -308,7 +311,7 @@ pub fn baca(conn: &Connection, anggaran_id: i64) -> Hasil<AnggaranKas> {
     let mut sub = susun_sub(&isi);
     let rencana = baca_rencana(conn, anggaran_id).map_err(e)?;
     for (kunci, bulan) in &rencana {
-        baris_ada(conn, &mut sub, kunci)?.bulan = *bulan;
+        baris_ada(conn, tahun, &mut sub, kunci)?.bulan = *bulan;
     }
     let volume = baca_volume(conn, anggaran_id).map_err(e)?;
     let catatan = baca_catatan(conn, anggaran_id)?;
@@ -317,7 +320,7 @@ pub fn baca(conn: &Connection, anggaran_id: i64) -> Hasil<AnggaranKas> {
     let pembanding = catatan.iter().find(|(_, _, isi)| *isi != rencana);
     if let Some((_, _, isi)) = pembanding {
         for kunci in isi.keys() {
-            baris_ada(conn, &mut sub, kunci)?;
+            baris_ada(conn, tahun, &mut sub, kunci)?;
         }
         for s in &mut sub {
             for b in &mut s.rekening {
@@ -634,7 +637,7 @@ fn isi_baris(l: &mut Worksheet, r: u32, teks: &[&str], angka: &[f64], ft: &Forma
 
 pub fn ekspor(conn: &Connection, anggaran_id: i64, path: &str) -> Hasil<()> {
     let kas = baca(conn, anggaran_id)?;
-    susun_buku(&kas, &super::jalur::baca(conn)?).and_then(|mut b| b.save(path)).map_err(e)
+    susun_buku(&kas, &super::jalur::baca(conn, kas.tahun)?).and_then(|mut b| b.save(path)).map_err(e)
 }
 
 fn susun_buku(kas: &AnggaranKas, jalur: &NamaJalur) -> Result<Workbook, XlsxError> {

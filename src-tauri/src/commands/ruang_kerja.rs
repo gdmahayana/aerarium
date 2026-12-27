@@ -9,6 +9,7 @@ use std::collections::HashMap;
 
 use rusqlite::{params, Connection, OptionalExtension, Row};
 
+use crate::commands::nama_tahun::{self, TAHUN_ANGGARAN};
 use crate::commands::{tautan_shs, terapkan};
 use crate::models::ruang_kerja::{
     HasilMuat, Isi, IsiItem, IsiKeterangan, IsiPengelompokan, IsiRekening, IsiSubKegiatan, Rekam,
@@ -113,11 +114,11 @@ pub fn baca_isi(conn: &Connection, anggaran_id: i64) -> Hasil<Isi> {
     )?;
     let mut rekening = per_induk(
         conn,
-        "SELECT rr.*, rr.anggaran_sub_kegiatan_id AS induk, r.kode, r.uraian, r.level
+        &format!("SELECT rr.*, rr.anggaran_sub_kegiatan_id AS induk, r.kode, {} AS uraian, r.level
          FROM rincian_rekening rr
          JOIN rekening r ON r.id = rr.rekening_id
          JOIN anggaran_sub_kegiatan ask ON ask.id = rr.anggaran_sub_kegiatan_id
-         WHERE ask.anggaran_id = ?1 ORDER BY rr.urutan, rr.id",
+         WHERE ask.anggaran_id = ?1 ORDER BY rr.urutan, rr.id", nama_tahun::uraian("rekening", "r", TAHUN_ANGGARAN)),
         anggaran_id,
         |r| {
             Ok(IsiRekening {
@@ -134,10 +135,10 @@ pub fn baca_isi(conn: &Connection, anggaran_id: i64) -> Hasil<Isi> {
     )?;
     let mut sub_kegiatan = per_induk(
         conn,
-        "SELECT ask.*, ask.anggaran_id AS induk, m.kode, m.uraian
+        &format!("SELECT ask.*, ask.anggaran_id AS induk, m.kode, {} AS uraian
          FROM anggaran_sub_kegiatan ask
          JOIN master_sub_kegiatan m ON m.id = ask.master_sub_kegiatan_id
-         WHERE ask.anggaran_id = ?1 ORDER BY ask.id",
+         WHERE ask.anggaran_id = ?1 ORDER BY ask.id", nama_tahun::uraian("master_sub_kegiatan", "m", TAHUN_ANGGARAN)),
         anggaran_id,
         |r| {
             Ok(IsiSubKegiatan {

@@ -9,6 +9,7 @@ use std::collections::{hash_map::Entry, HashMap, HashSet};
 use rusqlite::{params, params_from_iter, Connection};
 use serde::Serialize;
 
+use super::nama_tahun::{uraian, TAHUN_ANGGARAN};
 use super::nomenklatur::kunci_kode;
 use super::ruang_kerja;
 use crate::db::migrasi::kolom_ada;
@@ -272,7 +273,7 @@ pub struct SelisihHarga {
 
 pub fn get_selisih_harga(conn: &Connection, anggaran_id: i64) -> Result<Vec<SelisihHarga>, String> {
     let sql = format!(
-        "SELECT ri.id, ask.id, msk.kode, msk.uraian, ri.uraian, ri.spesifikasi, ri.harga, s.harga,
+        "SELECT ri.id, ask.id, msk.kode, {}, ri.uraian, ri.spesifikasi, ri.harga, s.harga,
                 ri.volume * COALESCE(ri.koef2, 1.0) * COALESCE(ri.koef3, 1.0) * COALESCE(ri.koef4, 1.0)
                     * (1.0 + ri.ppn / 100.0),
                 ri.realisasi, s.jenis, s.sumber, s.satuan,
@@ -282,7 +283,8 @@ pub fn get_selisih_harga(conn: &Connection, anggaran_id: i64) -> Result<Vec<Seli
          JOIN shs s ON s.id = ri.shs_id
          WHERE ask.anggaran_id = ?1 AND ask.bebas_shs = 0 AND NOT ({REKENING_GAJI})
            AND ri.dikunci = 0 AND s.harga > 0 AND ABS(ri.harga - s.harga) >= 0.005
-         ORDER BY msk.kode, rr.urutan, rr.id, rp.urutan, rp.id, rk.urutan, rk.id, ri.urutan, ri.id"
+         ORDER BY msk.kode, rr.urutan, rr.id, rp.urutan, rp.id, rk.urutan, rk.id, ri.urutan, ri.id",
+        uraian("master_sub_kegiatan", "msk", TAHUN_ANGGARAN)
     );
     let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
     let hasil = stmt

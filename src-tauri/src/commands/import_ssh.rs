@@ -439,7 +439,7 @@ pub fn halaman_shs(
     let cari = cari.to_lowercase();
     let (mut rekening, mut rekening_lama) = (Vec::new(), Vec::new());
     if !cari.is_empty() {
-        let kamus = Kamus::muat(conn)?;
+        let kamus = Kamus::muat(conn, super::nama_tahun::dari_tahun_id(conn, tahun_id)?)?;
         let cocok = |kode: &str| {
             kode.split(',').map(str::trim).filter(|k| !k.is_empty()).any(|k| {
                 k.contains(&cari) || kamus.nama(k).is_some_and(|n| n.to_lowercase().contains(&cari))

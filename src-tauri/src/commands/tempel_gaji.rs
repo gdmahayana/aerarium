@@ -8,6 +8,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 use super::ancer_ancer::baca_nominal;
+use super::nama_tahun::{self, uraian, TAHUN_ANGGARAN};
 use super::nomenklatur::rapikan;
 use super::rekening::nama_bawaan;
 use super::tautan_shs::{rekening_gaji, REKENING_GAJI};
@@ -180,10 +181,11 @@ pub struct HitunganGaji {
 pub fn get_hitungan(conn: &Connection, anggaran_id: i64) -> Hasil<HitunganGaji> {
     let mut rekening = conn
         .prepare(&format!(
-            "SELECT r.kode, r.uraian,
+            "SELECT r.kode, {},
                 EXISTS (SELECT 1 FROM rincian_rekening rr JOIN anggaran_sub_kegiatan ask ON ask.id = rr.anggaran_sub_kegiatan_id
                         WHERE rr.rekening_id = r.id AND ask.anggaran_id = ?1)
-             FROM rekening r WHERE {REKENING_GAJI} ORDER BY r.kode"
+             FROM rekening r WHERE {REKENING_GAJI} ORDER BY r.kode",
+            uraian("rekening", "r", TAHUN_ANGGARAN)
         ))
         .and_then(|mut s| {
             s.query_map([anggaran_id], |r| Ok(RekeningGaji { kode: r.get(0)?, uraian: r.get(1)?, dipakai: r.get(2)? }))?
@@ -199,12 +201,13 @@ pub fn get_hitungan(conn: &Connection, anggaran_id: i64) -> Hasil<HitunganGaji> 
     let sub = conn
         .prepare(&format!(
             "SELECT * FROM (
-                SELECT ask.id, m.kode, m.uraian, ask.pagu,
+                SELECT ask.id, m.kode, {} AS uraian, ask.pagu,
                     EXISTS (SELECT 1 FROM rincian_rekening rr JOIN rekening r ON r.id = rr.rekening_id
                             WHERE rr.anggaran_sub_kegiatan_id = ask.id AND {REKENING_GAJI}) AS berisi
                 FROM anggaran_sub_kegiatan ask JOIN master_sub_kegiatan m ON m.id = ask.master_sub_kegiatan_id
                 WHERE ask.anggaran_id = ?1)
-             WHERE berisi OR uraian LIKE '%gaji%' ORDER BY berisi DESC, kode"
+             WHERE berisi OR uraian LIKE '%gaji%' ORDER BY berisi DESC, kode",
+            uraian("master_sub_kegiatan", "m", TAHUN_ANGGARAN)
         ))
         .and_then(|mut s| {
             s.query_map([anggaran_id], |r| Ok(SubGaji { id: r.get(0)?, kode: r.get(1)?, uraian: r.get(2)?, pagu: r.get(3)? }))?
@@ -318,7 +321,7 @@ fn rekening_ada(conn: &Connection, ask_id: i64) -> Hasil<RekeningAda> {
     let mut hasil = RekeningAda::new();
     let mut stmt = conn
         .prepare(
-            "SELECT r.kode, r.uraian, i.id,
+            &format!("SELECT r.kode, {}, i.id,
                     i.volume * COALESCE(i.koef2, 1) * COALESCE(i.koef3, 1) * COALESCE(i.koef4, 1) * (1 + i.ppn / 100.0),
                     i.harga, i.realisasi, i.dikunci
              FROM rincian_rekening rr
@@ -326,10 +329,10 @@ fn rekening_ada(conn: &Connection, ask_id: i64) -> Hasil<RekeningAda> {
              LEFT JOIN rincian_pengelompokan p ON p.rincian_rekening_id = rr.id
              LEFT JOIN rincian_keterangan k ON k.rincian_pengelompokan_id = p.id
              LEFT JOIN rincian_item i ON i.rincian_keterangan_id = k.id
-             WHERE rr.anggaran_sub_kegiatan_id = ?1",
+             WHERE rr.anggaran_sub_kegiatan_id = ?1", uraian("rekening", "r", "?2")),
         )
         .map_err(e)?;
-    let mut rows = stmt.query([ask_id]).map_err(e)?;
+    let mut rows = stmt.query([ask_id, nama_tahun::dari_sub(conn, ask_id).map_err(e)?]).map_err(e)?;
     while let Some(r) = rows.next().map_err(e)? {
         let isi = hasil.entry(r.get(0).map_err(e)?).or_insert((r.get(1).map_err(e)?, Vec::new()));
         if let Some(id) = r.get(2).map_err(e)? {
@@ -364,7 +367,12 @@ fn tambah(conn: &Connection, ask_id: i64, n: &NominalGaji) -> Hasil<bool> {
         .unwrap_or_else(|| ("pemaketan".into(), None));
 
     let (rekening_id, ..) = rekening::simpan(conn, &n.kode, &n.uraian).map_err(e)?;
-    let nama: String = conn.query_row("SELECT uraian FROM rekening WHERE id = ?1", [rekening_id], |r| r.get(0)).map_err(e)?;
+    let nama: String = conn
+        .query_row(
+            &format!("SELECT {} FROM rekening r WHERE r.id = ?1", uraian("rekening", "r", "?2")),
+            [rekening_id, nama_tahun::dari_sub(conn, ask_id).map_err(e)?], |r| r.get(0),
+        )
+        .map_err(e)?;
     // Rekeningnya bisa sudah ada tetapi belum berisi item
     conn.execute(
         "INSERT INTO rincian_rekening (anggaran_sub_kegiatan_id, rekening_id, urutan)

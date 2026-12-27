@@ -4,6 +4,7 @@ use serde_json::Value;
 
 use super::bandingkan::HasilBandingkan;
 use super::jalur::NamaJalur;
+use super::nama_tahun;
 
 pub fn export_shs_rencana(conn: &Connection, tahun_anggaran_id: i64, output_path: &str) -> Result<usize, String> {
     let mut stmt = conn.prepare(
@@ -121,13 +122,14 @@ pub fn export_kertas_kerja(
     anggaran_id: i64,
     output_path: &str,
 ) -> Result<(), String> {
-    let sql = "
+    let nama = |tabel, alias| nama_tahun::uraian(tabel, alias, nama_tahun::TAHUN_ANGGARAN);
+    let sql = format!("
         SELECT
-            mp.kode, mp.uraian,
-            mk.kode, mk.uraian,
-            msk.kode, msk.uraian,
+            mp.kode, {},
+            mk.kode, {},
+            msk.kode, {},
             dsk.id, dsk.pagu,
-            r.kode, r.uraian,
+            r.kode, {},
             rp.label, rp.jenis,
             rk.label,
             ri.uraian, ri.spesifikasi,
@@ -148,9 +150,9 @@ pub fn export_kertas_kerja(
         WHERE dsk.anggaran_id = ?1
         ORDER BY mp.kode, mk.kode, msk.kode, dsk.id,
                  rrek.urutan, rp.urutan, rk.urutan, ri.urutan
-    ";
+    ", nama("master_program", "mp"), nama("master_kegiatan", "mk"), nama("master_sub_kegiatan", "msk"), nama("rekening", "r"));
 
-    let mut stmt = conn.prepare(sql).map_err(|e| e.to_string())?;
+    let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
     let rows: Vec<ExportRow> = stmt
         .query_map(rusqlite::params![anggaran_id], |row| {
             Ok(ExportRow {
@@ -387,7 +389,7 @@ pub fn export_kertas_kerja(
         if let Some(last) = rekap.last_mut() { last.total += hitung_jumlah(rd); }
     }
 
-    let jalur = super::jalur::baca(conn)?;
+    let jalur = super::jalur::baca(conn, nama_tahun::dari_anggaran(conn, anggaran_id).map_err(|e| e.to_string())?)?;
     let mut grand_pagu:  f64 = 0.0;
     let mut grand_total: f64 = 0.0;
     let mut rr: u32 = 1;

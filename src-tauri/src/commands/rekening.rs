@@ -8,9 +8,10 @@
 use std::collections::HashMap;
 use std::sync::OnceLock;
 
-use rusqlite::{params, Connection, OptionalExtension};
+use rusqlite::{params, types::Value, Connection, OptionalExtension};
 use serde::Serialize;
 
+use super::nama_tahun;
 use super::nomenklatur::kunci_kode;
 
 const KATALOG: &str = include_str!("../data/rekening.csv");
@@ -89,11 +90,11 @@ pub fn uraian_tampil(kode: &str, uraian: String) -> String {
 pub struct Kamus(HashMap<String, String>);
 
 impl Kamus {
-    pub fn muat(conn: &Connection) -> rusqlite::Result<Self> {
+    pub fn muat(conn: &Connection, tahun: i64) -> rusqlite::Result<Self> {
         let mut nama: HashMap<String, String> =
             katalog().iter().map(|(k, (_, u))| (k.clone(), u.to_string())).collect();
-        let mut stmt = conn.prepare("SELECT kode, uraian FROM rekening")?;
-        let baris = stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
+        let mut stmt = conn.prepare(&format!("SELECT r.kode, {} FROM rekening r", nama_tahun::uraian("rekening", "r", "?1")))?;
+        let baris = stmt.query_map([tahun], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))?;
         for b in baris {
             let (kode, uraian) = b?;
             if !belum_bernama(&kode, &uraian) {
@@ -104,8 +105,8 @@ impl Kamus {
     }
 
     /// Seperti `muat`, ditambah nama kode barang: yang tersimpan lebih dulu, lalu daftar kodefikasi.
-    pub fn muat_semua(conn: &Connection) -> rusqlite::Result<Self> {
-        let mut kamus = Self::muat(conn)?;
+    pub fn muat_semua(conn: &Connection, tahun: i64) -> rusqlite::Result<Self> {
+        let mut kamus = Self::muat(conn, tahun)?;
         let mut stmt = conn.prepare("SELECT kode, uraian FROM kode_barang")?;
         for b in stmt.query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))? {
             let (kode, uraian) = b?;
@@ -173,14 +174,16 @@ pub fn simpan(conn: &Connection, kode: &str, uraian: &str) -> rusqlite::Result<(
 
 /// Rekening belanja untuk rincian, memuat semua kata yang dicari. Yang sudah dipakai lebih dulu,
 /// lalu sub rincian objek, karena hanya tingkat itu yang bisa dipilih di SIPD.
-pub fn cari_belanja(conn: &Connection, kata: &str) -> rusqlite::Result<Vec<(i64, String, String)>> {
+pub fn cari_belanja(conn: &Connection, tahun: i64, kata: &str) -> rusqlite::Result<Vec<(i64, String, String)>> {
     let pola: Vec<String> = kata.split_whitespace().map(|k| format!("%{k}%")).collect();
-    let syarat: String = (1..=pola.len()).map(|n| format!(" AND (kode LIKE ?{n} OR uraian LIKE ?{n})")).collect();
+    let nilai = std::iter::once(Value::from(tahun)).chain(pola.iter().cloned().map(Value::from));
+    let syarat: String = (2..pola.len() + 2).map(|n| format!(" AND (kode LIKE ?{n} OR uraian LIKE ?{n})")).collect();
     conn.prepare(&format!(
-        "SELECT id, kode, uraian FROM rekening WHERE kode LIKE '5%'{syarat}
-         ORDER BY id IN (SELECT rekening_id FROM rincian_rekening) DESC, level = 6 DESC, kode LIMIT 20"
+        "SELECT id, kode, uraian FROM (SELECT r.id, r.kode, r.level, {} AS uraian FROM rekening r) WHERE kode LIKE '5%'{syarat}
+         ORDER BY id IN (SELECT rekening_id FROM rincian_rekening) DESC, level = 6 DESC, kode LIMIT 20",
+        nama_tahun::uraian("rekening", "r", "?1")
     ))?
-    .query_map(rusqlite::params_from_iter(&pola), |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
+    .query_map(rusqlite::params_from_iter(nilai), |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?
     .collect()
 }
 
@@ -234,7 +237,7 @@ mod tests {
 
     #[test]
     fn kode_dibaca_bertingkat() {
-        let j = Kamus::muat(&db()).unwrap().jenjang("5.1.02.01.001.00024");
+        let j = Kamus::muat(&db(), nama_tahun::SEMUA).unwrap().jenjang("5.1.02.01.001.00024");
         let isi: Vec<_> = j.iter().map(|j| (j.tingkat, j.uraian.as_deref().unwrap())).collect();
         assert_eq!(isi, [
             ("akun", "Belanja Daerah"),
@@ -248,7 +251,7 @@ mod tests {
 
     #[test]
     fn rekening_tak_dikenal_tetap_punya_induk() {
-        let j = Kamus::muat(&db()).unwrap().jenjang("5.1.02.01.001.99999");
+        let j = Kamus::muat(&db(), nama_tahun::SEMUA).unwrap().jenjang("5.1.02.01.001.99999");
         assert_eq!(j[4].uraian.as_deref(), Some("Belanja Barang Pakai Habis"));
         assert_eq!(j[5].uraian, None);
         let k = "5.1.02.01.001.99999";
@@ -261,10 +264,10 @@ mod tests {
         let conn = db();
         pasang_katalog(&conn).unwrap();
         conn.execute("INSERT INTO rekening (kode, uraian, level) VALUES ('4.1.04.15.059.00004', 'Pengembalian Belanja Alat Tulis Kantor', 6)", []).unwrap();
-        let h = cari_belanja(&conn, "tulis kantor alat").unwrap();
+        let h = cari_belanja(&conn, nama_tahun::SEMUA, "tulis kantor alat").unwrap();
         assert_eq!(h[0].1, "5.1.02.01.001.00024");
         assert!(h.iter().all(|r| r.1.starts_with('5')));
-        assert_eq!(cari_belanja(&conn, "5.1.02").unwrap()[0].1.split('.').count(), 6);
+        assert_eq!(cari_belanja(&conn, nama_tahun::SEMUA, "5.1.02").unwrap()[0].1.split('.').count(), 6);
     }
 
     #[test]

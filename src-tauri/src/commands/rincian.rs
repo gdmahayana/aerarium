@@ -1,4 +1,5 @@
 use rusqlite::Connection;
+use crate::commands::nama_tahun;
 use crate::commands::rekening::{uraian_tampil, Kamus};
 use crate::commands::tautan_shs::{kode_shs, REKENING_GAJI};
 use crate::models::rincian::{
@@ -75,19 +76,21 @@ pub fn get_rincian_sub(conn: &Connection, anggaran_sub_kegiatan_id: i64) -> Resu
 // === RINCIAN REKENING ===
 
 pub fn get_rincian_rekening(conn: &Connection, anggaran_sub_kegiatan_id: i64) -> Result<Vec<RincianRekening>, String> {
+    let tahun = nama_tahun::dari_sub(conn, anggaran_sub_kegiatan_id).map_err(|e| e.to_string())?;
+    let nama = nama_tahun::uraian("rekening", "r", "?2");
     let mut stmt = conn
         .prepare(&format!("
             SELECT rr.id, rr.anggaran_sub_kegiatan_id, rr.rekening_id,
-                   r.kode, r.uraian, rr.urutan, rr.created_at, COALESCE({REKENING_GAJI}, 0)
+                   r.kode, {nama}, rr.urutan, rr.created_at, COALESCE({REKENING_GAJI}, 0)
             FROM rincian_rekening rr
             LEFT JOIN rekening r ON r.id = rr.rekening_id
             WHERE rr.anggaran_sub_kegiatan_id = ?1
             ORDER BY rr.urutan
         "))
         .map_err(|e| e.to_string())?;
-    let kamus = Kamus::muat(conn).map_err(|e| e.to_string())?;
+    let kamus = Kamus::muat(conn, tahun).map_err(|e| e.to_string())?;
     let result = stmt
-        .query_map(rusqlite::params![anggaran_sub_kegiatan_id], |row| {
+        .query_map(rusqlite::params![anggaran_sub_kegiatan_id, tahun], |row| {
             let kode: Option<String> = row.get(3)?;
             let uraian: Option<String> = row.get(4)?;
             Ok(RincianRekening {
