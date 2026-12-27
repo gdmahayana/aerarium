@@ -235,6 +235,28 @@ pub fn create_tables(conn: &Connection) -> Result<()> {
             FOREIGN KEY (master_kegiatan_id) REFERENCES master_kegiatan(id)
         );
 
+        -- Nama yang berbeda dari tabel master sejak satu tahun, sampai ada catatan di tahun
+        -- berikutnya. jenis adalah nama tabelnya. Tiap catatan memuat semua isiannya, dan ''
+        -- berarti kosong. Dibaca dan ditulis lewat commands/nama_tahun.rs.
+        CREATE TABLE IF NOT EXISTS nama_tahun (
+            jenis TEXT NOT NULL CHECK (jenis IN ('master_program', 'master_kegiatan', 'master_sub_kegiatan', 'rekening')),
+            master_id INTEGER NOT NULL,
+            tahun INTEGER NOT NULL,
+            uraian TEXT NOT NULL,
+            kinerja TEXT NOT NULL DEFAULT '',
+            indikator TEXT NOT NULL DEFAULT '',
+            satuan TEXT NOT NULL DEFAULT '',
+            PRIMARY KEY (jenis, master_id, tahun)
+        ) WITHOUT ROWID;
+        CREATE TRIGGER IF NOT EXISTS hapus_nama_program AFTER DELETE ON master_program
+            BEGIN DELETE FROM nama_tahun WHERE jenis = 'master_program' AND master_id = OLD.id; END;
+        CREATE TRIGGER IF NOT EXISTS hapus_nama_kegiatan AFTER DELETE ON master_kegiatan
+            BEGIN DELETE FROM nama_tahun WHERE jenis = 'master_kegiatan' AND master_id = OLD.id; END;
+        CREATE TRIGGER IF NOT EXISTS hapus_nama_sub_kegiatan AFTER DELETE ON master_sub_kegiatan
+            BEGIN DELETE FROM nama_tahun WHERE jenis = 'master_sub_kegiatan' AND master_id = OLD.id; END;
+        CREATE TRIGGER IF NOT EXISTS hapus_nama_rekening AFTER DELETE ON rekening
+            BEGIN DELETE FROM nama_tahun WHERE jenis = 'rekening' AND master_id = OLD.id; END;
+
         -- Sub kegiatan dalam anggaran (bukan per dokumen)
         CREATE TABLE IF NOT EXISTS anggaran_sub_kegiatan (
             id INTEGER PRIMARY KEY AUTOINCREMENT,

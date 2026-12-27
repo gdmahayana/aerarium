@@ -4,6 +4,7 @@
 use rusqlite::{params, Connection, OptionalExtension};
 use serde::Serialize;
 
+use super::nama_tahun::{isian_sub, TAHUN_ANGGARAN};
 use super::nomenklatur::{baca_teks, kunci_kode, pembaca_csv, rapikan, Perbedaan};
 
 #[derive(Debug)]
@@ -89,9 +90,10 @@ pub(super) fn baca_rupiah(s: &str) -> Option<f64> {
 
 fn terapkan(conn: &Connection, anggaran_id: i64, baris: &[Baris], timpa: bool) -> Result<HasilImporPagu, String> {
     let katalog = conn
-        .prepare("SELECT id, kode, indikator, satuan FROM master_sub_kegiatan m WHERE aktif = 1
+        .prepare(&format!("SELECT id, kode, {}, {} FROM master_sub_kegiatan m WHERE aktif = 1
                   ORDER BY EXISTS (SELECT 1 FROM anggaran_sub_kegiatan a
-                                   WHERE a.anggaran_id = ?1 AND a.master_sub_kegiatan_id = m.id) DESC, id")
+                                   WHERE a.anggaran_id = ?1 AND a.master_sub_kegiatan_id = m.id) DESC, id",
+                 isian_sub("m", "indikator", TAHUN_ANGGARAN), isian_sub("m", "satuan", TAHUN_ANGGARAN)))
         .and_then(|mut s| {
             s.query_map([anggaran_id], |r| Ok((
                 r.get::<_, i64>(0)?, kunci_kode(&r.get::<_, String>(1)?),

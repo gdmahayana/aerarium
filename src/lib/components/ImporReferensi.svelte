@@ -94,7 +94,7 @@
         {:else if h.jenis}
           {@const benda = BENDA[h.jenis]}
           {#if h.tahun && h.tahun !== tahun}
-            <p style="color:var(--warning); margin-top:4px;">Berkas ini untuk tahun {h.tahun}, sedangkan tahun anggaran yang aktif {tahun}.</p>
+            <p style="color:var(--warning); margin-top:4px;">Berkas ini untuk tahun {h.tahun}, sedangkan tahun anggaran yang aktif {tahun}.{#if h.jenis !== "satuan"}{" "}Nama yang berbeda akan diganti untuk {tahun}. Ganti tahun aktif dulu bila maksudnya untuk {h.tahun}.{/if}</p>
           {/if}
           <p style="margin-top:4px; color:var(--text-2);">
             <b>{tulisAngka(h.baru)}</b> {benda} baru{#if h.kegiatan_baru || h.program_baru}{" "}(dengan {h.program_baru} program dan {h.kegiatan_baru} kegiatan baru){/if},
@@ -154,7 +154,7 @@
               </table>
             </div>
             {#if h.perbedaan.length > 200}<p class="ket" style="margin-top:4px;">Tampil 200 dari {tulisAngka(h.perbedaan.length)}.</p>{/if}
-            <label class="centang"><input type="checkbox" bind:checked={opsi[i].timpa} disabled={sibuk} /> Ganti isian yang berbeda dengan isi berkas</label>
+            <label class="centang"><input type="checkbox" bind:checked={opsi[i].timpa} disabled={sibuk} /> Ganti isian yang berbeda dengan isi berkas, untuk tahun {tahun} saja</label>
           {/if}
         {/if}
       </section>

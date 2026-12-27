@@ -57,7 +57,7 @@
 
   onMount(() => {
     // Halaman Tahun Anggaran memberi tahu bila daftar/tahun aktif berubah
-    const segarkan = () => muatTahun();
+    const segarkan = () => { muatTahun(); segarkanJalur().catch(console.error); };
     window.addEventListener("tahun-berubah", segarkan);
     // Cadangan otomatis: saat dibuka, lalu tiap jam selama aplikasi tetap terbuka
     const cadangkan = () => jalankanCadanganOtomatis().catch(console.error);

@@ -1,4 +1,5 @@
 use rusqlite::{Connection, Result, params};
+use crate::commands::nama_tahun::{self, isian_sub, uraian, TAHUN_ANGGARAN};
 use crate::commands::tautan_shs::REKENING_GAJI;
 use crate::models::kegiatan::{
     MasterProgram, TambahMasterProgramInput,
@@ -11,11 +12,11 @@ use crate::models::kegiatan::{
 // Master Program
 // =====================
 
-pub fn get_master_program(conn: &Connection) -> Result<Vec<MasterProgram>, String> {
+pub fn get_master_program(conn: &Connection, tahun: i64) -> Result<Vec<MasterProgram>, String> {
     let mut stmt = conn.prepare(
-        "SELECT id, kode, uraian, aktif, created_at FROM master_program ORDER BY kode"
+        &format!("SELECT m.id, m.kode, {}, m.aktif, m.created_at FROM master_program m ORDER BY m.kode", uraian("master_program", "m", "?1"))
     ).map_err(|e| e.to_string())?;
-    let rows = stmt.query_map([], |row| {
+    let rows = stmt.query_map([tahun], |row| {
         Ok(MasterProgram {
             id: row.get(0)?,
             kode: row.get(1)?,
@@ -55,11 +56,11 @@ pub fn hapus_master_program(conn: &Connection, id: i64) -> Result<(), String> {
 // Master Kegiatan
 // =====================
 
-pub fn get_master_kegiatan(conn: &Connection, master_program_id: i64) -> Result<Vec<MasterKegiatan>, String> {
+pub fn get_master_kegiatan(conn: &Connection, tahun: i64, master_program_id: i64) -> Result<Vec<MasterKegiatan>, String> {
     let mut stmt = conn.prepare(
-        "SELECT id, master_program_id, kode, uraian, aktif, created_at FROM master_kegiatan WHERE master_program_id = ?1 ORDER BY kode"
+        &format!("SELECT m.id, m.master_program_id, m.kode, {}, m.aktif, m.created_at FROM master_kegiatan m WHERE m.master_program_id = ?2 ORDER BY m.kode", uraian("master_kegiatan", "m", "?1"))
     ).map_err(|e| e.to_string())?;
-    let rows = stmt.query_map(params![master_program_id], |row| {
+    let rows = stmt.query_map(params![tahun, master_program_id], |row| {
         Ok(MasterKegiatan {
             id: row.get(0)?,
             master_program_id: row.get(1)?,
@@ -100,11 +101,20 @@ pub fn hapus_master_kegiatan(conn: &Connection, id: i64) -> Result<(), String> {
 // Master Sub Kegiatan
 // =====================
 
-pub fn get_master_sub_kegiatan(conn: &Connection, master_kegiatan_id: i64) -> Result<Vec<MasterSubKegiatan>, String> {
+/// Sub kegiatan dengan nama dan kinerja menurut tahun `?1`
+fn pilih_sub() -> String {
+    let isian = |kolom| isian_sub("m", kolom, "?1");
+    format!(
+        "SELECT m.id, m.master_kegiatan_id, m.kode, {}, m.aktif, m.created_at, {}, {}, {} FROM master_sub_kegiatan m",
+        uraian("master_sub_kegiatan", "m", "?1"), isian("kinerja"), isian("indikator"), isian("satuan"),
+    )
+}
+
+pub fn get_master_sub_kegiatan(conn: &Connection, tahun: i64, master_kegiatan_id: i64) -> Result<Vec<MasterSubKegiatan>, String> {
     let mut stmt = conn.prepare(
-        "SELECT id, master_kegiatan_id, kode, uraian, aktif, created_at, kinerja, indikator, satuan FROM master_sub_kegiatan WHERE master_kegiatan_id = ?1 ORDER BY kode"
+        &format!("{} WHERE m.master_kegiatan_id = ?2 ORDER BY m.kode", pilih_sub())
     ).map_err(|e| e.to_string())?;
-    let rows = stmt.query_map(params![master_kegiatan_id], |row| {
+    let rows = stmt.query_map(params![tahun, master_kegiatan_id], |row| {
         Ok(MasterSubKegiatan {
             id: row.get(0)?,
             master_kegiatan_id: row.get(1)?,
@@ -120,11 +130,11 @@ pub fn get_master_sub_kegiatan(conn: &Connection, master_kegiatan_id: i64) -> Re
     rows.collect::<Result<Vec<_>, _>>().map_err(|e| e.to_string())
 }
 
-pub fn get_master_sub_kegiatan_aktif(conn: &Connection) -> Result<Vec<MasterSubKegiatan>, String> {
+pub fn get_master_sub_kegiatan_aktif(conn: &Connection, tahun: i64) -> Result<Vec<MasterSubKegiatan>, String> {
     let mut stmt = conn.prepare(
-        "SELECT id, master_kegiatan_id, kode, uraian, aktif, created_at, kinerja, indikator, satuan FROM master_sub_kegiatan WHERE aktif = 1 ORDER BY kode"
+        &format!("{} WHERE m.aktif = 1 ORDER BY m.kode", pilih_sub())
     ).map_err(|e| e.to_string())?;
-    let rows = stmt.query_map([], |row| {
+    let rows = stmt.query_map([tahun], |row| {
         Ok(MasterSubKegiatan {
             id: row.get(0)?,
             master_kegiatan_id: row.get(1)?,
@@ -148,13 +158,12 @@ pub fn tambah_master_sub_kegiatan(conn: &Connection, input: TambahMasterSubKegia
     Ok(conn.last_insert_rowid())
 }
 
-pub fn update_kinerja_sub_kegiatan(conn: &Connection, id: i64, kinerja: &str, indikator: &str, satuan: &str) -> Result<(), String> {
-    conn.execute(
-        "UPDATE master_sub_kegiatan SET kinerja = NULLIF(TRIM(?1), ''), indikator = NULLIF(TRIM(?2), ''),
-            satuan = NULLIF(TRIM(?3), '') WHERE id = ?4",
-        params![kinerja, indikator, satuan, id],
-    ).map_err(|e| e.to_string())?;
-    Ok(())
+pub fn update_kinerja_sub_kegiatan(conn: &Connection, tahun: i64, id: i64, kinerja: &str, indikator: &str, satuan: &str) -> Result<(), String> {
+    let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
+    for (kolom, nilai) in [("kinerja", kinerja), ("indikator", indikator), ("satuan", satuan)] {
+        nama_tahun::ubah(&tx, "master_sub_kegiatan", id, tahun, kolom, nilai).map_err(|e| e.to_string())?;
+    }
+    tx.commit().map_err(|e| e.to_string())
 }
 
 pub fn toggle_master_sub_kegiatan(conn: &Connection, id: i64) -> Result<(), String> {
@@ -249,7 +258,7 @@ pub struct RingkasanSub {
 pub fn get_ringkasan_sub_kegiatan(conn: &Connection, anggaran_id: i64) -> Result<Vec<RingkasanSub>, String> {
     let mut stmt = conn
         .prepare(
-            &format!("SELECT ask.id, msk.kode, msk.uraian,
+            &format!("SELECT ask.id, msk.kode, {},
                     COALESCE(SUM(ri.volume * COALESCE(ri.koef2,1.0) * COALESCE(ri.koef3,1.0)
                         * COALESCE(ri.koef4,1.0) * ri.harga * (1.0 + ri.ppn/100.0)), 0.0),
                     COALESCE(SUM(ri.realisasi), 0.0),
@@ -267,7 +276,7 @@ pub fn get_ringkasan_sub_kegiatan(conn: &Connection, anggaran_id: i64) -> Result
              LEFT JOIN shs s ON s.id = ri.shs_id
              WHERE ask.anggaran_id = ?1
              GROUP BY ask.id
-             ORDER BY msk.kode"),
+             ORDER BY msk.kode", uraian("master_sub_kegiatan", "msk", TAHUN_ANGGARAN)),
         )
         .map_err(|e| e.to_string())?;
     let rows = stmt

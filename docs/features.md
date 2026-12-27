@@ -254,7 +254,10 @@ Program, kegiatan, sub kegiatan, sumber dana, rekening, dan bidang.
   tanpa menimpa isian yang sudah ada
 - Impor program, kegiatan, dan sub kegiatan beserta kinerja, indikator, dan satuan
   dari CSV nomenklatur Kemendagri (Master Data → Impor Nomenklatur)
-- Katalog tidak terikat tahun; sub kegiatan tiap tahun dipilih di anggaran sesuai Renja
+- Katalog dipakai bersama semua tahun; sub kegiatan tiap tahun dipilih di anggaran sesuai Renja
+- Nama, kinerja, indikator, dan satuan tersimpan per tahun, juga nama rekening. Perubahannya berlaku untuk
+  tahun aktif dan terbawa ke tahun yang dibuat sesudahnya; tahun lain yang sudah ada tidak berubah
+- Sub kegiatan yang kodenya berganti dicatat sebagai sub kegiatan baru bila kode lamanya dianggarkan di tahun lain
 - Hasil diperiksa dulu sebelum disimpan; isian yang berbeda hanya diganti bila diminta
 
 **Impor dari SIPD**

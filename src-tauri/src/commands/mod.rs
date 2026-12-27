@@ -4,6 +4,7 @@ pub mod anggaran_kas;
 pub mod ancer_ancer;
 pub mod anggap_sama;
 pub mod kegiatan;
+pub mod nama_tahun;
 pub mod jalur;
 pub mod rincian;
 pub mod export;

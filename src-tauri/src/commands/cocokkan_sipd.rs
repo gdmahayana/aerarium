@@ -592,7 +592,7 @@ pub fn cocokkan(conn: &Connection, sumber: &Sumber, dasar: Option<&Sumber>) -> H
         }
         None => None,
     };
-    let (tahun_id, _) = tahun_anggaran(conn, anggaran_id)?;
+    let (tahun_id, tahun) = tahun_anggaran(conn, anggaran_id)?;
     let dana = conn
         .prepare("SELECT id, nama FROM sumber_dana")
         .and_then(|mut s| s.query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<HashMap<i64, String>>>())
@@ -610,7 +610,7 @@ pub fn cocokkan(conn: &Connection, sumber: &Sumber, dasar: Option<&Sumber>) -> H
         .and_then(|mut s| s.query_map([anggaran_id], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<rusqlite::Result<_>>())
         .map_err(e)?;
     let ids: HashSet<i64> = isi.semua_item().filter_map(|i| i.shs_id).collect();
-    let rujukan = Rujukan { kamus: Kamus::muat(conn).map_err(e)?, shs: kode_shs(conn, &ids).map_err(e)?, centang, kode_dana, anggap: AnggapSama::muat(conn, anggaran_id).map_err(e)? };
+    let rujukan = Rujukan { kamus: Kamus::muat(conn, tahun).map_err(e)?, shs: kode_shs(conn, &ids).map_err(e)?, centang, kode_dana, anggap: AnggapSama::muat(conn, anggaran_id).map_err(e)? };
 
     // Semua sub kegiatan yang disebut di rencana, ekspor, atau kondisi dasar
     #[derive(Default)]

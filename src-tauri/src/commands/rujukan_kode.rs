@@ -9,6 +9,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use rusqlite::{params, Connection};
 use serde::Serialize;
 
+use super::nama_tahun;
 use super::rekening::{kode_sah, Jenjang, Kamus};
 
 type Hasil<T> = rusqlite::Result<T>;
@@ -149,7 +150,7 @@ fn baca_item(conn: &Connection, tahun_id: i64) -> Hasil<Vec<Item>> {
 
 /// Seluruh pohon kode, urut menurut kode. Induk yang tidak tercatat ikut dibuat.
 pub fn pohon(conn: &Connection, tahun_id: i64) -> Hasil<Vec<Simpul>> {
-    let kamus = Kamus::muat_semua(conn)?;
+    let kamus = Kamus::muat_semua(conn, nama_tahun::dari_tahun_id(conn, tahun_id)?)?;
     let mut simpul = BTreeMap::<Kunci, Simpul>::new();
     let mut tambah = |kode: &str| -> Option<Kunci> {
         let k = kunci(kode)?;
@@ -207,7 +208,7 @@ pub fn pohon(conn: &Connection, tahun_id: i64) -> Hasil<Vec<Simpul>> {
 /// Semua yang terhubung dengan satu kode di tingkat mana pun.
 pub fn rinci(conn: &Connection, tahun_id: i64, kode: &str) -> Hasil<Option<Rinci>> {
     let Some(k) = kunci(kode) else { return Ok(None) };
-    let kamus = Kamus::muat_semua(conn)?;
+    let kamus = Kamus::muat_semua(conn, nama_tahun::dari_tahun_id(conn, tahun_id)?)?;
     let di_bawah = |lain: &str| kunci(lain).is_some_and(|l| l.starts_with(&k));
     let rekening = jenis(&k) == "rekening";
 
@@ -242,12 +243,16 @@ pub fn rinci(conn: &Connection, tahun_id: i64, kode: &str) -> Hasil<Option<Rinci
             p.1 += i.nilai;
         }
     }
+    let tahun = nama_tahun::dari_tahun_id(conn, tahun_id)?;
     let mut pemakai = Vec::new();
     for (sub_id, (jumlah_item, nilai)) in per_sub {
         pemakai.push(conn.query_row(
-            "SELECT m.kode, m.uraian FROM anggaran_sub_kegiatan ask
-             JOIN master_sub_kegiatan m ON m.id = ask.master_sub_kegiatan_id WHERE ask.id = ?1",
-            params![sub_id],
+            &format!(
+                "SELECT m.kode, {} FROM anggaran_sub_kegiatan ask
+                 JOIN master_sub_kegiatan m ON m.id = ask.master_sub_kegiatan_id WHERE ask.id = ?1",
+                nama_tahun::uraian("master_sub_kegiatan", "m", "?2")
+            ),
+            params![sub_id, tahun],
             |r| Ok(Pemakai { sub_id, kode: r.get(0)?, uraian: r.get(1)?, jumlah_item, nilai }),
         )?);
     }

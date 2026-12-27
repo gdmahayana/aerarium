@@ -6,6 +6,7 @@ use std::collections::HashMap;
 use rusqlite::Connection;
 use serde::Serialize;
 
+use super::nama_tahun;
 use super::nomenklatur::kunci_kode;
 
 /// Kuncinya kode tanpa nol di depan (`kunci_kode`)
@@ -22,12 +23,12 @@ pub struct Kepala {
     pub program: bool,
 }
 
-pub fn baca(conn: &Connection) -> Result<NamaJalur, String> {
+pub fn baca(conn: &Connection, tahun: i64) -> Result<NamaJalur, String> {
     // Yang aktif dibaca belakangan supaya menang bila kodenya kembar
     let peta = |tabel: &str| {
-        conn.prepare(&format!("SELECT kode, uraian FROM {tabel} ORDER BY aktif, id"))
+        conn.prepare(&format!("SELECT m.kode, {} FROM {tabel} m ORDER BY m.aktif, m.id", nama_tahun::uraian(tabel, "m", "?1")))
             .and_then(|mut s| {
-                s.query_map([], |r| Ok((kunci_kode(&r.get::<_, String>(0)?), r.get(1)?)))?.collect()
+                s.query_map([tahun], |r| Ok((kunci_kode(&r.get::<_, String>(0)?), r.get(1)?)))?.collect()
             })
             .map_err(|e| e.to_string())
     };
@@ -69,7 +70,7 @@ mod tests {
              INSERT INTO master_kegiatan (master_program_id, kode, uraian) VALUES (1, '2.99.01.2.01', 'Perencanaan'), (1, '2.99.01.2.02', 'Keuangan');",
         )
         .unwrap();
-        let n = baca(&conn).unwrap();
+        let n = baca(&conn, nama_tahun::SEMUA).unwrap();
         let nama = |kode, sebelum| n.kepala(kode, sebelum).into_iter().map(|k| (k.nama, k.program)).collect::<Vec<_>>();
         assert_eq!(nama("2.99.01.2.01.0001", None), [("Penunjang".into(), true), ("Perencanaan".into(), false)]);
         assert_eq!(nama("2.99.01.2.01.0002", Some("2.99.01.2.01.0001")), []);
