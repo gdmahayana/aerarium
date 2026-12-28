@@ -999,6 +999,11 @@ fn export_bandingkan(
     commands::export::export_bandingkan(&hasil, &commands::jalur::baca(&conn, tahun_aktif(&conn)?)?, hanya_berubah, &output_path)
 }
 
+#[tauri::command(async)]
+fn ekspor_bahan_rup(a: commands::bandingkan::Sumber, b: commands::bandingkan::Sumber, output_path: String) -> Result<(), String> {
+    baca(|conn| commands::bahan_rup::ekspor(conn, a, b, &output_path))
+}
+
 #[tauri::command]
 fn pratinjau_salin(sumber: commands::bandingkan::Sumber, anggaran_tujuan_id: i64) -> Result<commands::salin::Pratinjau, String> {
     let conn = db::init_db().map_err(|e| e.to_string())?;
@@ -1328,6 +1333,7 @@ pub fn run() {
             get_rekam,
             bandingkan,
             export_bandingkan,
+            ekspor_bahan_rup,
             baca_tempelan_gaji,
             get_hitungan_gaji,
             simpan_hitungan_gaji,

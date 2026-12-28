@@ -3,6 +3,7 @@ pub mod anggaran;
 pub mod anggaran_kas;
 pub mod ancer_ancer;
 pub mod anggap_sama;
+pub mod bahan_rup;
 pub mod kegiatan;
 pub mod nama_tahun;
 pub mod jalur;

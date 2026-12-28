@@ -164,6 +164,7 @@ Alokasi Tahun +1 di RKA. Dasarnya Permendagri 77/2020 tentang penyusunan RKA-SKP
 
 - Membandingkan kondisi sekarang, uji coba, rekam, atau tag resmi sampai tingkat item, termasuk sumber dana dan jenis pengelompokan
 - Menampilkan yang ditambah, dihapus, dan diubah beserta selisihnya. Hasilnya bisa diekspor ke Excel
+- Ekspor Bahan RUP: belanja di sisi Ke per rekening dan per item untuk mengisi Rencana Umum Pengadaan (RUP), beserta yang berubah sejak sisi Dari. Golongannya perkiraan menurut rekening: Barang/jasa, atau Perlu dipastikan (honorarium, perjalanan dinas, hibah, dan sejenisnya). Gaji dan iuran hanya muncul di lembar yang berubah
 - Setiap item menampilkan kode SHS dan kode kelompok barangnya untuk pencarian di SIPD
 - Hasilnya bisa dibuka sebagai lembar input SIPD: A dianggap isi SIPD sekarang, B yang diketik
 - Perbedaan kecil yang nominalnya sama (uraian, spesifikasi, satuan, nama kelompok, keterangan) bisa dikonfirmasi "Anggap sama", satu per satu atau semua yang sejenis. Berlaku juga di Cocokkan SIPD dan lembar input, bisa dibatalkan, dan perbedaannya muncul lagi bila salah satu isinya berubah. Pergeseran resmi tetap memuat semua perubahan
