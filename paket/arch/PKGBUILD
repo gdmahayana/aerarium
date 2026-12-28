@@ -1,0 +1,32 @@
+# Maintainer: gdmahayana
+# Di komputer sendiri: makepkg -si
+# AERARIUM_SUMBER dan AERARIUM_REF dipakai GitHub Actions untuk membangun kode yang belum ditag.
+pkgname=aerarium
+pkgver=0.1.0
+pkgrel=1
+pkgdesc="Alat bantu perencanaan anggaran OPD"
+arch=('x86_64')
+url="https://github.com/gdmahayana/aerarium"
+license=('AGPL-3.0-only')
+depends=('webkit2gtk-4.1' 'gtk3')
+makedepends=('git' 'cargo' 'nodejs' 'pnpm')
+options=('!lto' '!debug')
+source=("aerarium::git+${AERARIUM_SUMBER:-$url.git}#${AERARIUM_REF:-tag=v$pkgver}")
+sha256sums=('SKIP')
+
+build() {
+  cd aerarium
+  export CARGO_TARGET_DIR="$srcdir/target"
+  pnpm install --frozen-lockfile
+  pnpm tauri build --no-bundle
+}
+
+package() {
+  install -Dm755 target/release/aerarium "$pkgdir/usr/bin/aerarium"
+  cd aerarium
+  install -Dm644 src-tauri/icons/32x32.png "$pkgdir/usr/share/icons/hicolor/32x32/apps/aerarium.png"
+  install -Dm644 src-tauri/icons/128x128.png "$pkgdir/usr/share/icons/hicolor/128x128/apps/aerarium.png"
+  install -Dm644 src-tauri/icons/128x128@2x.png "$pkgdir/usr/share/icons/hicolor/256x256/apps/aerarium.png"
+  install -Dm644 paket/arch/aerarium.desktop "$pkgdir/usr/share/applications/aerarium.desktop"
+  install -Dm644 LICENSE "$pkgdir/usr/share/licenses/aerarium/LICENSE"
+}

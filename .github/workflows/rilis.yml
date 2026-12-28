@@ -1,0 +1,149 @@
+name: Paket
+
+# Tag v* membuat rilis. Pull request yang menyentuh berkas di bawah hanya membuat dan menguji paketnya.
+on:
+  push:
+    tags: ["v*"]
+  pull_request:
+    paths:
+      - .github/workflows/rilis.yml
+      - paket/**
+      - package.json
+      - pnpm-lock.yaml
+      - src-tauri/Cargo.toml
+      - src-tauri/Cargo.lock
+      - src-tauri/tauri.conf.json
+
+permissions:
+  contents: read
+
+concurrency:
+  group: paket-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  versi:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Nomor versi sama di semua berkas
+        run: |
+          v=$(jq -r .version src-tauri/tauri.conf.json)
+          echo "Versi $v"
+          test "$(jq -r .version package.json)" = "$v"
+          grep -qx "version = \"$v\"" src-tauri/Cargo.toml
+          grep -qx "pkgver=$v" paket/arch/PKGBUILD
+          if [ "$GITHUB_REF_TYPE" = tag ]; then test "$GITHUB_REF_NAME" = "v$v"; fi
+
+  windows:
+    needs: versi
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 10
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: pnpm
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: src-tauri
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm build
+      - run: cargo test --locked --manifest-path src-tauri/Cargo.toml
+      - run: pnpm tauri build --bundles nsis
+      - name: Pasang dan buka
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory hasil, uji | Out-Null
+          $setup = Get-Item src-tauri/target/release/bundle/nsis/*-setup.exe
+          Copy-Item $setup hasil/
+          Start-Process $setup -ArgumentList /S -Wait
+          $exe = Get-ItemPropertyValue HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Aerarium InstallLocation
+          $app = Start-Process (Join-Path $exe.Trim('"') aerarium.exe) -PassThru
+          Start-Sleep 30
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $gambar = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          [System.Drawing.Graphics]::FromImage($gambar).CopyFromScreen(0, 0, 0, 0, $gambar.Size)
+          $gambar.Save("$pwd/uji/windows.png")
+          if ($app.HasExited) { throw "Aerarium tertutup sendiri, kode $($app.ExitCode)" }
+          # Database baru dibuat setelah tampilan memanggil perintah pertamanya
+          if (-not (Test-Path $env:APPDATA/aerarium/aerarium.db)) { throw "Database tidak terbentuk" }
+          Stop-Process $app
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: uji-windows
+          path: uji
+      - uses: actions/upload-artifact@v7
+        with:
+          name: paket-windows
+          path: hasil
+          if-no-files-found: error
+
+  arch:
+    needs: versi
+    runs-on: ubuntu-latest
+    container: archlinux:base-devel
+    timeout-minutes: 60
+    steps:
+      - run: pacman -Syu --noconfirm --needed git cargo nodejs pnpm webkit2gtk-4.1 gtk3 xorg-server-xvfb imagemagick ttf-dejavu
+      - uses: actions/checkout@v7
+      - name: Buat paket
+        run: |
+          useradd -m pembuat
+          cp -r paket/arch /home/pembuat/arch
+          git clone --bare "$PWD" /home/pembuat/sumber.git
+          chown -R pembuat: /home/pembuat
+          cd /home/pembuat/arch
+          runuser -u pembuat -- env HOME=/home/pembuat CI=true \
+            AERARIUM_SUMBER=file:///home/pembuat/sumber.git AERARIUM_REF="commit=$GITHUB_SHA" makepkg
+          mkdir "$GITHUB_WORKSPACE/hasil"
+          cp ./*.pkg.tar.zst "$GITHUB_WORKSPACE/hasil/"
+      - name: Pasang dan buka
+        run: |
+          mkdir uji && chown pembuat uji
+          pacman -U --noconfirm hasil/*.pkg.tar.zst
+          runuser -u pembuat -- env HOME=/home/pembuat WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1 LIBGL_ALWAYS_SOFTWARE=1 \
+            xvfb-run -s "-screen 0 1400x860x24" bash -c '
+              aerarium & app=$!
+              sleep 30
+              import -window root uji/arch.png
+              kill -0 $app || { echo "Aerarium tertutup sendiri"; exit 1; }
+              kill $app'
+          # Database baru dibuat setelah tampilan memanggil perintah pertamanya
+          test -f /home/pembuat/.local/share/aerarium/aerarium.db
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: uji-arch
+          path: uji
+      - uses: actions/upload-artifact@v7
+        with:
+          name: paket-arch
+          path: hasil
+          if-no-files-found: error
+
+  rilis:
+    if: github.ref_type == 'tag'
+    needs: [windows, arch]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: paket-*
+          path: hasil
+          merge-multiple: true
+      - run: |
+          (cd hasil && sha256sum * > SHA256SUMS && cat SHA256SUMS)
+          gh release create "$GITHUB_REF_NAME" hasil/* --verify-tag --title "Aerarium ${GITHUB_REF_NAME#v}" \
+            --notes-file "docs/rilis/$GITHUB_REF_NAME.md"

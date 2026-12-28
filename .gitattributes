@@ -1,0 +1,3 @@
+# Isi berkas sama persis di semua sistem. Tanpa ini Git di Windows mengubah akhir baris
+# CSV bawaan yang ikut dikompilasi ke dalam aplikasi.
+* -text
