@@ -124,6 +124,7 @@ Mengusulkan item yang harganya belum ada di SHS resmi. Satu usulan menjadi satu 
 - Usulan yang ditandai sudah diajukan masuk SHS rencana dan mengikuti perubahannya. SHS rencana bisa dipakai di semua tahap, termasuk pergeseran DPA dan DPPA
 - Hasil usulan diketahui dari impor SHS resmi: isi, kelompok, dan harganya sama berarti disetujui; harga lain yang baru muncul berarti terbit dengan harga berbeda; selain itu menunggu. Harga yang sudah ada saat diajukan tidak dianggap hasil usulan
 - Setelah terbit, item di rincian memakai SHS resminya beserta kode SHS dan ID Standar Harga. Harga di rincian baru berubah setelah diterapkan dari selisih harga
+- Kode SHS yang sudah terbit bisa disalin sebagai pesan untuk bidang yang memerlukannya, disaring per usulan dan per bidang. Bidang dibaca dari sub kegiatan yang memakai item itu di rincian
 - Bila terbit di kelompok aset lain atau dengan uraian lain, operator memilih sendiri SHS resminya
 - Dasar harga tiap item: survei 3 penyedia, tarif dari peraturan, atau gelondongan. Tiga pertanyaan singkat membantu memilihnya
 - Hasil survei = rata-rata x pengali justifikasi x inflasi. Survei diekspor ke lembar Kertas Kerja, tarif dan gelondongan ke lembar Dasar Harga
