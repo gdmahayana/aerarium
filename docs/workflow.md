@@ -49,7 +49,7 @@ Nomor versi mengikuti [Semantic Versioning](https://semver.org/).
 
 GitHub Actions (`.github/workflows/rilis.yml`) membuat pemasang Windows dan paket Arch, memasang dan membukanya, lalu menerbitkan rilis bila keduanya berhasil. Pull request yang mengubah berkas pemaketan menjalankan langkah yang sama tanpa menerbitkan.
 
-Tag `v0.1.1` sampai `v0.4.3` (November 2026) berasal dari model lama sebelum rilis pertama dan tidak punya paket.
+Tag `v0.1.1` sampai `v0.4.3` (November 2026) berasal dari model lama dan tidak punya paket siap pasang.
 
 ## Commit
 
