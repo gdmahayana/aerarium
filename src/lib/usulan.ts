@@ -1,3 +1,5 @@
+import { formatRp } from "$lib/format";
+
 export interface KelompokAset { kode: string; uraian: string; jenis: string; kunci_rekening: string; }
 export interface Saran { kunci_rekening: string; kode: string; jenis: string; sumber: "shs" | "usulan"; jumlah: number; }
 export type Dasar = "" | "survei" | "tarif" | "gelondongan";
@@ -31,6 +33,27 @@ export interface Usulan {
 export interface Calon {
   uraian: string; spesifikasi: string; satuan: string; harga: number; rekening: string;
   harga_resmi: HargaResmi[]; sub: string[]; sudah_diusulkan: boolean;
+}
+
+/** Satu kode SHS resmi hasil usulan. */
+export interface KodeTerbit {
+  id: number; usulan_id: number[]; kode: string; uraian: string; spesifikasi: string; satuan: string; harga: number;
+  rekening: string[];
+  /** Harga yang diusulkan, bila terbitnya berbeda */
+  harga_usulan: number | null;
+  /** Bidang yang memakainya di rincian */
+  bidang: string[];
+}
+
+/** Pesan berisi kode SHS untuk ditempel ke WhatsApp. Tanda bintang menjadi huruf tebal di sana. */
+export function teksKode(kode: KodeTerbit[], tahun: number, bidang: string): string {
+  const item = kode.map((k, i) => [
+    `${i + 1}. *${k.uraian.trim()}*${k.spesifikasi.trim() && k.spesifikasi.trim() !== "-" ? ` (${k.spesifikasi.trim()})` : ""}`,
+    `Kode SHS: ${k.kode}`,
+    `Harga: ${formatRp(k.harga)} / ${k.satuan}`,
+    ...(k.rekening.length ? [`Rekening: ${k.rekening.join(", ")}`] : []),
+  ].join("\n"));
+  return [`Kode SHS ${tahun} yang sudah terbit di SIPD${bidang ? ` untuk ${bidang}` : ""}:`, ...item].join("\n\n");
 }
 
 export function barisKosong(): BarisUsulan {

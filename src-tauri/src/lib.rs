@@ -357,6 +357,11 @@ fn get_calon_usulan_shs(anggaran_id: i64) -> Result<commands::usulan_shs::Daftar
 }
 
 #[tauri::command(async)]
+fn get_kode_shs_terbit(anggaran_id: i64) -> Result<Vec<commands::usulan_shs::KodeTerbit>, String> {
+    baca(|conn| commands::usulan_shs::kode_terbit(conn, anggaran_id))
+}
+
+#[tauri::command(async)]
 fn get_saran_kelompok_aset(tahun_anggaran_id: i64) -> Result<Vec<commands::usulan_shs::Saran>, String> {
     baca(|conn| commands::usulan_shs::saran(conn, tahun_anggaran_id).map_err(|e| e.to_string()))
 }
@@ -1255,6 +1260,7 @@ pub fn run() {
             pilih_shs_terbit,
             hapus_usulan_shs,
             get_calon_usulan_shs,
+            get_kode_shs_terbit,
             get_saran_kelompok_aset,
             export_usulan_shs,
             // Tahun Anggaran
