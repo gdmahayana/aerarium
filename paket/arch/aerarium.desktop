@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Aerarium
+Comment=Alat bantu perencanaan anggaran OPD
+Exec=aerarium
+Icon=aerarium
+Terminal=false
+Categories=Office;

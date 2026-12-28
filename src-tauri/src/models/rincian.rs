@@ -1,4 +1,9 @@
+use std::collections::HashMap;
+
 use serde::{Deserialize, Serialize};
+
+use crate::commands::rekening::Jenjang;
+use crate::commands::tautan_shs::KodeShs;
 
 // Sumber Dana
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -8,6 +13,8 @@ pub struct SumberDana {
     pub kode: String,
     pub nama: String,
     pub created_at: String,
+    /// Dipakai di rincian atau sub kegiatan
+    pub dipakai: bool,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -21,17 +28,22 @@ pub struct TambahSumberDanaInput {
 #[derive(Debug, Serialize, Deserialize, Clone)]
 pub struct RincianRekening {
     pub id: i64,
-    pub dokumen_sub_kegiatan_id: i64,
+    pub anggaran_sub_kegiatan_id: i64,
     pub rekening_id: i64,
     pub rekening_kode: Option<String>,
     pub rekening_uraian: Option<String>,
+    /// Akun sampai rekening ini, untuk menampilkan induknya
+    #[serde(skip_deserializing)]
+    pub jenjang: Vec<Jenjang>,
     pub urutan: i32,
     pub created_at: String,
+    /// Gaji dan tunjangan: angkanya tidak berasal dari SHS
+    pub gaji: bool,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct TambahRincianRekeningInput {
-    pub dokumen_sub_kegiatan_id: i64,
+    pub anggaran_sub_kegiatan_id: i64,
     pub rekening_id: i64,
     pub urutan: Option<i32>,
 }
@@ -97,8 +109,12 @@ pub struct RincianItem {
     pub dikunci: bool,
     pub urutan: i32,
     pub created_at: String,
-    pub pagu_indikatif_id: Option<i64>,
     pub shs_kode: Option<String>,
+    pub shs_uraian: Option<String>,
+    pub shs_satuan: Option<String>,
+    pub shs_harga: Option<f64>,
+    /// resmi | rencana
+    pub shs_sumber: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -118,5 +134,36 @@ pub struct TambahRincianItemInput {
     pub harga: f64,
     pub ppn: Option<f64>,
     pub urutan: Option<i32>,
-    pub pagu_indikatif_id: Option<i64>,
+    }
+
+// Rincian satu sub kegiatan, dibaca sekaligus
+#[derive(Debug, Serialize)]
+pub struct RincianSub {
+    pub rekening: Vec<RekeningUtuh>,
+    /// Kode SHS yang dipakai itemnya, menurut id SHS
+    pub kode_shs: HashMap<i64, KodeShs>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct RekeningUtuh {
+    #[serde(flatten)]
+    pub rekening: RincianRekening,
+    #[serde(rename = "pengelompokanList")]
+    pub pengelompokan: Vec<PengelompokanUtuh>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct PengelompokanUtuh {
+    #[serde(flatten)]
+    pub pengelompokan: RincianPengelompokan,
+    #[serde(rename = "keteranganList")]
+    pub keterangan: Vec<KeteranganUtuh>,
+}
+
+#[derive(Debug, Serialize)]
+pub struct KeteranganUtuh {
+    #[serde(flatten)]
+    pub keterangan: RincianKeterangan,
+    #[serde(rename = "items")]
+    pub item: Vec<RincianItem>,
 }

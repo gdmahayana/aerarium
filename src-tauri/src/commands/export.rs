@@ -1,5 +1,10 @@
 use rusqlite::Connection;
 use rust_xlsxwriter::*;
+use serde_json::Value;
+
+use super::bandingkan::HasilBandingkan;
+use super::jalur::NamaJalur;
+use super::nama_tahun;
 
 pub fn export_shs_rencana(conn: &Connection, tahun_anggaran_id: i64, output_path: &str) -> Result<usize, String> {
     let mut stmt = conn.prepare(
@@ -114,16 +119,17 @@ fn format_angka(v: f64) -> String {
 
 pub fn export_kertas_kerja(
     conn: &Connection,
-    dokumen_id: i64,
+    anggaran_id: i64,
     output_path: &str,
 ) -> Result<(), String> {
-    let sql = "
+    let nama = |tabel, alias| nama_tahun::uraian(tabel, alias, nama_tahun::TAHUN_ANGGARAN);
+    let sql = format!("
         SELECT
-            mp.kode, mp.uraian,
-            mk.kode, mk.uraian,
-            msk.kode, msk.uraian,
+            mp.kode, {},
+            mk.kode, {},
+            msk.kode, {},
             dsk.id, dsk.pagu,
-            r.kode, r.uraian,
+            r.kode, {},
             rp.label, rp.jenis,
             rk.label,
             ri.uraian, ri.spesifikasi,
@@ -132,23 +138,23 @@ pub fn export_kertas_kerja(
             ri.koef3, ri.satuan3,
             ri.koef4, ri.satuan4,
             ri.harga, ri.ppn
-        FROM dokumen_sub_kegiatan dsk
+        FROM anggaran_sub_kegiatan dsk
         JOIN master_sub_kegiatan msk ON msk.id = dsk.master_sub_kegiatan_id
         JOIN master_kegiatan mk ON mk.id = msk.master_kegiatan_id
         JOIN master_program mp ON mp.id = mk.master_program_id
-        JOIN rincian_rekening rrek ON rrek.dokumen_sub_kegiatan_id = dsk.id
+        JOIN rincian_rekening rrek ON rrek.anggaran_sub_kegiatan_id = dsk.id
         JOIN rekening r ON r.id = rrek.rekening_id
         JOIN rincian_pengelompokan rp ON rp.rincian_rekening_id = rrek.id
         JOIN rincian_keterangan rk ON rk.rincian_pengelompokan_id = rp.id
         JOIN rincian_item ri ON ri.rincian_keterangan_id = rk.id
-        WHERE dsk.dokumen_id = ?1
+        WHERE dsk.anggaran_id = ?1
         ORDER BY mp.kode, mk.kode, msk.kode, dsk.id,
                  rrek.urutan, rp.urutan, rk.urutan, ri.urutan
-    ";
+    ", nama("master_program", "mp"), nama("master_kegiatan", "mk"), nama("master_sub_kegiatan", "msk"), nama("rekening", "r"));
 
-    let mut stmt = conn.prepare(sql).map_err(|e| e.to_string())?;
+    let mut stmt = conn.prepare(&sql).map_err(|e| e.to_string())?;
     let rows: Vec<ExportRow> = stmt
-        .query_map(rusqlite::params![dokumen_id], |row| {
+        .query_map(rusqlite::params![anggaran_id], |row| {
             Ok(ExportRow {
                 program_kode:     row.get(0)?,
                 program_uraian:   row.get(1)?,
@@ -159,7 +165,7 @@ pub fn export_kertas_kerja(
                 dsk_id:           row.get(6)?,
                 dsk_pagu:         row.get(7)?,
                 rek_kode:         row.get(8)?,
-                rek_uraian:       row.get(9)?,
+                rek_uraian:       super::rekening::uraian_tampil(&row.get::<_, String>(8)?, row.get(9)?),
                 peng_label:       row.get(10)?,
                 peng_jenis:       row.get(11)?,
                 ket_label:        row.get(12)?,
@@ -383,10 +389,21 @@ pub fn export_kertas_kerja(
         if let Some(last) = rekap.last_mut() { last.total += hitung_jumlah(rd); }
     }
 
+    let jalur = super::jalur::baca(conn, nama_tahun::dari_anggaran(conn, anggaran_id).map_err(|e| e.to_string())?)?;
     let mut grand_pagu:  f64 = 0.0;
     let mut grand_total: f64 = 0.0;
-    for (i, item) in rekap.iter().enumerate() {
-        let rr = (i + 1) as u32;
+    let mut rr: u32 = 1;
+    let mut sebelum = None;
+    for item in &rekap {
+        for k in jalur.kepala(&item.kode, sebelum) {
+            sheet2.write_with_format(rr, 0, &k.kode, if k.program { &fmt_program } else { &fmt_kegiatan }).map_err(|e| e.to_string())?;
+            sheet2.write_with_format(rr, 1, &k.nama, if k.program { &fmt_program } else { &fmt_kegiatan }).map_err(|e| e.to_string())?;
+            for kolom in 2..5 {
+                sheet2.write_blank(rr, kolom, if k.program { &fmt_program } else { &fmt_kegiatan }).map_err(|e| e.to_string())?;
+            }
+            rr += 1;
+        }
+        sebelum = Some(item.kode.as_str());
         let selisih = item.pagu - item.total;
         let f_sel = if selisih >= 0.0 { &fmt_selisih_ok } else { &fmt_selisih_warn };
         sheet2.write_with_format(rr, 0, &item.kode,  &fmt_item).map_err(|e| e.to_string())?;
@@ -396,8 +413,9 @@ pub fn export_kertas_kerja(
         sheet2.write_with_format(rr, 4, selisih,      f_sel).map_err(|e| e.to_string())?;
         grand_pagu  += item.pagu;
         grand_total += item.total;
+        rr += 1;
     }
-    let gr = rekap.len() as u32 + 1;
+    let gr = rr;
     let grand_selisih = grand_pagu - grand_total;
     let f_gs = if grand_selisih >= 0.0 { &fmt_selisih_ok } else { &fmt_selisih_warn };
     sheet2.write_with_format(gr, 0, "TOTAL",       &fmt_program).map_err(|e| e.to_string())?;
@@ -408,4 +426,171 @@ pub fn export_kertas_kerja(
 
     workbook.save(output_path).map_err(|e| e.to_string())?;
     Ok(())
+}
+pub fn export_shs_resmi(conn: &Connection, tahun_anggaran_id: i64, output_path: &str) -> Result<usize, String> {
+    let mut stmt = conn.prepare(
+        "SELECT s.kode_kelompok, s.uraian_kelompok, COALESCE(s.id_sipd, ''), s.kode, s.uraian, COALESCE(s.spesifikasi, ''), s.satuan, s.harga, COALESCE((SELECT GROUP_CONCAT(sr.kode_rekening, ', ') FROM shs_rekening sr WHERE sr.shs_id = s.id), s.kode_rekening, '') FROM shs s WHERE s.tahun_anggaran_id = ?1 AND s.sumber = 'resmi' ORDER BY s.kode_kelompok, s.kode"
+    ).map_err(|e| e.to_string())?;
+
+    let rows: Vec<(String, String, String, String, String, String, String, f64, String)> = stmt
+        .query_map(rusqlite::params![tahun_anggaran_id], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?, row.get(5)?, row.get(6)?, row.get(7)?, row.get(8)?))
+        })
+        .map_err(|e| e.to_string())?
+        .filter_map(|r| r.ok())
+        .collect();
+
+    let count = rows.len();
+    let mut workbook = Workbook::new();
+    let sheet = workbook.add_worksheet();
+
+    let fmt_header = Format::new()
+        .set_bold()
+        .set_background_color(Color::RGB(0x1e3a5f))
+        .set_font_color(Color::White)
+        .set_border(FormatBorder::Thin);
+    let fmt_number = Format::new().set_num_format("#,##0");
+    let fmt_border = Format::new().set_border(FormatBorder::Thin);
+
+    let headers = ["kode_kelompok", "uraian_kelompok", "id_sipd", "kode", "uraian", "spesifikasi", "satuan", "harga", "kode_rekening"];
+    for (i, h) in headers.iter().enumerate() {
+        sheet.write_with_format(0, i as u16, *h, &fmt_header).map_err(|e| e.to_string())?;
+    }
+    sheet.set_column_width(0, 16).map_err(|e| e.to_string())?;
+    sheet.set_column_width(1, 30).map_err(|e| e.to_string())?;
+    sheet.set_column_width(2, 14).map_err(|e| e.to_string())?;
+    sheet.set_column_width(3, 28).map_err(|e| e.to_string())?;
+    sheet.set_column_width(4, 40).map_err(|e| e.to_string())?;
+    sheet.set_column_width(5, 40).map_err(|e| e.to_string())?;
+    sheet.set_column_width(6, 14).map_err(|e| e.to_string())?;
+    sheet.set_column_width(7, 18).map_err(|e| e.to_string())?;
+    sheet.set_column_width(8, 30).map_err(|e| e.to_string())?;
+
+    for (i, row) in rows.iter().enumerate() {
+        let r = (i + 1) as u32;
+        sheet.write_with_format(r, 0, row.0.as_str(), &fmt_border).map_err(|e| e.to_string())?;
+        sheet.write_with_format(r, 1, row.1.as_str(), &fmt_border).map_err(|e| e.to_string())?;
+        sheet.write_with_format(r, 2, row.2.as_str(), &fmt_border).map_err(|e| e.to_string())?;
+        sheet.write_with_format(r, 3, row.3.as_str(), &fmt_border).map_err(|e| e.to_string())?;
+        sheet.write_with_format(r, 4, row.4.as_str(), &fmt_border).map_err(|e| e.to_string())?;
+        sheet.write_with_format(r, 5, row.5.as_str(), &fmt_border).map_err(|e| e.to_string())?;
+        sheet.write_with_format(r, 6, row.6.as_str(), &fmt_border).map_err(|e| e.to_string())?;
+        sheet.write_with_format(r, 7, row.7, &fmt_number).map_err(|e| e.to_string())?;
+        sheet.write_with_format(r, 8, row.8.as_str(), &fmt_border).map_err(|e| e.to_string())?;
+    }
+
+    workbook.save(output_path).map_err(|e| e.to_string())?;
+    Ok(count)
+}
+
+/// Hasil Bandingkan ke Excel: lembar rincian perubahan dan rekap per rekening.
+pub fn export_bandingkan(h: &HasilBandingkan, jalur: &NamaJalur, hanya_berubah: bool, output_path: &str) -> Result<(), String> {
+    buku_bandingkan(h, jalur, hanya_berubah)
+        .and_then(|mut buku| buku.save(output_path))
+        .map_err(|e| e.to_string())
+}
+
+fn buku_bandingkan(h: &HasilBandingkan, jalur: &NamaJalur, hanya_berubah: bool) -> Result<Workbook, XlsxError> {
+    let mut buku = Workbook::new();
+    let kepala = Format::new()
+        .set_bold()
+        .set_background_color(Color::RGB(0x1e3a5f))
+        .set_font_color(Color::White)
+        .set_border(FormatBorder::Thin)
+        .set_text_wrap();
+    let judul = Format::new().set_bold().set_font_size(13);
+
+    let tulis_kepala = |lembar: &mut Worksheet, nama: &str, kolom: &[(&str, f64)]| -> Result<(), XlsxError> {
+        lembar.write_with_format(0, 0, nama, &judul)?;
+        lembar.write(1, 0, format!("A = {}", h.label_a))?;
+        lembar.write(2, 0, format!("B = {}", h.label_b))?;
+        if !h.dianggap.is_empty() {
+            lembar.write(3, 0, format!("{} perbedaan kecil yang sudah dianggap sama tidak ditampilkan", h.dianggap.len()))?;
+        }
+        for (i, (k, lebar)) in kolom.iter().enumerate() {
+            lembar.write_with_format(4, i as u16, *k, &kepala)?;
+            lembar.set_column_width(i as u16, *lebar)?;
+        }
+        lembar.set_freeze_panes(5, 0)?;
+        Ok(())
+    };
+    // Baris berjenjang: menjorok menurut tingkat, tebal untuk tingkat atas
+    let teks = |tingkat: usize, tebal: bool| {
+        let f = Format::new().set_border(FormatBorder::Thin).set_text_wrap().set_indent(tingkat as u8);
+        if tebal { f.set_bold() } else { f }
+    };
+    let angka = |tebal: bool, selisih: bool| {
+        let f = Format::new()
+            .set_border(FormatBorder::Thin)
+            .set_num_format(if selisih { "+#,##0;-#,##0;0" } else { "#,##0" });
+        if tebal { f.set_bold() } else { f }
+    };
+
+    let lembar = buku.add_worksheet().set_name("Rincian perubahan")?;
+    tulis_kepala(lembar, "Perbandingan per sub kegiatan", &[
+        ("Uraian", 70.0), ("A (Rp)", 18.0), ("B (Rp)", 18.0), ("Selisih (Rp)", 18.0),
+        ("Status", 11.0), ("Perubahan", 50.0), ("Kode SHS", 28.0), ("Kode kelompok barang", 24.0),
+    ])?;
+    let mut baris = 5;
+    let mut sebelum: Option<String> = None;
+    let mut antre: Vec<(usize, &Value)> = h.sub_kegiatan.iter().rev().map(|n| (0, n)).collect();
+    while let Some((tingkat, n)) = antre.pop() {
+        let status = n["status"].as_str().unwrap_or("");
+        if hanya_berubah && status == "sama" {
+            continue;
+        }
+        if tingkat == 0 {
+            // Label sub kegiatan diawali kodenya
+            let kode = n["label"].as_str().and_then(|l| l.split_whitespace().next()).unwrap_or("").to_string();
+            for k in jalur.kepala(&kode, sebelum.as_deref()) {
+                lembar.write_with_format(baris, 0, format!("{} \u{2014} {}", k.kode, k.nama), &teks(0, true))?;
+                for kolom in 1..8 {
+                    lembar.write_blank(baris, kolom, &teks(0, false))?;
+                }
+                baris += 1;
+            }
+            sebelum = Some(kode);
+        }
+        let tebal = tingkat <= 1;
+        lembar.write_with_format(baris, 0, n["label"].as_str().unwrap_or(""), &teks(tingkat, tebal))?;
+        for (kolom, k) in [(1, "a"), (2, "b"), (3, "selisih")] {
+            match n[k].as_f64() {
+                Some(v) => lembar.write_with_format(baris, kolom, v.round(), &angka(tebal, k == "selisih"))?,
+                None => lembar.write_blank(baris, kolom, &angka(tebal, false))?,
+            };
+        }
+        let status = match status { "tambah" => "baru", "hapus" => "dihapus", "ubah" => "berubah", s => s };
+        lembar.write_with_format(baris, 4, status, &teks(0, false))?;
+        let perubahan: Vec<&str> =
+            n["perubahan"].as_array().into_iter().flatten().filter_map(Value::as_str).collect();
+        lembar.write_with_format(baris, 5, perubahan.join("; "), &teks(0, false))?;
+        // Kode SHS rencana tidak ada di SIPD
+        let shs = Some(&n["shs"]).filter(|s| s["resmi"] == true);
+        for (kolom, k) in [(6, "kode"), (7, "kode_kelompok")] {
+            let kode = shs.and_then(|s| s[k].as_str()).unwrap_or("");
+            lembar.write_with_format(baris, kolom, kode, &teks(0, false))?;
+        }
+        baris += 1;
+        antre.extend(n["anak"].as_array().into_iter().flatten().rev().map(|a| (tingkat + 1, a)));
+    }
+
+    if h.sampai_item {
+        let lembar = buku.add_worksheet().set_name("Rekap per rekening")?;
+        tulis_kepala(lembar, "Rekap per rekening, semua sub kegiatan", &[
+            ("Kode rekening", 24.0), ("Tingkat", 18.0), ("Uraian", 70.0),
+            ("A (Rp)", 18.0), ("B (Rp)", 18.0), ("Selisih (Rp)", 18.0),
+        ])?;
+        let tampil = h.rekap_rekening.iter().filter(|r| r.berubah || !hanya_berubah);
+        for (i, r) in tampil.enumerate() {
+            let (baris, tebal) = (i as u32 + 5, r.level <= 3);
+            lembar.write_with_format(baris, 0, r.kode.as_str(), &teks(0, tebal))?;
+            lembar.write_with_format(baris, 1, r.tingkat, &teks(0, tebal))?;
+            let uraian = r.uraian.as_deref().unwrap_or("(nama belum ada di Master Data)");
+            lembar.write_with_format(baris, 2, uraian, &teks(r.level - 1, tebal))?;
+            lembar.write_with_format(baris, 3, r.a.round(), &angka(tebal, false))?;
+            lembar.write_with_format(baris, 4, r.b.round(), &angka(tebal, false))?;
+            lembar.write_with_format(baris, 5, r.selisih.round(), &angka(tebal, true))?;
+        }
+    }
+    Ok(buku)
 }

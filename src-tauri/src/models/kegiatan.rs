@@ -52,6 +52,9 @@ pub struct MasterSubKegiatan {
     pub uraian: String,
     pub aktif: bool,
     pub created_at: String,
+    pub kinerja: Option<String>,
+    pub indikator: Option<String>,
+    pub satuan: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -66,9 +69,9 @@ pub struct TambahMasterSubKegiatanInput {
 // =====================
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
-pub struct DokumenSubKegiatan {
+pub struct AnggaranSubKegiatan {
     pub id: i64,
-    pub dokumen_id: i64,
+    pub anggaran_id: i64,
     pub master_sub_kegiatan_id: i64,
     pub pagu: f64,
     pub sumber_dana_id: Option<i64>,
@@ -81,8 +84,8 @@ pub struct DokumenSubKegiatan {
 }
 
 #[derive(Debug, Serialize, Deserialize)]
-pub struct TambahDokumenSubKegiatanInput {
-    pub dokumen_id: i64,
+pub struct TambahAnggaranSubKegiatanInput {
+    pub anggaran_id: i64,
     pub master_sub_kegiatan_id: i64,
     pub pagu: Option<f64>,
     pub sumber_dana_id: Option<i64>,

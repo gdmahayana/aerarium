@@ -1,7 +1,7 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "aerarium",
-  "version": "0.1.0",
+  "productName": "Aerarium",
+  "version": "0.5.0",
   "identifier": "com.gdmahayana.aerarium",
   "build": {
     "beforeDevCommand": "pnpm dev",
@@ -12,9 +12,12 @@
   "app": {
     "windows": [
       {
-        "title": "aerarium",
-        "width": 800,
-        "height": 600
+        "title": "Aerarium",
+        "width": 1366,
+        "height": 820,
+        "minWidth": 1100,
+        "minHeight": 680,
+        "center": true
       }
     ],
     "security": {
