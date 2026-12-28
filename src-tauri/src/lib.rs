@@ -967,6 +967,12 @@ fn cocokkan_sipd(rencana: commands::bandingkan::Sumber, dasar: Option<commands::
     baca(|conn| commands::cocokkan_sipd::cocokkan(conn, &rencana, dasar.as_ref()))
 }
 
+#[tauri::command(async)]
+fn ambil_dari_sipd(anggaran_id: i64, unggahan_id: i64, kunci: Vec<String>) -> Result<commands::ambil_sipd::HasilAmbil, String> {
+    let conn = db::init_db().map_err(|e| e.to_string())?;
+    commands::ambil_sipd::ambil(&conn, anggaran_id, unggahan_id, &kunci)
+}
+
 #[tauri::command]
 fn centang_sipd(anggaran_id: i64, kunci: String, waktu: Option<String>) -> Result<(), String> {
     let conn = db::init_db().map_err(|e| e.to_string())?;
@@ -1350,6 +1356,7 @@ pub fn run() {
             simpan_ekspor_sipd,
             hapus_ekspor_sipd,
             cocokkan_sipd,
+            ambil_dari_sipd,
             centang_sipd,
             atur_anggap_sama,
             pratinjau_salin,

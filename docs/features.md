@@ -172,7 +172,8 @@ Alokasi Tahun +1 di RKA. Dasarnya Permendagri 77/2020 tentang penyusunan RKA-SKP
 - Unggah ekspor Excel RKA-Belanja SIPD per sub kegiatan, atau ZIP "Semua RKA Rincian Excel" sekaligus. Berkas ditolak bila ada subtotal yang tidak cocok dengan itemnya. Pagu Validasi yang belum sama dengan Total Rincian hanya diberitahukan
 - Tiap item berstatus Belum diinput, Berbeda, Hanya di SIPD, atau Selesai, beserta isian yang berbeda
 - Cek cepat dari batasan pagu dan total rincian di SIPD tanpa mengunggah berkas
-- Ekspor disimpan terpisah dan tidak mengubah rencana
+- Ekspor disimpan terpisah dan tidak mengubah rencana sampai isinya diambil
+- Ambil dari SIPD ke rencana: untuk item yang sudah diubah orang lain langsung di SIPD. Tiap item menampilkan isi sekarang dan sesudahnya, dan dicentang satu per satu. Pagu tidak ikut berubah, item yang terkunci atau realisasinya lebih besar ditolak. Keadaan sebelum dan sesudahnya direkam dengan menyebut waktu ekspornya
 - Sub kegiatan tanpa ekspor bisa dianggap sama dengan rekam, tag, atau uji coba tertentu
 - Lembar input: isian tiap item menurut urutan formulir SIPD, pengurangan lebih dulu, dengan tanda sudah diketik.
   Dibuka dari Cocokkan SIPD atau Bandingkan, dan tandanya sama di keduanya. Sub kegiatan yang punya ekspor selalu memakai ekspornya
