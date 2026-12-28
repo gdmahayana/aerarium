@@ -13,6 +13,8 @@ use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 use std::collections::HashSet;
 
+use super::nama_tahun::{uraian, TAHUN_ANGGARAN};
+
 type Hasil<T> = Result<T, String>;
 
 fn s(e: impl ToString) -> String {
@@ -114,13 +116,14 @@ fn anggaran_dari_ancer(conn: &Connection, id: i64) -> Hasil<i64> {
 fn daftar_sub(conn: &Connection, anggaran_id: i64) -> Hasil<Vec<SubAncer>> {
     let baris: Vec<(SubAncer, Option<bool>)> = conn
         .prepare(
-            "SELECT ask.id, m.id, m.kode, m.uraian, p.kode, p.uraian, s.ikut
+            &format!("SELECT ask.id, m.id, m.kode, {}, p.kode, {}, s.ikut
              FROM anggaran_sub_kegiatan ask
              JOIN master_sub_kegiatan m ON m.id = ask.master_sub_kegiatan_id
              JOIN master_kegiatan k ON k.id = m.master_kegiatan_id
              JOIN master_program p ON p.id = k.master_program_id
              LEFT JOIN ancer_ancer_sub s ON s.anggaran_id = ask.anggaran_id AND s.master_sub_kegiatan_id = m.id
              WHERE ask.anggaran_id = ?1 ORDER BY m.kode",
+             uraian("master_sub_kegiatan", "m", TAHUN_ANGGARAN), uraian("master_program", "p", TAHUN_ANGGARAN)),
         )
         .map_err(s)?
         .query_map([anggaran_id], |r| {
@@ -182,7 +185,7 @@ pub fn get(conn: &Connection, anggaran_id: i64) -> Hasil<DaftarAncer> {
     let ikut: HashSet<i64> = sub.iter().filter(|b| b.ikut).map(|b| b.id).collect();
     let mut stmt = conn
         .prepare(
-            "SELECT rr.id, ask.id, m.kode, m.uraian, r.kode, r.uraian, ri.id, ri.uraian,
+            &format!("SELECT rr.id, ask.id, m.kode, {}, r.kode, {}, ri.id, ri.uraian,
                     ri.volume * COALESCE(ri.koef2, 1) * COALESCE(ri.koef3, 1) * COALESCE(ri.koef4, 1)
                         * ri.harga * (1 + ri.ppn / 100.0),
                     ai.ancer_ancer_id
@@ -196,6 +199,7 @@ pub fn get(conn: &Connection, anggaran_id: i64) -> Hasil<DaftarAncer> {
              LEFT JOIN ancer_ancer_item ai ON ai.item_id = ri.id
              WHERE ask.anggaran_id = ?1
              ORDER BY r.kode, m.kode, rr.id, rp.urutan, rp.id, rk.urutan, rk.id, ri.urutan, ri.id",
+             uraian("master_sub_kegiatan", "m", TAHUN_ANGGARAN), uraian("rekening", "r", TAHUN_ANGGARAN)),
         )
         .map_err(s)?;
     let mut rows = stmt.query([anggaran_id]).map_err(s)?;

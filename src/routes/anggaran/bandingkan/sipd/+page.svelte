@@ -12,13 +12,14 @@
     cocokkanSipd, isianWaktu, kecilItem, tulisSelisih as selisih, tulisWaktu,
     type HasilSipd as Hasil, type ItemSipd as Item, type SisiSipd as Sisi, type StatusSipd as Status, type SubSipd as Sub,
   } from "$lib/sipd";
+  import AmbilSipd, { type HasilAmbil } from "$lib/components/AmbilSipd.svelte";
   import AnggapSama from "$lib/components/AnggapSama.svelte";
   import Modal from "$lib/components/Modal.svelte";
   import InputRupiah from "$lib/components/InputRupiah.svelte";
 
   interface Berkas {
     path: string; entri: string | null; nama: string; diubah: number | null;
-    kode: string; uraian: string; total: number; jumlah_item: number;
+    kode: string; uraian: string; total: number; jumlah_item: number; pagu_beda: number | null;
     tersimpan: string | null; galat: string | null;
   }
 
@@ -151,6 +152,24 @@
     }
   }
 
+  // ─── Ambil isi SIPD ke rencana
+  let diambil = $state<Sub | null>(null);
+  /** Hasil pengambilan terakhir, dengan tautan ke perbandingan sebelum dan sesudahnya */
+  let hasilAmbil = $state<(HasilAmbil & { kode: string }) | null>(null);
+
+  async function setelahAmbil(h: HasilAmbil) {
+    hasilAmbil = { ...h, kode: diambil!.kode };
+    diambil = null;
+    baruDiunggah = [];
+    await cocokkan();
+    // Rekam yang baru ikut masuk ke daftar pilihan
+    try {
+      pilihan = (await muatPilihanSumber())?.pilihan ?? pilihan;
+    } catch (e) {
+      toast.error(String(e));
+    }
+  }
+
   // ─── Tampilan
   const STATUS: Record<Status, { label: string; warna: string }> = {
     belum_diinput: { label: "Belum diinput", warna: "var(--danger)" },
@@ -273,6 +292,20 @@
       </label>
     {/if}
 
+    {#if hasilAmbil}
+      <div class="card hasil-ambil" role="status">
+        <div>
+          <strong>Isi SIPD {hasilAmbil.kode} sudah masuk ke rencana.</strong>
+          {[[hasilAmbil.diubah, "diubah"], [hasilAmbil.ditambah, "ditambah"], [hasilAmbil.dihapus, "dihapus"]].filter(([n]) => n).map(([n, l]) => `${n} item ${l}`).join(", ")}.
+          <div class="kecil">
+            Total rincian sekarang {formatRp(hasilAmbil.total)}.
+            {#if Math.abs(hasilAmbil.pagu - hasilAmbil.total) >= 1}Pagu tetap {formatRp(hasilAmbil.pagu)}, {hasilAmbil.pagu > hasilAmbil.total ? "tersisa" : "kurang"} {formatRp(Math.abs(hasilAmbil.pagu - hasilAmbil.total))}.{/if}
+          </div>
+        </div>
+        <a class="btn btn-ghost" href="/anggaran/bandingkan?a={hasilAmbil.sebelum}&b={hasilAmbil.sesudah}">Lihat yang berubah</a>
+      </div>
+    {/if}
+
     {#if berdata.length === 0}
       <div class="card" style="padding:40px; text-align:center; font-size:13px; color:var(--text-2);">
         <p style="margin-bottom:4px;">Belum ada ekspor SIPD untuk tahun {tahun}.</p>
@@ -341,6 +374,9 @@
               {#if s.unggahan}
                 <div class="kaki">
                   <span class="kecil">{s.unggahan.nama_berkas}</span>
+                  {#if kunciRencana === "sekarang" && s.di_rencana && s.item.some(perlu)}
+                    <button class="btn btn-ghost" style="order:1; margin-left:auto;" onclick={() => diambil = s}>Ambil dari SIPD ke rencana</button>
+                  {/if}
                   <button class="hapus-ekspor" onclick={() => hapus(s)}>Hapus ekspor ini</button>
                 </div>
               {/if}
@@ -382,13 +418,19 @@
   {/if}
 {/if}
 
+{#if diambil && anggaranId !== null}
+  <AmbilSipd {anggaranId} sub={diambil} item={diambil.item.filter(perlu)} tujuan={pilihan[0]?.label.replace("Sekarang: ", "") ?? ""}
+    onclose={() => diambil = null} onselesai={setelahAmbil} />
+{/if}
+
 <Modal open={berkas !== null} judul="Unggah ekspor SIPD" lebar={720} onclose={() => berkas = null}>
   <p class="kecil" style="margin-bottom:12px;">
-    Rencana tidak berubah. Waktu ekspor diisi dari waktu berkas; ubah bila tidak tepat, karena yang dipakai adalah ekspor terbaru.
+    Rencana tidak berubah sampai isinya Anda ambil sendiri. Waktu ekspor diisi dari waktu berkas; ubah bila tidak tepat, karena yang dipakai adalah ekspor terbaru.
   </p>
   <div style="display:flex; flex-direction:column; gap:8px; margin-bottom:16px;">
     {#each berkas ?? [] as g (g.path)}
       {@const terbaca = baik(g)}
+      {@const bedaPagu = terbaca.filter(b => b.pagu_beda !== null)}
       {@const lama = terbaca.filter(b => lebihLama(g, b)).length}
       <div class="card" style="padding:12px 14px; {terbaca.length ? '' : 'border-color:var(--danger);'}">
         <div style="display:flex; gap:16px; align-items:flex-start;">
@@ -396,13 +438,13 @@
             {#if g.zip && terbaca.length}
               <div class="uraian">{g.nama}</div>
               <div class="kecil">
-                {terbaca.length} sub kegiatan, {terbaca.reduce((n, b) => n + b.jumlah_item, 0)} item, {formatRp(terbaca.reduce((n, b) => n + b.total, 0))}. Semua jumlahnya cocok.
+                {terbaca.length} sub kegiatan, {terbaca.reduce((n, b) => n + b.jumlah_item, 0)} item, {formatRp(terbaca.reduce((n, b) => n + b.total, 0))}. Subtotal di berkas cocok.
               </div>
               {#if lama}<div class="beda">{lama} sub kegiatan sudah punya ekspor yang lebih baru, jadi yang ini tidak akan dipakai.</div>{/if}
             {:else if terbaca.length}
               <div class="kode">{terbaca[0].kode}</div>
               <div class="uraian">{terbaca[0].uraian}</div>
-              <div class="kecil">{terbaca[0].jumlah_item} item, {formatRp(terbaca[0].total)}. Semua jumlahnya cocok.</div>
+              <div class="kecil">{terbaca[0].jumlah_item} item, {formatRp(terbaca[0].total)}. Subtotal di berkas cocok.</div>
               {#if lama}<div class="beda">Lebih lama dari ekspor yang sudah ada ({tulisWaktu(terbaca[0].tersimpan!)}), jadi tidak akan dipakai.</div>{/if}
             {:else}
               <div class="uraian">{g.nama}</div>
@@ -416,6 +458,22 @@
             </label>
           {/if}
         </div>
+        {#if bedaPagu.length}
+          <div class="beda" style="margin-top:8px;">
+            Pagu Validasi {g.zip ? `${bedaPagu.length} sub kegiatan` : "sub kegiatan ini"} belum sama dengan Total Rincian di SIPD. Semua itemnya terbaca dan tetap disimpan.
+          </div>
+          {#each bedaPagu as b (b.entri)}
+            {@const selisih = b.total - b.pagu_beda!}
+            <div class="isi-zip">
+              <span><span class="kode">{b.kode}</span> {b.uraian}</span>
+              <span class="angka">
+                {selisih > 0 ? "Lebih" : "Sisa"} {formatRp(Math.abs(selisih))}
+                <span class="kecil" style="display:block;">Pagu Validasi {formatRp(b.pagu_beda!)}</span>
+                <span class="kecil" style="display:block;">Total Rincian {formatRp(b.total)}</span>
+              </span>
+            </div>
+          {/each}
+        {/if}
         {#if g.zip && ditolak(g).length}
           <div class="tolak" style="margin-top:8px; font-weight:600;">{ditolak(g).length} berkas di ZIP ini tidak disimpan:</div>
         {/if}
@@ -490,6 +548,8 @@
   .isi-zip { display: flex; justify-content: space-between; gap: 16px; padding: 4px 0; font-size: 12px; }
   .isi-zip .angka { flex: 0 0 auto; }
   .kosong { padding: 16px 34px; border-top: 1px solid var(--border); font-size: 12px; color: var(--text-2); }
+  .hasil-ambil { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 12px 16px; margin-bottom: 12px; font-size: 13px; color: var(--text); }
+  .hasil-ambil .btn { flex: 0 0 auto; }
   .kaki { display: flex; align-items: center; gap: 12px; padding: 2px 14px 10px 34px; }
   .hapus-ekspor { padding: 0; border: 0; background: none; color: var(--text-3); font: inherit; font-size: 12px; text-decoration: underline; cursor: pointer; }
   .hapus-ekspor:hover { color: var(--danger); }

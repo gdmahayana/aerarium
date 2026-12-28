@@ -14,7 +14,7 @@ use serde_json::{json, Value};
 use crate::commands::anggap_sama::{teks_barang, AnggapSama, Kecil};
 use crate::commands::rekening::{belum_bernama, Kamus};
 use crate::commands::tautan_shs::{kode_shs, rekening_gaji, KodeShs};
-use crate::commands::{anggaran, ruang_kerja};
+use crate::commands::{anggaran, nama_tahun, ruang_kerja};
 use crate::models::ruang_kerja::Isi;
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
@@ -337,6 +337,21 @@ fn lengkapi_nama(data: &mut Value, kamus: &Kamus) {
     }
 }
 
+fn nama_dana(conn: &Connection) -> Result<HashMap<i64, (String, String)>, String> {
+    conn.prepare("SELECT id, kode, nama FROM sumber_dana")
+        .and_then(|mut s| s.query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?.collect())
+        .map_err(|e| e.to_string())
+}
+
+/// Satu kondisi beserta nama rekening dan sumber dananya, untuk daftar tanpa pembanding.
+pub(super) fn sisi_bernama(conn: &Connection, sumber: &Sumber) -> Result<Sisi, String> {
+    let mut sisi = muat_sisi(conn, sumber)?;
+    let kamus = nama_tahun::dari_anggaran(conn, sisi.anggaran_id).and_then(|tahun| Kamus::muat(conn, tahun)).map_err(|e| e.to_string())?;
+    lengkapi_nama(&mut sisi.data, &kamus);
+    lengkapi_dana(&mut sisi.data, &nama_dana(conn)?);
+    Ok(sisi)
+}
+
 /// Id sumber dana diganti kode dan namanya, karena idnya berbeda di tiap tahun.
 fn lengkapi_dana(data: &mut Value, dana: &HashMap<i64, (String, String)>) {
     let isi = |n: &mut Value| {
@@ -639,13 +654,10 @@ pub(super) fn bandingkan_sisi(conn: &Connection, sa: Sisi, sb: Sisi) -> Result<H
 }
 
 fn bandingkan_dengan(conn: &Connection, mut sa: Sisi, mut sb: Sisi, anggap: Option<&AnggapSama>) -> Result<HasilBandingkan, String> {
-    let kamus = Kamus::muat(conn).map_err(|e| e.to_string())?;
+    let kamus = nama_tahun::dari_anggaran(conn, sb.anggaran_id).and_then(|tahun| Kamus::muat(conn, tahun)).map_err(|e| e.to_string())?;
     lengkapi_nama(&mut sa.data, &kamus);
     lengkapi_nama(&mut sb.data, &kamus);
-    let dana = conn
-        .prepare("SELECT id, kode, nama FROM sumber_dana")
-        .and_then(|mut s| s.query_map([], |r| Ok((r.get(0)?, (r.get(1)?, r.get(2)?))))?.collect())
-        .map_err(|e| e.to_string())?;
+    let dana = nama_dana(conn)?;
     lengkapi_dana(&mut sa.data, &dana);
     lengkapi_dana(&mut sb.data, &dana);
     let anggaran_sama = sa.anggaran_id == sb.anggaran_id;

@@ -7,11 +7,12 @@
   import { toast } from "$lib/stores/toast";
   import {
     barisKosong, isiKelompok, kekurangan, kurangKertas, namaBerkas, NOMOR_KELOMPOK, REKENING_SIPD, RujukanKelompok, statusResmi, sudahTerbit,
-    type BarisUsulan, type Calon, type KelompokAset, type Saran, type Usulan,
+    type BarisUsulan, type Calon, type KelompokAset, type KodeTerbit, type Saran, type Usulan,
   } from "$lib/usulan";
   import DaftarSatuan from "$lib/components/DaftarSatuan.svelte";
   import KertasKerja from "$lib/components/KertasKerja.svelte";
   import InputRupiah from "$lib/components/InputRupiah.svelte";
+  import KirimKodeShs from "$lib/components/KirimKodeShs.svelte";
   import Modal from "$lib/components/Modal.svelte";
   import PilihKode from "$lib/components/PilihKode.svelte";
 
@@ -26,6 +27,7 @@
 
   const usulan = $derived(daftar.find(u => u.id === dipilih) ?? null);
   const terbit = $derived(usulan?.diajukan ? usulan.baris.filter(sudahTerbit).length : 0);
+  const adaTerbit = $derived(daftar.some(u => u.diajukan && u.baris.some(sudahTerbit)));
   const belumLengkap = $derived(usulan?.baris.filter(b => kekurangan(b).length > 0).length ?? 0);
   const kertasKurang = $derived(usulan?.baris.filter(b => kurangKertas(b, usulan).length > 0).length ?? 0);
   const pengusulKosong = $derived(!!usulan && !(usulan.nama.trim() && usulan.jabatan.trim() && usulan.opd.trim()));
@@ -245,6 +247,17 @@
     toast.success(`${pilihan.length} item masuk ke usulan`);
   }
 
+  // ── Kirim kode ke bidang ────────────────────────────────────────────────────
+
+  let kodeTerbit = $state<KodeTerbit[] | null>(null);
+
+  async function bukaKode() {
+    try {
+      if (!(await simpan())) return;
+      kodeTerbit = await invoke<KodeTerbit[]>("get_kode_shs_terbit", { anggaranId });
+    } catch (e) { toast.error(String(e)); }
+  }
+
   // ── Ekspor ──────────────────────────────────────────────────────────────────
 
   async function ekspor() {
@@ -327,6 +340,7 @@
     {#if usulan.diajukan}<span class="kecil redup">{terbit} sudah terbit, {usulan.baris.length - terbit} menunggu di <a href="/ssh?sumber=rencana" style="color:var(--accent);">SHS Rencana</a></span>{/if}
     {#if belumLengkap > 0}<span class="kurang kecil">{belumLengkap} belum lengkap</span>{/if}
     <span style="flex:1;"></span>
+    {#if adaTerbit}<button class="btn btn-secondary" onclick={bukaKode}>Kirim kode ke bidang</button>{/if}
     <button class="btn btn-ghost" onclick={tambahKosong}>Tambah sendiri</button>
     <button class="btn btn-secondary" onclick={bukaCalon}>Ambil dari rincian</button>
   </div>
@@ -430,6 +444,10 @@
   saran={memilihKode ? saranKode(memilihKode.baris) : []}
   keterangan={memilihKode ? `Untuk: ${memilihKode.baris.uraian || "item baru"}. Saran dari SHS resmi dan usulan lain perlu dicek dulu, karena bisa saja salah kelompok.` : ""}
   onpilih={pilihKode} onclose={() => memilihKode = null} />
+
+{#if kodeTerbit && tahun && dipilih !== null}
+  <KirimKodeShs kode={kodeTerbit} tahun={tahun.tahun} usulan={daftar.map(u => ({ id: u.id, judul: judulUsulan(u) }))} dibuka={dipilih} onclose={() => kodeTerbit = null} />
+{/if}
 
 <Modal open={mengambil} judul="Item yang harganya belum ada di SHS resmi" lebar={940} onclose={() => mengambil = false}>
   {#if !adaResmi}<p class="kecil kurang" style="margin-bottom:10px;">SHS resmi {tahun?.tahun} belum diimpor, jadi semua item tampil di sini.</p>{/if}

@@ -45,8 +45,9 @@ File ini memuat isi anggaran. Jangan mengunggahnya ke repositori atau issue.
 
 | Tabel | Isi |
 |---|---|
-| `master_program`, `master_kegiatan`, `master_sub_kegiatan` | Nomenklatur, tidak terikat tahun |
-| `rekening` | Kode dan nama rekening |
+| `master_program`, `master_kegiatan`, `master_sub_kegiatan` | Nomenklatur dengan nama awalnya. Id dan kodenya sama untuk semua tahun |
+| `rekening` | Kode dan nama awal rekening |
+| `nama_tahun` | Nama, kinerja, indikator, dan satuan yang berubah sejak satu tahun |
 | `sumber_dana` | Sumber dana per tahun |
 | `shs`, `shs_rekening` | Standar harga rencana dan resmi, dan rekening tiap item |
 | `kode_barang` | Nama kelompok barang |

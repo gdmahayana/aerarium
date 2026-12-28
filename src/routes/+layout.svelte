@@ -10,7 +10,10 @@
   import { segarkanUjiCobaAktif } from "$lib/stores/ruang-kerja";
   import { cadanganOtomatis, cadanganTerakhir, jalankanCadanganOtomatis, segarkanCadangan, umurCadangan } from "$lib/stores/cadangan";
   import { segarkanJalur } from "$lib/stores/jalur";
+  import { mulaiProfil } from "$lib/stores/profil";
+  import ProfilOpd from "$lib/components/ProfilOpd.svelte";
   import { invoke } from "@tauri-apps/api/core";
+  import { getVersion } from "@tauri-apps/api/app";
 
   let { children } = $props();
 
@@ -20,6 +23,7 @@
   let tahunList = $state<TahunAnggaran[]>([]);
   let tahunAktifId = $state<number | null>(null);
   let gantiTahun = $state(false);
+  let versi = $state("");
 
   async function muatTahun() {
     try {
@@ -55,12 +59,14 @@
 
   onMount(() => {
     // Halaman Tahun Anggaran memberi tahu bila daftar/tahun aktif berubah
-    const segarkan = () => muatTahun();
+    const segarkan = () => { muatTahun(); segarkanJalur().catch(console.error); };
     window.addEventListener("tahun-berubah", segarkan);
     // Cadangan otomatis: saat dibuka, lalu tiap jam selama aplikasi tetap terbuka
     const cadangkan = () => jalankanCadanganOtomatis().catch(console.error);
     segarkanCadangan().catch(console.error);
     segarkanJalur().catch(console.error);
+    mulaiProfil().catch(console.error);
+    getVersion().then(v => versi = `v${v} · `).catch(console.error);
     cadangkan();
     setInterval(cadangkan, 3_600_000);
     const saved = localStorage.getItem("aerarium-theme") || "dark";
@@ -181,7 +187,7 @@
         <a href="/cadangan" class="umur-cadangan" aria-current={$page.url.pathname === "/cadangan" ? "page" : undefined} class:perlu={umur.perlu || gagal}>Cadangan data: {gagal ? "gagal" : umur.teks}</a>
       {/if}
       <div class="versi">
-        <span>v0.4.0-dev · AGPL</span>
+        <span>{versi}AGPL</span>
         <button onclick={toggleTheme} title={theme === 'dark' ? 'Ganti ke tema terang' : 'Ganti ke tema gelap'}>{theme === 'dark' ? 'Terang' : 'Gelap'}</button>
       </div>
     </div>
@@ -193,6 +199,7 @@
 </div>
 <Toast />
 <ConfirmDialog />
+<ProfilOpd onsimpan={() => { versiIsi++; segarkanJalur().catch(console.error); }} />
 
 <style>
   .kepala-samping { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 12px 12px 20px; }

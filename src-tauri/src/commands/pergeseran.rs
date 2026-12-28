@@ -17,7 +17,7 @@ use serde_json::Value;
 
 use super::bandingkan::{bandingkan_sisi, muat_sisi, Sumber};
 use super::rekening::{Jenjang, Kamus};
-use super::{anggaran, ruang_kerja};
+use super::{anggaran, nama_tahun, ruang_kerja};
 use crate::models::anggaran::{Penetapan, Persetujuan};
 
 type Hasil<T> = Result<T, String>;
@@ -372,9 +372,10 @@ pub fn periksa(conn: &Connection, a: Sumber, b: Sumber) -> Hasil<HasilPergeseran
         }
     }
 
+    let tahun = nama_tahun::dari_anggaran(conn, sb.anggaran_id).map_err(|e| e.to_string())?;
     let banding = bandingkan_sisi(conn, sa, sb)?;
     let program = jalur_program(conn).map_err(|e| e.to_string())?;
-    let kamus = Kamus::muat(conn).map_err(|e| e.to_string())?;
+    let kamus = Kamus::muat(conn, tahun).map_err(|e| e.to_string())?;
 
     let mut antar_sub = Vec::new();
     let mut semua = Vec::new();

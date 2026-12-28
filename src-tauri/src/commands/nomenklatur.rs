@@ -7,6 +7,8 @@ use std::collections::HashSet;
 use rusqlite::{params, Connection};
 use serde::Serialize;
 
+use super::nama_tahun;
+
 #[derive(Debug, PartialEq, Clone, Copy)]
 enum Tingkat {
     Program,
@@ -45,29 +47,32 @@ pub struct HasilImpor {
 }
 
 /// Hitung akibat impor tanpa mengubah database.
-pub fn periksa(conn: &Connection, path: &str) -> Result<HasilImpor, String> {
+pub fn periksa(conn: &Connection, tahun: i64, path: &str) -> Result<HasilImpor, String> {
     let baris = baca_file(path)?;
     let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
     // tx tidak di-commit, jadi semuanya dibatalkan saat keluar dari fungsi
-    terapkan(&tx, &baris, false)
+    terapkan(&tx, tahun, &baris, false)
 }
 
 /// Data yang sudah ada tidak pernah dihapus atau berganti id. Isian yang berbeda
-/// dari file hanya ditimpa bila `timpa` true.
-pub fn impor(conn: &Connection, path: &str, timpa: bool) -> Result<HasilImpor, String> {
+/// dari file hanya ditimpa bila `timpa` true, dan hanya untuk `tahun` (lihat `nama_tahun`).
+pub fn impor(conn: &Connection, tahun: i64, path: &str, timpa: bool) -> Result<HasilImpor, String> {
     let baris = baca_file(path)?;
     let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
-    let hasil = terapkan(&tx, &baris, timpa)?;
+    let hasil = terapkan(&tx, tahun, &baris, timpa)?;
     tx.commit().map_err(|e| e.to_string())?;
     Ok(hasil)
 }
 
+/// Bidang urusan yang nomenklaturnya tersedia di aplikasi. Yang lain diimpor dari SIPD.
+const BIDANG_BAWAAN: &str = "2.13";
 const KATALOG_BAWAAN: &str = include_str!("../data/nomenklatur-2.13.csv");
 /// Dicatat di `PRAGMA user_version`: 1 = nomenklatur, 2 = ditambah kode rekening.
 const VERSI_KATALOG: i64 = 2;
 
-/// Isi Master Data dengan katalog bawaan (urusan 2.13 dan kode rekening), sekali per database.
-/// Isian yang sudah ada tidak ditimpa, dan yang kemudian dihapus tidak kembali.
+/// Isi Master Data dengan nama rekening bawaan, sekali per database. Isian yang sudah ada tidak
+/// ditimpa, dan yang kemudian dihapus tidak kembali. Nomenklatur di database baru menunggu
+/// Profil OPD; di sini hanya database lama yang sudah memakainya yang dilengkapi.
 pub fn pasang_katalog_bawaan(conn: &mut Connection) -> rusqlite::Result<()> {
     let terpasang = |c: &Connection| c.query_row("PRAGMA user_version", [], |r| r.get::<_, i64>(0));
     if terpasang(conn)? >= VERSI_KATALOG {
@@ -79,13 +84,25 @@ pub fn pasang_katalog_bawaan(conn: &mut Connection) -> rusqlite::Result<()> {
     if versi >= VERSI_KATALOG {
         return Ok(());
     }
-    if versi < 1 {
+    if versi < 1 && ada_bidang(&tx, BIDANG_BAWAAN)? {
         let baris = baca_csv(KATALOG_BAWAAN).expect("katalog bawaan harus sah");
-        terapkan_sql(&tx, &baris, false)?;
+        terapkan_sql(&tx, nama_tahun::SEMUA, &baris, false)?;
     }
     super::rekening::pasang_katalog(&tx)?;
     tx.pragma_update(None, "user_version", VERSI_KATALOG)?;
     tx.commit()
+}
+
+fn ada_bidang(conn: &Connection, bidang: &str) -> rusqlite::Result<bool> {
+    conn.query_row("SELECT EXISTS (SELECT 1 FROM master_program WHERE kode LIKE ?1 || '.%')", [bidang], |r| r.get(0))
+}
+
+/// Pasang nomenklatur bawaan untuk bidang urusan ini, bila tersedia dan belum ada di Master Data.
+pub(super) fn pasang_nomenklatur_bawaan(conn: &Connection, bidang: &str) -> Result<(), String> {
+    if bidang != BIDANG_BAWAAN || ada_bidang(conn, bidang).map_err(|e| e.to_string())? {
+        return Ok(());
+    }
+    terapkan(conn, nama_tahun::SEMUA, &baca_csv(KATALOG_BAWAAN)?, false).map(|_| ())
 }
 
 fn baca_file(path: &str) -> Result<Vec<Baris>, String> {
@@ -174,7 +191,7 @@ pub(super) fn uraikan_kode(kode: &str) -> Option<(String, String, String, String
 
 /// Terapkan sub kegiatan dari Excel SIPD. Isi tiap baris: kode, sub kegiatan, program, kegiatan,
 /// kinerja, indikator, satuan. Program dan kegiatan tidak punya baris sendiri di sana.
-pub(super) fn impor_baris_sipd(conn: &Connection, sub: &[&[String]], timpa: bool) -> Result<HasilImpor, String> {
+pub(super) fn impor_baris_sipd(conn: &Connection, tahun: i64, sub: &[&[String]], timpa: bool) -> Result<HasilImpor, String> {
     let mut baris: Vec<Baris> = Vec::new();
     let mut sudah = HashSet::new();
     let mut bidang_dinas = None;
@@ -202,29 +219,15 @@ pub(super) fn impor_baris_sipd(conn: &Connection, sub: &[&[String]], timpa: bool
     }
     // Induk harus tepat sebelum anaknya, sedangkan urutan baris di Excel tidak dijamin
     baris.sort_by(|a, b| a.kode.cmp(&b.kode));
-    terapkan(conn, &baris, timpa)
+    terapkan(conn, tahun, &baris, timpa)
 }
 
-/// Bidang urusan dinas ini, misalnya `2.13`, menurut program di Master Data.
+/// Bidang urusan dinas ini, misalnya `2.13`. Tidak ditebak dari Master Data, karena isinya bisa
+/// milik bidang urusan lain dan program penunjangnya akan masuk ke sana.
 fn cari_bidang_dinas(conn: &Connection) -> Result<String, String> {
-    let kode: Vec<String> = conn
-        .prepare("SELECT kode FROM master_program")
-        .and_then(|mut s| s.query_map([], |r| r.get(0))?.collect())
-        .map_err(|e| e.to_string())?;
-    let bidang = |penunjang: bool| -> HashSet<String> {
-        kode.iter()
-            .filter_map(|k| k.trim().rsplit_once('.'))
-            .filter(|(b, p)| b.contains('.') && (!penunjang || *p == "01"))
-            .map(|(b, _)| b.to_string())
-            .collect()
-    };
-    [bidang(true), bidang(false)]
-        .into_iter()
-        .find(|b| b.len() == 1)
-        .and_then(|b| b.into_iter().next())
-        .ok_or_else(|| {
-            "Program penunjang di berkas ini berkode X.XX, dan bidang urusan dinas tidak bisa dipastikan dari Master Data".to_string()
-        })
+    super::profil::baca(conn)?.map(|p| p.bidang_urusan).ok_or_else(|| {
+        "Program penunjang di berkas ini berkode X.XX. Isi bidang urusan di Profil OPD (Master Data) dulu, lalu impor lagi".to_string()
+    })
 }
 
 fn semua_angka(s: &str) -> bool {
@@ -249,11 +252,14 @@ struct Lama {
     id: i64,
     kode: String,
     uraian: String,
+    /// Dianggarkan di tahun lain
+    tahun_lain: bool,
 }
 
 /// Cari padanan baris file: dari kode, lalu dari uraian. Kegiatan otonomi khusus (3.01) bisa
 /// bernama sama dengan kegiatan biasa (2.01), jadi yang kodenya juga ada di file (`di_file`) atau
-/// berbeda kewenangan tidak dicocokkan lewat uraian.
+/// berbeda kewenangan tidak dicocokkan lewat uraian. Begitu pula yang dianggarkan di tahun lain:
+/// kodenya berlaku untuk semua tahun, jadi kode baru dicatat sebagai baris baru.
 fn cari<'a>(daftar: &'a [Lama], baris: &Baris, di_file: &HashSet<String>) -> Option<&'a Lama> {
     let (kode, uraian) = (kunci_kode(&baris.kode), kunci_uraian(&baris.uraian));
     let kewenangan = |kode: &str| kode.split('.').nth(3).map(String::from);
@@ -261,47 +267,57 @@ fn cari<'a>(daftar: &'a [Lama], baris: &Baris, di_file: &HashSet<String>) -> Opt
         daftar.iter().find(|l| {
             let lama = kunci_kode(&l.kode);
             kunci_uraian(&l.uraian) == uraian
+                && !l.tahun_lain
                 && !di_file.contains(&lama)
                 && kewenangan(&lama).is_none_or(|k| Some(k) == kewenangan(&kode))
         })
     })
 }
 
-fn daftar_lama(conn: &Connection, sql: &str, induk: Option<i64>) -> rusqlite::Result<Vec<Lama>> {
-    let mut stmt = conn.prepare(sql)?;
-    let baris = stmt.query_map(rusqlite::params_from_iter(induk), |r| {
-        Ok(Lama { id: r.get(0)?, kode: r.get(1)?, uraian: r.get(2)? })
+/// Isi tabel master di bawah `induk`, dengan uraian menurut `tahun`. Bila ada yang ganda,
+/// didahulukan sub kegiatan yang sudah dipakai di anggaran.
+fn daftar_lama(conn: &Connection, tabel: &str, tahun: i64, induk: i64) -> rusqlite::Result<Vec<Lama>> {
+    let (saring, cakupan) = match tabel {
+        "master_program" => ("?2 = ?2", "k.master_program_id = m.id"),
+        "master_kegiatan" => ("m.master_program_id = ?2", "k.id = m.id"),
+        _ => ("m.master_kegiatan_id = ?2", "s.id = m.id"),
+    };
+    let dipakai = format!(
+        "SELECT 1 FROM anggaran_sub_kegiatan ask JOIN master_sub_kegiatan s ON s.id = ask.master_sub_kegiatan_id
+         JOIN master_kegiatan k ON k.id = s.master_kegiatan_id JOIN anggaran a ON a.id = ask.anggaran_id
+         JOIN tahun_anggaran t ON t.id = a.tahun_anggaran_id WHERE {cakupan}"
+    );
+    let urut = if tabel == "master_sub_kegiatan" { format!("EXISTS ({dipakai}) DESC, m.id") } else { "m.id".into() };
+    let mut stmt = conn.prepare(&format!(
+        "SELECT m.id, m.kode, {}, ?1 <> 0 AND EXISTS ({dipakai} AND t.tahun <> ?1) FROM {tabel} m WHERE {saring} ORDER BY {urut}",
+        nama_tahun::uraian(tabel, "m", "?1")
+    ))?;
+    let baris = stmt.query_map([tahun, induk], |r| {
+        Ok(Lama { id: r.get(0)?, kode: r.get(1)?, uraian: r.get(2)?, tahun_lain: r.get(3)? })
     })?;
     baris.collect()
 }
 
-fn terapkan(conn: &Connection, baris: &[Baris], timpa: bool) -> Result<HasilImpor, String> {
-    terapkan_sql(conn, baris, timpa).map_err(|e| e.to_string())
+fn terapkan(conn: &Connection, tahun: i64, baris: &[Baris], timpa: bool) -> Result<HasilImpor, String> {
+    terapkan_sql(conn, tahun, baris, timpa).map_err(|e| e.to_string())
 }
 
-fn terapkan_sql(conn: &Connection, baris: &[Baris], timpa: bool) -> rusqlite::Result<HasilImpor> {
+fn terapkan_sql(conn: &Connection, tahun: i64, baris: &[Baris], timpa: bool) -> rusqlite::Result<HasilImpor> {
     let mut hasil = HasilImpor::default();
     let (mut program_id, mut kegiatan_id) = (0, 0);
     let di_file: HashSet<String> = baris.iter().map(|b| kunci_kode(&b.kode)).collect();
 
     for b in baris {
-        let (tabel, kolom_induk, induk, daftar) = match b.tingkat {
-            Tingkat::Program => ("master_program", None, 0, daftar_lama(
-                conn, "SELECT id, kode, uraian FROM master_program ORDER BY id", None)?),
-            Tingkat::Kegiatan => ("master_kegiatan", Some("master_program_id"), program_id, daftar_lama(
-                conn, "SELECT id, kode, uraian FROM master_kegiatan WHERE master_program_id = ?1 ORDER BY id",
-                Some(program_id))?),
-            // Bila ada yang ganda, dahulukan yang sudah dipakai di anggaran
-            Tingkat::SubKegiatan => ("master_sub_kegiatan", Some("master_kegiatan_id"), kegiatan_id, daftar_lama(
-                conn, "SELECT id, kode, uraian FROM master_sub_kegiatan m WHERE master_kegiatan_id = ?1
-                       ORDER BY EXISTS (SELECT 1 FROM anggaran_sub_kegiatan a
-                                        WHERE a.master_sub_kegiatan_id = m.id) DESC, id",
-                Some(kegiatan_id))?),
+        let (tabel, kolom_induk, induk) = match b.tingkat {
+            Tingkat::Program => ("master_program", None, 0),
+            Tingkat::Kegiatan => ("master_kegiatan", Some("master_program_id"), program_id),
+            Tingkat::SubKegiatan => ("master_sub_kegiatan", Some("master_kegiatan_id"), kegiatan_id),
         };
+        let daftar = daftar_lama(conn, tabel, tahun, induk)?;
 
         let id = match cari(&daftar, b, &di_file) {
             Some(lama) => {
-                cocokkan(conn, tabel, lama, b, timpa, &mut hasil)?;
+                cocokkan(conn, tabel, tahun, lama, b, timpa, &mut hasil)?;
                 lama.id
             }
             None => {
@@ -341,15 +357,17 @@ fn terapkan_sql(conn: &Connection, baris: &[Baris], timpa: bool) -> rusqlite::Re
 }
 
 fn cocokkan(
-    conn: &Connection, tabel: &str, lama: &Lama, b: &Baris, timpa: bool, hasil: &mut HasilImpor,
+    conn: &Connection, tabel: &str, tahun: i64, lama: &Lama, b: &Baris, timpa: bool, hasil: &mut HasilImpor,
 ) -> rusqlite::Result<()> {
     let jumlah_awal = hasil.perbedaan.len();
     let mut beda = |kolom: &str, nilai_lama: &str, nilai_baru: &str| -> rusqlite::Result<()> {
         hasil.perbedaan.push(Perbedaan {
             kode: b.kode.clone(), kolom: kolom.into(), lama: nilai_lama.into(), baru: nilai_baru.into(),
         });
-        if timpa {
-            conn.execute(&format!("UPDATE {tabel} SET {kolom} = ?1 WHERE id = ?2"), params![nilai_baru, lama.id])?;
+        if timpa && kolom == "kode" {
+            conn.execute(&format!("UPDATE {tabel} SET kode = ?1 WHERE id = ?2"), params![nilai_baru, lama.id])?;
+        } else if timpa {
+            nama_tahun::ubah(conn, tabel, lama.id, tahun, kolom, nilai_baru)?;
         }
         Ok(())
     };
@@ -373,14 +391,11 @@ fn cocokkan(
                 continue;
             }
             let isi: String = conn.query_row(
-                &format!("SELECT COALESCE({kolom}, '') FROM master_sub_kegiatan WHERE id = ?1"),
-                [lama.id], |r| r.get(0),
+                &format!("SELECT COALESCE({}, '') FROM master_sub_kegiatan m WHERE m.id = ?1", nama_tahun::isian_sub("m", kolom, "?2")),
+                [lama.id, tahun], |r| r.get(0),
             )?;
             if isi.trim().is_empty() {
-                conn.execute(
-                    &format!("UPDATE master_sub_kegiatan SET {kolom} = ?1 WHERE id = ?2"),
-                    params![baru, lama.id],
-                )?;
+                nama_tahun::ubah(conn, tabel, lama.id, tahun, kolom, baru)?;
                 dilengkapi = true;
             } else if kunci_uraian(&isi) != kunci_uraian(baru) {
                 beda(kolom, &isi, baru)?;
@@ -413,7 +428,7 @@ mod tests {
     }
 
     fn jalankan(conn: &Connection, csv: &str, timpa: bool) -> HasilImpor {
-        terapkan(conn, &baca_csv(csv).unwrap(), timpa).unwrap()
+        terapkan(conn, nama_tahun::SEMUA, &baca_csv(csv).unwrap(), timpa).unwrap()
     }
 
     fn sub(conn: &Connection, id: i64) -> (String, String, Option<String>, Option<String>, Option<String>) {
@@ -513,11 +528,11 @@ mod tests {
         let conn = db();
         let path = std::env::temp_dir().join(format!("nomenklatur-{}.csv", std::process::id()));
         std::fs::write(&path, CSV).unwrap();
-        let h = periksa(&conn, path.to_str().unwrap()).unwrap();
+        let h = periksa(&conn, nama_tahun::SEMUA, path.to_str().unwrap()).unwrap();
         assert_eq!(h.sub_kegiatan_baru, 2);
         let n: i64 = conn.query_row("SELECT COUNT(*) FROM master_program", [], |r| r.get(0)).unwrap();
         assert_eq!(n, 0);
-        impor(&conn, path.to_str().unwrap(), false).unwrap();
+        impor(&conn, nama_tahun::SEMUA, path.to_str().unwrap(), false).unwrap();
         let n: i64 = conn.query_row("SELECT COUNT(*) FROM master_sub_kegiatan", [], |r| r.get(0)).unwrap();
         assert_eq!(n, 2);
         std::fs::remove_file(path).unwrap();

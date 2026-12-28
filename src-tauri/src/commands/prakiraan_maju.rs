@@ -14,6 +14,7 @@ use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
 
 use super::ancer_ancer::baca_nominal;
+use super::nama_tahun::{uraian, TAHUN_ANGGARAN};
 
 type Hasil<T> = Result<T, String>;
 
@@ -136,7 +137,7 @@ pub fn get(conn: &Connection, anggaran_id: i64) -> Hasil<Prakiraan> {
 
     let mut stmt = conn
         .prepare(
-            "SELECT ask.id, m.id, m.kode, m.uraian, p.kode, p.uraian, ask.pagu, pm.nilai
+            &format!("SELECT ask.id, m.id, m.kode, {}, p.kode, {}, ask.pagu, pm.nilai
              FROM anggaran_sub_kegiatan ask
              JOIN master_sub_kegiatan m ON m.id = ask.master_sub_kegiatan_id
              JOIN master_kegiatan k ON k.id = m.master_kegiatan_id
@@ -144,6 +145,7 @@ pub fn get(conn: &Connection, anggaran_id: i64) -> Hasil<Prakiraan> {
              LEFT JOIN prakiraan_maju_sub pm
                 ON pm.anggaran_id = ask.anggaran_id AND pm.master_sub_kegiatan_id = m.id
              WHERE ask.anggaran_id = ?1 ORDER BY m.kode",
+             uraian("master_sub_kegiatan", "m", TAHUN_ANGGARAN), uraian("master_program", "p", TAHUN_ANGGARAN)),
         )
         .map_err(s)?;
     let sub = stmt
@@ -251,7 +253,7 @@ pub fn ekspor(conn: &Connection, anggaran_id: i64, path: &str) -> Hasil<usize> {
         )
         .map_err(s)?;
     let sub = get(conn, anggaran_id)?.sub;
-    tulis(&sub, &super::jalur::baca(conn)?, tahun, path).map_err(s)?;
+    tulis(&sub, &super::jalur::baca(conn, tahun)?, tahun, path).map_err(s)?;
     Ok(sub.len())
 }
 

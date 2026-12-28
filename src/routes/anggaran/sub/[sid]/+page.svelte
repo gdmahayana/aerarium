@@ -16,6 +16,7 @@
   import { daftarSub } from "$lib/stores/daftar-sub.svelte";
   import { page } from "$app/stores";
   import { afterNavigate } from "$app/navigation";
+  import { bacaIsian, hitungKecukupan, peringatanKecukupan, type IsianGaji } from "$lib/gaji";
   import { melebihi, terpakai, tulisPersen, type DaftarAncer } from "$lib/ancer";
 
   interface RincianItem {
@@ -147,6 +148,13 @@
   /** Hanya terisi bila perencana memakai ancer-ancer belum masuk RKA, dan sub kegiatan ini terkena */
   let ancer = $state<DaftarAncer | null>(null);
   let ancerTerpakai = $derived(terpakai(ancer?.belanja ?? []));
+  /** Isian alat Gaji & TPP; null selama belum pernah diisi */
+  let isianGaji = $state.raw<IsianGaji | null>(null);
+  let gajiKurang = $derived.by(() => {
+    const rek = rekeningList.filter(r => r.gaji);
+    if (!isianGaji || !rek.length) return [];
+    return hitungKecukupan(rek.map(r => ({ kode: r.rekening_kode ?? "", pagu: totalRekening(r) })), isianGaji).filter(k => k.habis);
+  });
   let paguSub = $state(0);
   let keluaran = $state("");
   let urutanSub = $state<{ id: number; kode: string; uraian: string }[]>([]);
@@ -285,7 +293,7 @@
 
   /** Pagu, nama, dan urutan sub kegiatan ini di anggaran. */
   async function muatInfo() {
-    const ta = (await invoke<{ id: number; aktif: boolean }[]>("get_tahun_anggaran")).find(t => t.aktif);
+    const ta = (await invoke<{ id: number; tahun: number; aktif: boolean }[]>("get_tahun_anggaran")).find(t => t.aktif);
     if (!ta) return;
     tahunAktifId = ta.id;
     const ang = await invoke<{ id: number; tahap: string }>("get_anggaran", { tahunAnggaranId: ta.id });
@@ -293,11 +301,13 @@
     anggaranId = ang.id;
     sumberDana = await invoke<typeof sumberDana>("get_sumber_dana", { tahunAnggaranId: ta.id });
     await muatAncer();
-    const [askList, ringk, penetapan] = await Promise.all([
+    const [askList, ringk, penetapan, gaji] = await Promise.all([
       invoke<{ id: number; bebas_shs: boolean; pagu: number; keluaran: string | null; target_keluaran: string | null }[]>("get_anggaran_sub_kegiatan", { anggaranId: ang.id }),
       invoke<{ anggaran_sub_kegiatan_id: number; kode: string; uraian: string }[]>("get_ringkasan_sub_kegiatan", { anggaranId: ang.id }),
       invoke<{ jenis: string }[]>("get_penetapan", { anggaranId: ang.id }),
+      invoke<{ isi: Record<string, unknown> | null }>("get_hitungan_gaji", { anggaranId: ang.id }),
     ]);
+    isianGaji = gaji.isi && bacaIsian(gaji.isi, ta.tahun);
     const ini = askList.find(a => a.id === subId);
     if (ini) { bebasShs = ini.bebas_shs; paguSub = ini.pagu; keluaran = [ini.keluaran, ini.target_keluaran].filter(Boolean).join(": "); }
     urutanSub = ringk.toSorted((a, b) => a.kode.localeCompare(b.kode)).map(r => ({ id: r.anggaran_sub_kegiatan_id, kode: r.kode, uraian: r.uraian }));
@@ -784,6 +794,9 @@
   </div>
   <button onclick={() => { showFormRekening = !showFormRekening; }} class="btn btn-primary" style="font-size:12px;">+ Rekening</button>
 </div>
+{#if gajiKurang.length}
+  <p style="font-size:13px; margin-bottom:16px;"><span class="lebih">{gajiKurang.map(peringatanKecukupan).join(" ")}</span> <a href="/alat/gaji?sub={subId}&tab=cukup" style="color:var(--accent);">Lihat tambahan yang diperlukan</a></p>
+{/if}
 {/if}
 
 

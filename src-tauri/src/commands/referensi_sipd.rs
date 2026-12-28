@@ -2,7 +2,7 @@
 //! Daftar Satuan. Jenis berkas dikenali dari judul kolomnya.
 //!
 //! Data yang sudah ada tidak pernah dihapus atau berganti id, dan namanya hanya diganti bila
-//! diminta. Definisi operasional tidak disimpan karena di SIPD isinya hanya mengulang nama.
+//! diminta, dan hanya untuk tahun yang sedang dikerjakan (lihat `nama_tahun`). Definisi operasional tidak disimpan karena di SIPD isinya hanya mengulang nama.
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -12,6 +12,7 @@ use rusqlite::{params, Connection};
 use serde::{Deserialize, Serialize};
 
 use super::impor_rincian::singkatan;
+use super::nama_tahun;
 use super::nomenklatur::{self, kunci_kode, kunci_uraian, rapikan, Perbedaan};
 use super::realisasi_fisik::{pengaturan, simpan_pengaturan};
 use super::rekening::{belum_bernama, kode_sah};
@@ -199,17 +200,18 @@ fn terapkan_semua(conn: &Connection, tahun_id: i64, berkas: &[Opsi]) -> Hasil<Ve
 }
 
 fn terapkan(conn: &Connection, tahun_id: i64, berkas: &Berkas, opsi: &Opsi) -> Hasil<HasilBerkas> {
+    let tahun = nama_tahun::dari_tahun_id(conn, tahun_id).map_err(e)?;
     let mut hasil = HasilBerkas { jenis: Some(berkas.jenis), tahun: berkas.tahun, ..Default::default() };
     match berkas.jenis {
-        Jenis::Nomenklatur => terapkan_nomenklatur(conn, berkas, opsi, &mut hasil)?,
-        Jenis::Akun => terapkan_akun(conn, berkas, opsi, &mut hasil).map_err(e)?,
+        Jenis::Nomenklatur => terapkan_nomenklatur(conn, tahun, berkas, opsi, &mut hasil)?,
+        Jenis::Akun => terapkan_akun(conn, tahun, berkas, opsi, &mut hasil).map_err(e)?,
         Jenis::SumberDana => terapkan_sumber_dana(conn, tahun_id, berkas, opsi, &mut hasil)?,
         Jenis::Satuan => terapkan_satuan(conn, berkas, &mut hasil)?,
     }
     Ok(hasil)
 }
 
-fn terapkan_nomenklatur(conn: &Connection, berkas: &Berkas, opsi: &Opsi, hasil: &mut HasilBerkas) -> Hasil<()> {
+fn terapkan_nomenklatur(conn: &Connection, tahun: i64, berkas: &Berkas, opsi: &Opsi, hasil: &mut HasilBerkas) -> Hasil<()> {
     let mut sub = Vec::new();
     for b in &berkas.baris {
         // Kewenangan 1 provinsi dan 2 kabupaten/kota. Selebihnya kegiatan otonomi khusus,
@@ -221,7 +223,7 @@ fn terapkan_nomenklatur(conn: &Connection, berkas: &Berkas, opsi: &Opsi, hasil: 
         }
         sub.push(b.as_slice());
     }
-    let h = nomenklatur::impor_baris_sipd(conn, &sub, opsi.timpa)?;
+    let h = nomenklatur::impor_baris_sipd(conn, tahun, &sub, opsi.timpa)?;
     hasil.program_baru = h.program_baru;
     hasil.kegiatan_baru = h.kegiatan_baru;
     hasil.baru = h.sub_kegiatan_baru;
@@ -231,15 +233,15 @@ fn terapkan_nomenklatur(conn: &Connection, berkas: &Berkas, opsi: &Opsi, hasil: 
     Ok(())
 }
 
-fn terapkan_akun(conn: &Connection, berkas: &Berkas, opsi: &Opsi, hasil: &mut HasilBerkas) -> rusqlite::Result<()> {
+fn terapkan_akun(conn: &Connection, tahun: i64, berkas: &Berkas, opsi: &Opsi, hasil: &mut HasilBerkas) -> rusqlite::Result<()> {
     let mut lama = HashMap::<String, Vec<(i64, String, String)>>::new();
-    let mut baca = conn.prepare("SELECT id, kode, uraian FROM rekening")?;
-    for b in baca.query_map([], |r| Ok((r.get(0)?, r.get::<_, String>(1)?, r.get(2)?)))? {
+    let mut baca = conn.prepare(&format!("SELECT r.id, r.kode, {} FROM rekening r", nama_tahun::uraian("rekening", "r", "?1")))?;
+    for b in baca.query_map([tahun], |r| Ok((r.get(0)?, r.get::<_, String>(1)?, r.get(2)?)))? {
         let b = b?;
         lama.entry(kunci_kode(&b.1)).or_default().push(b);
     }
     let mut tambah = conn.prepare("INSERT INTO rekening (kode, uraian, level) VALUES (?1, ?2, ?3)")?;
-    let mut ganti = conn.prepare("UPDATE rekening SET uraian = ?1 WHERE id = ?2")?;
+    let ganti = |id: i64, nama: &str| nama_tahun::ubah(conn, "rekening", id, tahun, "uraian", nama);
     for b in &berkas.baris {
         let (kode, nama) = (&b[0], &b[1]);
         if !opsi.semua && !kode.starts_with('5') {
@@ -253,7 +255,7 @@ fn terapkan_akun(conn: &Connection, berkas: &Berkas, opsi: &Opsi, hasil: &mut Ha
         };
         for (id, kode, uraian) in ada {
             if belum_bernama(kode, uraian) {
-                ganti.execute(params![nama, id])?;
+                ganti(*id, nama)?;
                 hasil.dilengkapi += 1;
             } else if kunci_uraian(uraian) == kunci_uraian(nama) {
                 hasil.sama += 1;
@@ -262,7 +264,7 @@ fn terapkan_akun(conn: &Connection, berkas: &Berkas, opsi: &Opsi, hasil: &mut Ha
                     kode: kode.clone(), kolom: "nama".into(), lama: uraian.clone(), baru: nama.clone(),
                 });
                 if opsi.timpa {
-                    ganti.execute(params![nama, id])?;
+                    ganti(*id, nama)?;
                 }
             }
         }
@@ -357,10 +359,15 @@ pub fn daftar_satuan(conn: &Connection) -> Hasil<Vec<String>> {
 mod tests {
     use super::*;
 
+    fn profil(bidang: &str) -> crate::commands::profil::Profil {
+        crate::commands::profil::Profil { nama: "Dinas Contoh".into(), bidang_urusan: bidang.into(), ..Default::default() }
+    }
+
     fn db() -> Connection {
         let mut conn = Connection::open_in_memory().unwrap();
         crate::db::siapkan(&conn, None).unwrap();
         nomenklatur::pasang_katalog_bawaan(&mut conn).unwrap();
+        crate::commands::profil::simpan(&mut conn, &profil("2.13")).unwrap();
         conn.execute("INSERT INTO tahun_anggaran (id, tahun) VALUES (1, 2027), (2, 2028)", []).unwrap();
         conn
     }
@@ -394,6 +401,24 @@ mod tests {
     ];
 
     #[test]
+    fn penunjang_dinas_lain_tidak_masuk_ke_nomenklatur_bawaan() {
+        let mut conn = db();
+        let baris: &[&[&str]] = &[
+            KEPALA_NOMENKLATUR,
+            &["1", "Kab/Kota", "X.XX.01.2.01.0001", "U", "B", "P", "Kegiatan", "Sub", "K", "I", "Dokumen", "-", "Aktifitas"],
+        ];
+        crate::commands::profil::simpan(&mut conn, &profil("1.02")).unwrap();
+        let h = jalankan(&conn, baris, Opsi::default());
+        assert_eq!((h.program_baru, h.kegiatan_baru, h.baru), (1, 1, 1));
+        assert_eq!(teks(&conn, "SELECT uraian FROM master_sub_kegiatan WHERE kode = '1.02.01.2.01.0001'"), "Sub");
+        assert_eq!(hitung(&conn, "SELECT COUNT(*) FROM master_sub_kegiatan WHERE kode LIKE '2.13.%'"), 115);
+
+        conn.execute("DELETE FROM pengaturan", []).unwrap();
+        let sel: Vec<String> = ["X.XX.01.2.01.0001", "Sub", "P", "Kegiatan", "K", "I", "Dokumen"].map(String::from).into();
+        assert!(nomenklatur::impor_baris_sipd(&conn, nama_tahun::SEMUA, &[&sel], false).unwrap_err().contains("Profil OPD"));
+    }
+
+    #[test]
     fn nomenklatur_penunjang_masuk_ke_bidang_urusan_dinas() {
         let conn = db();
         let baris: &[&[&str]] = &[
@@ -419,9 +444,10 @@ mod tests {
 
         let h = jalankan(&conn, baris, Opsi { semua: true, timpa: true, ..Default::default() });
         assert_eq!((h.kegiatan_baru, h.baru, h.dilewati), (1, 1, 0));
-        assert_eq!(teks(&conn, "SELECT uraian FROM master_kegiatan WHERE kode = '2.13.01.2.01'"),
+        let jalur = crate::commands::jalur::baca(&conn, 2027).unwrap();
+        assert_eq!(jalur.kegiatan["2.13.1.2.1"],
             "Perencanaan, Penganggaran, dan Evaluasi Kinerja Perangkat Daerah");
-        assert_eq!(teks(&conn, "SELECT uraian FROM master_program WHERE kode = '2.13.01'"),
+        assert_eq!(jalur.program["2.13.1"],
             "PROGRAM PENUNJANG URUSAN PEMERINTAHAN DAERAH KABUPATEN/KOTA");
     }
 
@@ -446,7 +472,8 @@ mod tests {
 
         let h = jalankan(&conn, AKUN, Opsi { timpa: true, semua: true, ..Default::default() });
         assert_eq!((h.baru, h.dilewati), (1, 0));
-        assert_eq!(teks(&conn, nama), "Nama dari SIPD");
+        let kamus = crate::commands::rekening::Kamus::muat(&conn, 2027).unwrap();
+        assert_eq!(kamus.nama("5.1.02.01.001.00024"), Some("Nama dari SIPD"));
     }
 
     const DANA: &[&[&str]] = &[

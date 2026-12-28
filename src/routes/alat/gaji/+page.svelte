@@ -7,10 +7,11 @@
   import { tulisPersen } from "$lib/ancer";
   import { tulisAngka } from "$lib/angka";
   import {
-    adaIsian, adalahTpp, bacaIsian, daftarPeriode, hitungGaji, hitunganPeriode, ISIAN_BAWAAN, jagaKredit, PILIHAN_BULAN,
-    rencanaPeriode, teruskan, usulanThr, type IsianGaji,
+    adaIsian, adalahTpp, bacaIsian, bulanThr, daftarPeriode, hitungGaji, hitunganPeriode, hitungKecukupan, ISIAN_BAWAAN, jagaKredit,
+    peringatanKecukupan, PILIHAN_BULAN, rencanaPeriode, SKENARIO, teruskan, usulanThr, type IsianGaji,
   } from "$lib/gaji";
   import { isiRealisasiGaji, namaBulan as namaBulanKe, type DaftarKredit } from "$lib/kredit";
+  import { salin } from "$lib/salin";
   import InputRupiah from "$lib/components/InputRupiah.svelte";
   import Modal from "$lib/components/Modal.svelte";
 
@@ -43,9 +44,9 @@
     { kunci: "kesehatan_tpp_pppk", label: "Iuran kesehatan TPP PPPK", rupiah: true },
   ];
   const LABEL = { ubah: "Diubah", tambah: "Ditambah", sama: "Sama", lewati: "Dilewati" };
-  const TAB = [["rencana", "Rencana setahun"], ["bulan", "Rencana per bulan"], ["realisasi", "Realisasi"], ["jaga", "Penjagaan kredit"]] as const;
+  const TAB = [["rencana", "Rencana setahun"], ["bulan", "Rencana per bulan"], ["realisasi", "Realisasi"], ["cukup", "Cukup berapa bulan"], ["jaga", "Penjagaan kredit"]] as const;
 
-  let tab = $state<(typeof TAB)[number][0]>("rencana");
+  let tab = $state<(typeof TAB)[number][0]>($page.url.searchParams.get("tab") === "cukup" ? "cukup" : "rencana");
   let memuat = $state(true);
   let anggaranId = $state<number | null>(null);
   /** Semua rekening gaji di Master Data, termasuk yang tidak dipakai di anggaran ini */
@@ -98,6 +99,9 @@
     const n = (f: (x: (typeof b)[number]) => number) => b.reduce((t, x) => t + f(x), 0);
     return { judul: tpp ? "TPP" : "Gaji dan tunjangan", pagu: n(x => x.pagu), realisasi: n(x => x.realisasi), sisa: n(x => x.sisa_kebutuhan), selisih: n(x => x.selisih) };
   }));
+  const kecukupan = $derived(hitungKecukupan(rekening.map(r => ({ kode: r.kode, pagu: pagu.get(r.kode) ?? 0 })), isi));
+  const tidakCukup = $derived(subId === null ? [] : kecukupan.filter(k => k.habis));
+  const jumlahTambahan = $derived(SKENARIO.map((_, i) => kecukupan.reduce((n, k) => n + Math.max(0, k.tambahan[i]), 0)));
   const kurang = $derived(penjagaan.filter(b => b.selisih < -0.5));
   const tanpaRencana = $derived(penjagaan.filter(b => b.tanpaRencana).length);
   const berubah = $derived(hasil?.baris.filter(b => b.tindakan === "ubah" || b.tindakan === "tambah").length ?? 0);
@@ -196,6 +200,15 @@
       toast.success(`Realisasi ${bulan.map(namaBulanKe).join(", ")} diisi dari laporan SIPD.`);
     } catch (e) { toast.error(String(e)); }
     finally { sibuk = false; }
+  }
+
+  function salinKecukupan() {
+    const angka = (n: number) => String(Math.round(n));
+    salin([
+      ["Kelompok", "Sebulan", "Pagu", "Cukup untuk (kali bayar)", ...SKENARIO.map(s => `Tambahan untuk ${s.label}`)],
+      ...kecukupan.map(k => [k.judul, angka(k.sebulan), angka(k.pagu), String(k.kali), ...k.tambahan.map(n => angka(Math.max(0, n)))]),
+      ["Jumlah tambahan", "", "", "", ...jumlahTambahan.map(angka)],
+    ].map(b => b.join("\t")).join("\n"), "Tabel");
   }
 
   function bukaTempel() {
@@ -307,6 +320,12 @@
   <!-- Isian tersimpan setiap kali pindah kotak -->
   <div onfocusout={simpan}>
     {#if tab === "rencana"}
+      {#if tidakCukup.length}
+        <p class="info jarak">
+          <strong class="lebih">{tidakCukup.map(peringatanKecukupan).join(" ")}</strong>
+          <button class="tautan" onclick={() => tab = "cukup"}>Lihat tambahan yang diperlukan</button>
+        </p>
+      {/if}
       <details class="card isian" open>
         <summary>Setelan THR, gaji ke-13, dan cadangan</summary>
         <div class="kotak">
@@ -393,6 +412,36 @@
         </table>
       </div>
       {/key}
+    {:else if tab === "cukup"}
+      {#if !kecukupan.length || subId === null}
+        <div class="card kosong"><p class="info">{subId === null ? "Belum ada sub kegiatan gaji di tahun ini, jadi pagunya belum bisa dibandingkan." : "Belum ada rencana gaji atau TPP. Isi sekali bayar di Rencana setahun dulu."}</p></div>
+      {:else}
+        <div class="card daftar cukup">
+          <table>
+            <thead><tr><th>Kelompok</th><th class="kanan">Sebulan</th><th class="kanan">Pagu</th><th>Cukup untuk</th>{#each SKENARIO as s}<th class="kanan">Tambahan untuk {s.label}</th>{/each}</tr></thead>
+            <tbody>
+              {#each kecukupan as k (k.judul)}
+                <tr>
+                  <td><span class="satu-baris">{k.judul}</span>{#if k.tanpa_rencana}<br /><span class="kecil redup">{k.tanpa_rencana} rekening tanpa rencana tidak dihitung</span>{/if}</td>
+                  <td class="kanan">{formatRp(k.sebulan)}</td>
+                  <td class="kanan">{formatRp(k.pagu)}</td>
+                  <td><b class="satu-baris" class:lebih={k.habis}>{k.kali} dari {k.rencana_kali} kali bayar</b><br /><span class="kecil redup">{k.habis ? `${k.sampai ? `Sampai ${k.sampai}, k` : "K"}urang mulai ${k.habis}` : "Cukup setahun"}</span></td>
+                  {#each k.tambahan as n}
+                    <td class="kanan">{#if n > 0.5}<b class="lebih">{formatRp(n)}</b>{:else}Cukup<br /><span class="kecil redup">Lebih {formatRp(Math.abs(n))}</span>{/if}</td>
+                  {/each}
+                </tr>
+              {/each}
+              <tr><td colspan="4"><b>Jumlah tambahan</b></td>{#each jumlahTambahan as n}<td class="kanan"><b>{formatRp(n)}</b></td>{/each}</tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="aksi jarak"><button class="btn btn-ghost" onclick={salinKecukupan}>Salin untuk Excel</button></div>
+        <p class="info catatan">
+          THR dihitung dibayar {namaBulan(bulanThr(isi))} dan gaji ke-13 {namaBulan(isi.g13_bulan)}, dan bulan habisnya pagu mengikuti urutan bayar itu. Kalau keduanya tidak dibayar, isi 0 di setelan Rencana setahun.
+          Yang sudah dibayar memakai realisasinya. Cadangan tidak termasuk, dan lebih di satu kelompok tidak mengurangi jumlah tambahan.
+          Pagu diambil dari rincian {terisi?.uji_coba ? `uji coba "${terisi.uji_coba}"` : "anggaran utama"} dan digabung per kelompok, jadi antar rekeningnya mungkin perlu digeser.
+        </p>
+      {/if}
     {:else if !penjagaan.length}
       <div class="card kosong"><p class="info">Belum ada pagu, rencana, atau realisasi gaji untuk dijaga. Mulai dari Rencana setahun.</p></div>
     {:else}
@@ -527,8 +576,13 @@
   tr:last-child td { border-bottom: none; }
   .kanan { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .satu-baris { white-space: nowrap; }
+  /* Kolomnya banyak, jadi judulnya boleh dua baris */
+  .cukup { overflow-x: auto; }
+  .cukup th { white-space: normal; vertical-align: bottom; }
+  .cukup th, .cukup td { padding: 8px 10px; }
   .kode { font-family: monospace; font-size: 12px; color: var(--text-2); }
   .kecil { font-size: 12px; }
+  .tautan { padding: 0; border: none; background: none; color: var(--accent); font: inherit; cursor: pointer; text-decoration: underline; }
   .redup { color: var(--text-2); }
   .lebih { color: var(--danger); }
   .catatan { margin-top: 10px; }

@@ -226,14 +226,19 @@ impl Baris {
 
     /// SHS resmi yang menjawab usulan ini. Selama belum ada, itemnya tetap di SHS rencana.
     fn terbit(&self) -> Option<i64> {
-        let seharga = |h: &&HargaResmi| {
-            self.harga.is_some_and(|x| harga_sama(x, h.harga)) && kelompok_sama(&h.kelompok, &self.kode)
-        };
-        self.pasangan
-            .as_ref()
-            .map(|p| p.id)
-            .or_else(|| self.harga_resmi.iter().find(seharga).map(|h| h.id))
-            .or_else(|| self.terbit_berbeda())
+        self.semua_terbit().first().copied()
+    }
+
+    /// Semua SHS resmi yang menjawab usulan ini. Item yang sama bisa terbit dengan lebih dari
+    /// satu kode, misalnya bila rekeningnya dipisah.
+    fn semua_terbit(&self) -> Vec<i64> {
+        if let Some(p) = &self.pasangan {
+            return vec![p.id];
+        }
+        let sekelompok = || self.harga_resmi.iter().filter(|h| kelompok_sama(&h.kelompok, &self.kode));
+        let seharga: Vec<i64> =
+            sekelompok().filter(|h| self.harga.is_some_and(|x| harga_sama(x, h.harga))).map(|h| h.id).collect();
+        if seharga.is_empty() { sekelompok().filter(|h| h.baru).map(|h| h.id).collect() } else { seharga }
     }
 }
 
@@ -359,20 +364,22 @@ pub fn semua(conn: &Connection, tahun_id: i64) -> Hasil<Vec<Usulan>> {
 }
 
 /// Usulan kosong. Pengusul dan pengalinya mengikuti usulan terakhir, dari tahun mana pun.
-pub fn buat(conn: &Connection, tahun_id: i64) -> Hasil<i64> {
+/// Nama dan singkatan dinasnya dari Profil OPD.
+pub fn buat(conn: &Connection, tahun_id: i64) -> Result<i64, String> {
+    let e = |e: rusqlite::Error| e.to_string();
     let n = conn.execute(
         "INSERT INTO usulan_shs (tahun_anggaran_id, nama, jabatan, opd, singkatan, justifikasi, inflasi)
          SELECT ?1, nama, jabatan, opd, singkatan, justifikasi, inflasi FROM usulan_shs ORDER BY id DESC LIMIT 1",
         [tahun_id],
-    )?;
+    ).map_err(e)?;
     if n == 0 {
-        conn.execute(
-            "INSERT INTO usulan_shs (tahun_anggaran_id, opd, singkatan)
-             VALUES (?1, 'Dinas Pemberdayaan Masyarakat dan Desa', 'DPMD')",
-            [tahun_id],
-        )?;
+        conn.execute("INSERT INTO usulan_shs (tahun_anggaran_id) VALUES (?1)", [tahun_id]).map_err(e)?;
     }
-    Ok(conn.last_insert_rowid())
+    let id = conn.last_insert_rowid();
+    if let Some(p) = super::profil::baca(conn)? {
+        conn.execute("UPDATE usulan_shs SET opd = ?2, singkatan = ?3 WHERE id = ?1", params![id, p.nama, p.singkatan]).map_err(e)?;
+    }
+    Ok(id)
 }
 
 /// Simpan seluruh isi usulan, menggantikan yang lama, lalu samakan SHS rencananya.
@@ -506,6 +513,78 @@ pub fn ringkas(conn: &Connection, tahun_id: i64) -> Hasil<RingkasUsulan> {
         }
     }
     Ok(n)
+}
+
+/// Satu kode SHS resmi hasil usulan, untuk dikirim ke bidang yang memerlukannya.
+#[derive(Debug, PartialEq, Serialize)]
+pub struct KodeTerbit {
+    pub id: i64,
+    pub usulan_id: Vec<i64>,
+    pub kode: String,
+    pub uraian: String,
+    pub spesifikasi: String,
+    pub satuan: String,
+    pub harga: f64,
+    pub rekening: Vec<String>,
+    /// Harga yang diusulkan, bila terbitnya berbeda
+    pub harga_usulan: Option<f64>,
+    /// Bidang yang memakai item ini di rincian. Kosong bila belum dipakai atau sub kegiatannya
+    /// belum diberi bidang.
+    pub bidang: Vec<String>,
+}
+
+/// Kode SHS dari semua item yang sudah diajukan dan sudah terbit. Isinya diambil dari SHS resmi,
+/// bukan dari usulan, supaya sama dengan yang dicari di SIPD.
+pub fn kode_terbit(conn: &Connection, anggaran_id: i64) -> Result<Vec<KodeTerbit>, String> {
+    let bidang = super::bidang::peta(conn)?;
+    let jalankan = || -> Hasil<Vec<KodeTerbit>> {
+        let tahun_id: i64 =
+            conn.query_row("SELECT tahun_anggaran_id FROM anggaran WHERE id = ?1", [anggaran_id], |r| r.get(0))?;
+        let mut isi = conn.prepare("SELECT kode, uraian, COALESCE(spesifikasi, ''), satuan, harga FROM shs WHERE id = ?1")?;
+        let mut rekening = conn.prepare("SELECT kode_rekening FROM shs_rekening WHERE shs_id = ?1 ORDER BY id")?;
+        let mut pemakai = conn.prepare(&format!(
+            "SELECT DISTINCT m.kode FROM {ITEM_SAMPAI_SUB}
+             JOIN master_sub_kegiatan m ON m.id = ask.master_sub_kegiatan_id
+             WHERE ask.anggaran_id = ?1 AND ri.shs_id = ?2 ORDER BY m.kode"
+        ))?;
+        let mut hasil = Vec::<KodeTerbit>::new();
+        for u in semua(conn, tahun_id)?.into_iter().filter(|u| u.diajukan) {
+            for b in &u.baris {
+                for id in b.semua_terbit() {
+                    if let Some(ada) = hasil.iter_mut().find(|k| k.id == id) {
+                        if !ada.usulan_id.contains(&u.id) {
+                            ada.usulan_id.push(u.id);
+                        }
+                        continue;
+                    }
+                    let mut nama = Vec::new();
+                    for sub in pemakai.query_map([anggaran_id, id], |r| r.get::<_, String>(0))? {
+                        if let Some(x) = bidang.cari(&sub?).filter(|x| !nama.contains(&x.nama)) {
+                            nama.push(x.nama.clone());
+                        }
+                    }
+                    let rekening = rekening.query_map([id], |r| r.get(0))?.collect::<Hasil<_>>()?;
+                    hasil.push(isi.query_row([id], |r| {
+                        let harga = r.get(4)?;
+                        Ok(KodeTerbit {
+                            id,
+                            usulan_id: vec![u.id],
+                            kode: r.get(0)?,
+                            uraian: r.get(1)?,
+                            spesifikasi: r.get(2)?,
+                            satuan: r.get(3)?,
+                            harga,
+                            rekening,
+                            harga_usulan: b.harga.filter(|h| !harga_sama(*h, harga)),
+                            bidang: nama,
+                        })
+                    })?);
+                }
+            }
+        }
+        Ok(hasil)
+    };
+    jalankan().map_err(|e| e.to_string())
 }
 
 /// Harga di SHS resmi untuk item yang sedang diisi, yang mungkin belum tersimpan.
@@ -800,7 +879,11 @@ mod tests {
         assert_eq!(ringkas, [("usulan", "8.1.02.02.01.0030", "SBU", 1), ("shs", "8.1.02.02.01.0033", "SBU", 1)]);
 
         // Pengusul diteruskan ke usulan berikutnya, juga di tahun lain
+        let profil = r#"{"nama":"Dinas Contoh","singkatan":"DC","daerah":"","bidang_urusan":"1.02"}"#;
+        conn.execute("INSERT INTO pengaturan (kunci, nilai) VALUES ('profil_opd', ?1)", [profil]).unwrap();
         let baru = buat(&conn, 2).unwrap();
+        let dinas = conn.query_row("SELECT opd || '/' || singkatan FROM usulan_shs WHERE id = ?1", [baru], |r| r.get::<_, String>(0));
+        assert_eq!(dinas.unwrap(), "Dinas Contoh/DC");
         assert_eq!(baca(&conn, baru).unwrap().unwrap().nama, "Perencana");
         hapus(&conn, id).unwrap();
         assert!(simpan(&conn, &u).is_err());
@@ -863,6 +946,53 @@ mod tests {
         assert!(rencana().is_empty());
         // SHS rencana yang ditambah sendiri tetap ada
         assert_eq!(conn.query_row("SELECT COUNT(*) FROM shs WHERE id = 3", [], |r| r.get::<_, i64>(0)).unwrap(), 1);
+    }
+
+    #[test]
+    fn kode_yang_terbit_dikirim_ke_bidang_pemakainya() {
+        let conn = db();
+        let pemdes = super::super::bidang::simpan(&conn, None, "Pemdes").unwrap();
+        super::super::bidang::pasang(&conn, &["1.1.1".into(), "1.1.2".into()], Some(pemdes)).unwrap();
+        item(&conn, 1, None, "Rompi", "Buah", 200.0);
+        item(&conn, 2, None, "Rompi", "Buah", 200.0);
+        let id = buat(&conn, 1).unwrap();
+        let mut u = baca(&conn, id).unwrap().unwrap();
+        u.diajukan = true;
+        u.baris = vec![
+            baris("1.1.12.01.03.0009", "Rompi", "Buah", 235.0, "5.1.02.01.001.00032"),
+            baris("1.1.12.01.03.0009", "Topi", "Buah", 50.0, "5.1.02.01.001.00032"),
+            baris("1.1.12.01.03.0009", "Kaos", "Buah", 90.0, "5.1.02.01.001.00032"),
+        ];
+        simpan(&conn, &u).unwrap();
+        assert!(kode_terbit(&conn, 1).unwrap().is_empty());
+
+        conn.execute_batch(
+            "INSERT INTO shs (id, tahun_anggaran_id, sumber, kode, kode_kelompok, uraian, spesifikasi, satuan, harga) VALUES
+                (91, 1, 'resmi', '1.1.12.01.03.0009.00012', '1.1.12.01.03.0009', 'Rompi', NULL, 'Buah', 235),
+                (92, 1, 'resmi', '1.1.12.01.03.0009.00013', '1.1.12.01.03.0009', 'Rompi', NULL, 'Buah', 235),
+                (93, 1, 'resmi', '1.1.12.01.03.0009.00014', '1.1.12.01.03.0009', 'Topi', NULL, 'Buah', 45),
+                (94, 1, 'resmi', '1.1.12.01.03.0010.00001', '1.1.12.01.03.0010', 'Kaos', NULL, 'Buah', 90);
+             INSERT INTO shs_rekening (shs_id, kode_rekening) VALUES (91, '5.1.02.01.001.00032'), (91, '5.1.02.01.001.00064');",
+        )
+        .unwrap();
+        sinkron(&conn, 1).unwrap();
+        // Kaos terbit di kelompok lain, jadi menunggu dipilih sendiri
+        let k = kode_terbit(&conn, 1).unwrap();
+        let ringkas: Vec<_> = k.iter().map(|k| (k.kode.as_str(), k.harga, k.harga_usulan, k.rekening.len(), k.bidang.join(","))).collect();
+        assert_eq!(ringkas, [
+            ("1.1.12.01.03.0009.00012", 235.0, None, 2, "Pemdes".into()),
+            ("1.1.12.01.03.0009.00013", 235.0, None, 0, String::new()),
+            ("1.1.12.01.03.0009.00014", 45.0, Some(50.0), 0, String::new()),
+        ]);
+
+        // Usulan lain dengan item yang sama tidak menggandakan kodenya
+        let lain = buat(&conn, 1).unwrap();
+        let mut v = baca(&conn, lain).unwrap().unwrap();
+        v.diajukan = true;
+        v.baris = vec![Baris { unik: "lain".into(), ..u.baris[0].clone() }];
+        simpan(&conn, &v).unwrap();
+        let k = kode_terbit(&conn, 1).unwrap();
+        assert_eq!((k.len(), k.iter().find(|k| k.id == 91).unwrap().usulan_id.len()), (3, 2));
     }
 
     /// JKK sudah terbit di kelompok .0033, tetapi diusulkan ulang di kelompok .0030.

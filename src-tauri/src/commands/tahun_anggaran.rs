@@ -82,6 +82,9 @@ pub fn hapus(conn: &Connection, id: i64) -> Result<(), String> {
 
     let tx = conn.unchecked_transaction().map_err(|e| e.to_string())?;
     for sql in [
+        // Tahun sesudahnya bisa mengikuti nama yang dicatat di tahun ini
+        "DELETE FROM nama_tahun WHERE tahun = (SELECT tahun FROM tahun_anggaran WHERE id = ?1)
+            AND tahun = (SELECT MAX(tahun) FROM tahun_anggaran)",
         "DELETE FROM jejak_rekam WHERE anggaran_id IN (SELECT id FROM anggaran WHERE tahun_anggaran_id = ?1)",
         "DELETE FROM anggaran WHERE tahun_anggaran_id = ?1",
         "DELETE FROM sumber_dana WHERE tahun_anggaran_id = ?1",

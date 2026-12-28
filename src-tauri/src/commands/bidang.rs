@@ -6,6 +6,7 @@ use std::collections::{HashMap, HashSet};
 use rusqlite::{params, Connection};
 use serde::Serialize;
 
+use super::nama_tahun::{self, uraian};
 use super::nomenklatur::rapikan;
 
 type Hasil<T> = Result<T, String>;
@@ -68,17 +69,18 @@ pub fn peta(conn: &Connection) -> Hasil<Peta> {
 
 pub fn daftar(conn: &Connection, tahun_anggaran_id: Option<i64>) -> Hasil<DaftarBidang> {
     let peta = peta(conn)?;
+    let tahun = tahun_anggaran_id.map_or(Ok(nama_tahun::SEMUA), |id| nama_tahun::dari_tahun_id(conn, id)).map_err(e)?;
     let dianggarkan: HashSet<i64> = conn
         .prepare("SELECT s.master_sub_kegiatan_id FROM anggaran_sub_kegiatan s JOIN anggaran a ON a.id = s.anggaran_id WHERE a.tahun_anggaran_id = ?1")
         .and_then(|mut s| s.query_map([tahun_anggaran_id], |r| r.get(0))?.collect())
         .map_err(e)?;
     let sub: Vec<(i64, String, String, String, bool)> = conn
         .prepare(
-            "SELECT s.id, s.kode, s.uraian, p.uraian, s.aktif FROM master_sub_kegiatan s
+            &format!("SELECT s.id, s.kode, {}, {}, s.aktif FROM master_sub_kegiatan s
              JOIN master_kegiatan k ON k.id = s.master_kegiatan_id JOIN master_program p ON p.id = k.master_program_id
-             ORDER BY s.kode",
+             ORDER BY s.kode", uraian("master_sub_kegiatan", "s", "?1"), uraian("master_program", "p", "?1")),
         )
-        .and_then(|mut s| s.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?.collect())
+        .and_then(|mut s| s.query_map([tahun], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?)))?.collect())
         .map_err(e)?;
     let sub = sub
         .into_iter()

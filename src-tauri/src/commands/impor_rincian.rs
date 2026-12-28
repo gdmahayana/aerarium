@@ -10,6 +10,7 @@ use rusqlite::{params, Connection, OptionalExtension};
 use serde::{Deserialize, Serialize};
 
 use super::impor_pagu::baca_rupiah;
+use super::nama_tahun::{isian_sub, TAHUN_ANGGARAN};
 use super::nomenklatur::{baca_teks, kunci_kode, pembaca_csv, rapikan};
 use super::ruang_kerja;
 use super::tautan_shs::DaftarShs;
@@ -287,9 +288,10 @@ fn terapkan(conn: &Connection, anggaran_id: i64, isi: &[Sub], timpa: bool) -> Re
 fn padankan_sub_kegiatan(conn: &Connection, anggaran_id: i64, isi: &[Sub]) -> Result<Vec<(i64, Option<String>)>, String> {
     // Bila ada yang ganda, dahulukan yang sudah dipakai di anggaran
     let katalog = conn
-        .prepare("SELECT id, kode, indikator FROM master_sub_kegiatan m WHERE aktif = 1
+        .prepare(&format!("SELECT id, kode, {} FROM master_sub_kegiatan m WHERE aktif = 1
                   ORDER BY EXISTS (SELECT 1 FROM anggaran_sub_kegiatan a
-                                   WHERE a.anggaran_id = ?1 AND a.master_sub_kegiatan_id = m.id) DESC, id")
+                                   WHERE a.anggaran_id = ?1 AND a.master_sub_kegiatan_id = m.id) DESC, id",
+                 isian_sub("m", "indikator", TAHUN_ANGGARAN)))
         .and_then(|mut s| {
             s.query_map([anggaran_id], |r| Ok((r.get(0)?, kunci_kode(&r.get::<_, String>(1)?), r.get(2)?)))?
                 .collect::<rusqlite::Result<Vec<(i64, String, Option<String>)>>>()
@@ -400,7 +402,7 @@ pub(super) fn cari_sumber_dana(conn: &Connection, tahun_id: i64, nama: &str) -> 
     Ok(daftar.iter().find(|d| kunci.contains(&d.1) || kunci.contains(&d.2)).map(|d| d.0))
 }
 
-fn sumber_dana_id(conn: &Connection, tahun_id: i64, nama: &str, hasil: &mut HasilImporRincian) -> rusqlite::Result<Option<i64>> {
+pub(super) fn sumber_dana_id(conn: &Connection, tahun_id: i64, nama: &str, hasil: &mut HasilImporRincian) -> rusqlite::Result<Option<i64>> {
     if nama.is_empty() {
         return Ok(None);
     }

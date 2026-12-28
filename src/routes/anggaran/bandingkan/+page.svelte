@@ -222,6 +222,27 @@
     }
   }
 
+  async function eksporBahanRup() {
+    const a = pilihan.find(p => p.kunci === kunciA);
+    const b = pilihan.find(p => p.kunci === kunciB);
+    if (!a || !b) return;
+    mengekspor = true;
+    try {
+      const { save } = await import("@tauri-apps/plugin-dialog");
+      const outputPath = await save({
+        filters: [{ name: "Excel", extensions: ["xlsx"] }],
+        defaultPath: "Bahan_RUP.xlsx",
+      });
+      if (!outputPath) return;
+      await invoke("ekspor_bahan_rup", { a: a.sumber, b: b.sumber, outputPath });
+      toast.success("Bahan RUP tersimpan ke Excel");
+    } catch (e) {
+      toast.error(String(e));
+    } finally {
+      mengekspor = false;
+    }
+  }
+
   const statusConfig: Record<string, { label: string; warna: string }> = {
     tambah: { label: "baru", warna: "#15803d" },
     hapus: { label: "dihapus", warna: "#b91c1c" },
@@ -355,6 +376,10 @@
       {/if}
       {#if memuatHasil}<span style="font-size:12px; color:var(--text-2);">Memperbarui...</span>{/if}
       <span style="flex:1;"></span>
+      {#if hasil.sampai_item}
+        <button class="btn btn-ghost" style="font-size:12px;" disabled={mengekspor} onclick={eksporBahanRup}
+          title="Daftar belanja di sisi Ke untuk mengisi RUP, beserta yang berubah sejak sisi Dari">Ekspor Bahan RUP</button>
+      {/if}
       <MenuTombol label="Lainnya">
         {#if hasil.sampai_item && tampilan === "sub"}
           <button class="pilihan-menu" onclick={() => bukaSemua(true)}>Buka semua baris</button>

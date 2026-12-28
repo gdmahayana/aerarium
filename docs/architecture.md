@@ -72,12 +72,14 @@ Svelte (src/)  →  perintah Tauri (lib.rs)  →  commands/*.rs  →  SQLite
 | `anggaran`, `rincian`, `kegiatan`, `rekening`, `tahun_anggaran` | Data dasar anggaran dan katalog |
 | `ruang_kerja`, `terapkan` | Rekam, uji coba, dan penerapannya |
 | `bandingkan`, `anggap_sama`, `pergeseran` | Perbandingan dan pemeriksaan pergeseran |
+| `bahan_rup` | Ekspor bahan Rencana Umum Pengadaan dari dua kondisi |
 | `import_ssh`, `tautan_shs`, `usulan_shs`, `berkas_usulan` | SHS, tautan ke item, dan usulannya |
 | `nomenklatur`, `referensi_sipd`, `impor_pagu`, `impor_rincian`, `salin` | Impor dan salin data |
-| `ekspor_sipd`, `cocokkan_sipd` | Membaca ekspor SIPD dan mencocokkannya |
+| `ekspor_sipd`, `cocokkan_sipd`, `ambil_sipd` | Membaca ekspor SIPD, mencocokkannya, dan mengambil isinya ke rencana |
 | `ancer_ancer`, `tempel_gaji`, `prakiraan_maju` | Alat bantu penyusunan |
 | `anggaran_kas`, `banding_kas` | Anggaran kas dan perbandingannya |
 | `realisasi`, `realisasi_fisik`, `bidang`, `laporan_realisasi`, `pdf` | Realisasi dan laporan |
+| `profil` | Profil OPD |
 | `cadangan` | Cadangan dan pemulihan |
 | `rujukan_kode`, `jalur`, `export` | Rujukan kode, nama program dan kegiatan, dan ekspor Excel |
 

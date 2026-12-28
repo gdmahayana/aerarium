@@ -2,7 +2,7 @@
 
 ## Menyiapkan
 
-Prasyarat dan cara menjalankan ada di [README](../README.md#menjalankan). Dependensi sistem di Arch Linux:
+Prasyarat dan cara menjalankan ada di [README](../README.md#menjalankan-dari-kode-sumber). Dependensi sistem di Arch Linux:
 
 ```bash
 sudo pacman -S --needed webkit2gtk-4.1 base-devel curl wget file openssl \
@@ -40,6 +40,17 @@ Perubahan tampilan perlu dicoba di aplikasi aslinya (`pnpm tauri dev`), di tema 
 | `feat/`, `fix/`, `docs/`, `refactor/` | Satu perubahan, digabung ke `dev` |
 
 Nomor versi mengikuti [Semantic Versioning](https://semver.org/).
+
+## Rilis
+
+1. Samakan nomor versi di `package.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, `src-tauri/tauri.conf.json`, dan `paket/arch/PKGBUILD`.
+2. Tulis catatannya di `docs/rilis/v<versi>.md`.
+3. Gabungkan. GitHub Actions menyiapkan draf rilisnya, sekitar 20 menit.
+4. Buka draf itu di GitHub, periksa `windows.png` dan `arch.png`, hapus kedua gambar itu, lalu terbitkan. Tag `v<versi>` dibuat saat itu juga.
+
+GitHub Actions (`.github/workflows/rilis.yml`) membuat pemasang Windows dan paket Arch, lalu memasang dan membukanya. Pull request yang mengubah berkas pemaketan menjalankan langkah yang sama tanpa membuat draf.
+
+Tag `v0.1.1` sampai `v0.4.3` (November 2026) berasal dari model lama dan tidak punya paket siap pasang.
 
 ## Commit
 
