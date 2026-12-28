@@ -46,8 +46,9 @@ Nomor versi mengikuti [Semantic Versioning](https://semver.org/).
 1. Samakan nomor versi di `package.json`, `src-tauri/Cargo.toml`, `src-tauri/Cargo.lock`, `src-tauri/tauri.conf.json`, dan `paket/arch/PKGBUILD`.
 2. Tulis catatannya di `docs/rilis/v<versi>.md`.
 3. Setelah digabung, buat tag `v<versi>` dan kirim ke GitHub.
+4. Buka draf rilis di GitHub, periksa `windows.png` dan `arch.png`, hapus kedua gambar itu, lalu terbitkan.
 
-GitHub Actions (`.github/workflows/rilis.yml`) membuat pemasang Windows dan paket Arch, memasang dan membukanya, lalu menerbitkan rilis bila keduanya berhasil. Pull request yang mengubah berkas pemaketan menjalankan langkah yang sama tanpa menerbitkan.
+GitHub Actions (`.github/workflows/rilis.yml`) membuat pemasang Windows dan paket Arch, memasang dan membukanya, lalu menyiapkan draf rilis bila keduanya berhasil. Pull request yang mengubah berkas pemaketan menjalankan langkah yang sama tanpa membuat draf.
 
 Tag `v0.1.1` sampai `v0.4.3` (November 2026) berasal dari model lama dan tidak punya paket siap pasang.
 

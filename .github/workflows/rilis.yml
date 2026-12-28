@@ -1,6 +1,6 @@
 name: Paket
 
-# Tag v* membuat rilis. Pull request yang menyentuh berkas di bawah hanya membuat dan menguji paketnya.
+# Tag v* membuat draf rilis. Pull request yang menyentuh berkas di bawah hanya membuat dan menguji paketnya.
 on:
   push:
     tags: ["v*"]
@@ -71,7 +71,6 @@ jobs:
           [System.Drawing.Graphics]::FromImage($gambar).CopyFromScreen(0, 0, 0, 0, $gambar.Size)
           $gambar.Save("$pwd/uji/windows.png")
           if ($app.HasExited) { throw "Aerarium tertutup sendiri, kode $($app.ExitCode)" }
-          # Database baru dibuat setelah tampilan memanggil perintah pertamanya
           if (-not (Test-Path $env:APPDATA/aerarium/aerarium.db)) { throw "Database tidak terbentuk" }
           Stop-Process $app
       - uses: actions/upload-artifact@v7
@@ -115,7 +114,6 @@ jobs:
               import -window root uji/arch.png
               kill -0 $app || { echo "Aerarium tertutup sendiri"; exit 1; }
               kill $app'
-          # Database baru dibuat setelah tampilan memanggil perintah pertamanya
           test -f /home/pembuat/.local/share/aerarium/aerarium.db
       - uses: actions/upload-artifact@v7
         if: always()
@@ -140,10 +138,12 @@ jobs:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
-          pattern: paket-*
+          pattern: "*-*"
           path: hasil
           merge-multiple: true
       - run: |
+          # Tangkapan layar hanya untuk diperiksa di draf, dan dihapus sebelum rilis diterbitkan
+          mkdir uji && mv hasil/*.png uji/
           (cd hasil && sha256sum * > SHA256SUMS && cat SHA256SUMS)
-          gh release create "$GITHUB_REF_NAME" hasil/* --verify-tag --title "Aerarium ${GITHUB_REF_NAME#v}" \
+          gh release create "$GITHUB_REF_NAME" hasil/* uji/* --draft --verify-tag --title "Aerarium ${GITHUB_REF_NAME#v}" \
             --notes-file "docs/rilis/$GITHUB_REF_NAME.md"
