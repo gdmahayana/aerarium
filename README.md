@@ -8,7 +8,7 @@ Aerarium membawa cara kerja Git ke perencanaan anggaran. Isi anggaran bisa direk
 
 Aerarium bukan pengganti SIPD. Aplikasi ini adalah ruang kerja perencana di sekitar SIPD: rincian disusun dan diperiksa di sini, diketik ke SIPD, lalu dicocokkan dengan ekspornya. Aerarium tidak terhubung langsung ke SIPD; pertukaran datanya lewat berkas.
 
-**Status:** masih dikembangkan. Belum ada installer siap unduh, jadi aplikasi dijalankan dari kode sumber.
+**Status:** masih dikembangkan. Versi siap pasang untuk Windows dan Arch Linux ada di [halaman rilis](https://github.com/gdmahayana/aerarium/releases).
 
 ## Yang bisa dilakukan
 
@@ -51,7 +51,16 @@ Penjelasan tiap fitur, termasuk yang belum ada, dapat dibaca di [docs/features.m
 | diff | Bandingkan | Selisih dua kondisi sampai tingkat item |
 | log | Riwayat | Rekam, tag, dan pergeseran menurut waktu |
 
-## Menjalankan
+## Memasang
+
+Unduh dari [halaman rilis](https://github.com/gdmahayana/aerarium/releases):
+
+- **Windows 10/11 (64-bit):** jalankan `Aerarium_<versi>_x64-setup.exe`. Berkasnya belum bertanda tangan digital, jadi SmartScreen bisa menampilkan peringatan; pilih **More info**, lalu **Run anyway**.
+- **Arch Linux dan turunannya:** `sudo pacman -U aerarium-<versi>-1-x86_64.pkg.tar.zst`
+
+`SHA256SUMS` di halaman yang sama dipakai untuk memeriksa keutuhan unduhan.
+
+## Menjalankan dari kode sumber
 
 ### Prasyarat
 
@@ -60,7 +69,7 @@ Penjelasan tiap fitur, termasuk yang belum ada, dapat dibaca di [docs/features.m
 - [pnpm](https://pnpm.io/) 10
 - Dependensi sistem Tauri menurut sistem operasinya: [Prerequisites Tauri](https://v2.tauri.app/start/prerequisites/)
 
-Pengembangan dan pengujian selama ini dilakukan di Linux. Windows dan macOS didukung Tauri, tetapi Aerarium belum diuji di sana.
+Pengembangan dilakukan di Linux. Di Windows, tes otomatis dan pemasangannya diperiksa tiap rilis, tetapi pemakaian sehari-harinya belum banyak dicoba. macOS didukung Tauri, tetapi Aerarium belum diuji di sana.
 
 ### Mode pengembangan
 

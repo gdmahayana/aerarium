@@ -1,6 +1,6 @@
 [package]
 name = "aerarium"
-version = "0.1.0"
+version = "0.5.0"
 description = "Desktop app for local government budget planning (OPD/SIPD)"
 authors = ["gdmahayana"]
 edition = "2024"

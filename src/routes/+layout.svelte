@@ -13,6 +13,7 @@
   import { mulaiProfil } from "$lib/stores/profil";
   import ProfilOpd from "$lib/components/ProfilOpd.svelte";
   import { invoke } from "@tauri-apps/api/core";
+  import { getVersion } from "@tauri-apps/api/app";
 
   let { children } = $props();
 
@@ -22,6 +23,7 @@
   let tahunList = $state<TahunAnggaran[]>([]);
   let tahunAktifId = $state<number | null>(null);
   let gantiTahun = $state(false);
+  let versi = $state("");
 
   async function muatTahun() {
     try {
@@ -64,6 +66,7 @@
     segarkanCadangan().catch(console.error);
     segarkanJalur().catch(console.error);
     mulaiProfil().catch(console.error);
+    getVersion().then(v => versi = `v${v} · `).catch(console.error);
     cadangkan();
     setInterval(cadangkan, 3_600_000);
     const saved = localStorage.getItem("aerarium-theme") || "dark";
@@ -184,7 +187,7 @@
         <a href="/cadangan" class="umur-cadangan" aria-current={$page.url.pathname === "/cadangan" ? "page" : undefined} class:perlu={umur.perlu || gagal}>Cadangan data: {gagal ? "gagal" : umur.teks}</a>
       {/if}
       <div class="versi">
-        <span>v0.4.0-dev · AGPL</span>
+        <span>{versi}AGPL</span>
         <button onclick={toggleTheme} title={theme === 'dark' ? 'Ganti ke tema terang' : 'Ganti ke tema gelap'}>{theme === 'dark' ? 'Terang' : 'Gelap'}</button>
       </div>
     </div>

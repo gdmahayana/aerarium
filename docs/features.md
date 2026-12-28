@@ -310,5 +310,5 @@ Belum dijadwalkan:
 
 - Ekspor rincian belanja ke PDF
 - Peringatan bila rekening sebuah item tidak sesuai dengan SHS-nya
-- Installer siap unduh
+- Installer untuk macOS dan distro Linux selain turunan Arch
 - Aplikasi web untuk kontributor (melihat dan berkomentar) dan server OPD untuk berbagi data
