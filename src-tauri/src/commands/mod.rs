@@ -24,6 +24,7 @@ pub mod bandingkan;
 pub mod ekspor_sipd;
 pub mod referensi_sipd;
 pub mod cocokkan_sipd;
+pub mod ambil_sipd;
 pub mod bidang;
 pub mod cadangan;
 pub mod tempel_gaji;

@@ -1,6 +1,6 @@
 //! Cocokkan rencana di Aerarium dengan isi SIPD menurut ekspor Excel-nya.
 //!
-//! Ekspor disimpan terpisah (`unggahan_sipd`) dan tidak pernah mengubah rencana. Ekspor tidak
+//! Ekspor disimpan terpisah (`unggahan_sipd`) dan tidak mengubah rencana; itu tugas `ambil_sipd`. Ekspor tidak
 //! membawa id item, jadi item dipasangkan dari letak dan uraiannya. Realisasi dan jenis
 //! kelompok tidak ada di ekspor, sehingga tidak ikut dibandingkan.
 
@@ -256,6 +256,11 @@ pub struct ItemCocok {
     pub beda: Vec<Beda>,
     /// Perbedaan yang sudah dikonfirmasi sama
     pub dianggap: Vec<Kecil>,
+    /// Item di rencana, dan isinya di SIPD, untuk `ambil_sipd`
+    #[serde(skip)]
+    pub(super) id_rencana: Option<i64>,
+    #[serde(skip)]
+    pub(super) isi_sipd: Option<Baris>,
 }
 
 #[derive(Debug, Serialize)]
@@ -289,22 +294,24 @@ pub struct HasilCocok {
 }
 
 #[derive(Debug, Clone)]
-struct Baris {
-    kode_rekening: String,
-    uraian_rekening: String,
+pub(super) struct Baris {
+    /// Id item di Aerarium, kosong untuk isi ekspor
+    pub(super) id: Option<i64>,
+    pub(super) kode_rekening: String,
+    pub(super) uraian_rekening: String,
     /// Id sumber dana di Aerarium, atau namanya bila tidak dikenali
-    kunci_dana: String,
-    sumber_dana: String,
-    jenis_kelompok: String,
-    kelompok: String,
-    keterangan: String,
-    uraian: String,
-    spesifikasi: String,
-    shs_id: Option<i64>,
-    koef: Vec<(f64, String)>,
-    harga: f64,
-    ppn: f64,
-    total: f64,
+    pub(super) kunci_dana: String,
+    pub(super) sumber_dana: String,
+    pub(super) jenis_kelompok: String,
+    pub(super) kelompok: String,
+    pub(super) keterangan: String,
+    pub(super) uraian: String,
+    pub(super) spesifikasi: String,
+    pub(super) shs_id: Option<i64>,
+    pub(super) koef: Vec<(f64, String)>,
+    pub(super) harga: f64,
+    pub(super) ppn: f64,
+    pub(super) total: f64,
 }
 
 impl Baris {
@@ -501,6 +508,7 @@ fn cocokkan_sub(kode_sub: &str, rencana: &[Baris], sipd: &[Baris], sejak: &str, 
                 kelompok: b.kelompok.clone(), keterangan: b.keterangan.clone(),
                 uraian: b.uraian.clone(), spesifikasi: b.spesifikasi.clone(),
                 rencana: r.map(Baris::sisi), sipd: s.map(Baris::sisi),
+                id_rencana: r.and_then(|r| r.id), isi_sipd: s.cloned(),
             })
         })
         .collect()
@@ -536,6 +544,7 @@ fn baris_rencana(sub: &IsiSubKegiatan, dana: &HashMap<i64, String>) -> Vec<Baris
                     let mut koef = vec![(i.volume, i.satuan.clone())];
                     koef.extend(lain.into_iter().filter_map(|(n, s)| Some((n?, s.clone().unwrap_or_default()))));
                     Baris {
+                        id: Some(i.id),
                         kode_rekening: rek.kode.clone(), uraian_rekening: rek.uraian.clone(),
                         kunci_dana: kel.sumber_dana_id.map(|id| id.to_string()).unwrap_or_default(),
                         sumber_dana: kel.sumber_dana_id.and_then(|id| dana.get(&id).cloned()).unwrap_or_default(),
@@ -559,6 +568,7 @@ fn baris_sipd(conn: &Connection, tahun_id: i64, sub: &Sub) -> Hasil<Vec<Baris>> 
             let kunci_dana = id.map(|id| id.to_string()).unwrap_or_else(|| kunci(&kel.sumber_dana));
             for ket in &kel.keterangan {
                 hasil.extend(ket.item.iter().map(|i| Baris {
+                    id: None,
                     kode_rekening: rek.kode.clone(), uraian_rekening: rek.uraian.clone(),
                     kunci_dana: kunci_dana.clone(), sumber_dana: kel.sumber_dana.clone(),
                     jenis_kelompok: String::new(), kelompok: kel.label.clone(), keterangan: ket.label.clone(),
@@ -686,7 +696,7 @@ pub fn centang(conn: &Connection, anggaran_id: i64, kunci: &str, waktu: Option<&
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::super::ekspor_sipd::tests::{contoh, tulis, Baris as BarisUji};
     use super::super::ruang_kerja;
     use super::*;
@@ -694,7 +704,7 @@ mod tests {
     const SUB_A: &str = "1.01.01.2.01.0001";
 
     /// Rencana di sub A sama persis dengan `contoh()`, sub B tidak punya data SIPD.
-    fn db() -> Connection {
+    pub fn db() -> Connection {
         let conn = Connection::open_in_memory().unwrap();
         crate::db::siapkan(&conn, None).unwrap();
         conn.execute_batch("
@@ -724,7 +734,7 @@ mod tests {
         conn
     }
 
-    fn unggah(conn: &Connection, nama: &str, waktu: &str, baris: &[BarisUji]) -> Hasil<usize> {
+    pub fn unggah(conn: &Connection, nama: &str, waktu: &str, baris: &[BarisUji]) -> Hasil<usize> {
         let path = tulis(nama, SUB_A, "Rp 10.775,00", baris);
         let hasil = simpan(conn, 1, &[BerkasInput { path: path.clone(), entri: None, waktu_ekspor: waktu.into() }]);
         std::fs::remove_file(path).unwrap();
@@ -794,7 +804,7 @@ mod tests {
         [pdf, rusak].iter().for_each(|p| std::fs::remove_file(p).unwrap());
     }
 
-    fn cocok(conn: &Connection) -> HasilCocok {
+    pub fn cocok(conn: &Connection) -> HasilCocok {
         cocokkan(conn, &Sumber::Sekarang { anggaran_id: 1 }, None).unwrap()
     }
 

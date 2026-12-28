@@ -402,7 +402,7 @@ pub(super) fn cari_sumber_dana(conn: &Connection, tahun_id: i64, nama: &str) -> 
     Ok(daftar.iter().find(|d| kunci.contains(&d.1) || kunci.contains(&d.2)).map(|d| d.0))
 }
 
-fn sumber_dana_id(conn: &Connection, tahun_id: i64, nama: &str, hasil: &mut HasilImporRincian) -> rusqlite::Result<Option<i64>> {
+pub(super) fn sumber_dana_id(conn: &Connection, tahun_id: i64, nama: &str, hasil: &mut HasilImporRincian) -> rusqlite::Result<Option<i64>> {
     if nama.is_empty() {
         return Ok(None);
     }

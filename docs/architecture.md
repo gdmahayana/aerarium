@@ -74,7 +74,7 @@ Svelte (src/)  →  perintah Tauri (lib.rs)  →  commands/*.rs  →  SQLite
 | `bandingkan`, `anggap_sama`, `pergeseran` | Perbandingan dan pemeriksaan pergeseran |
 | `import_ssh`, `tautan_shs`, `usulan_shs`, `berkas_usulan` | SHS, tautan ke item, dan usulannya |
 | `nomenklatur`, `referensi_sipd`, `impor_pagu`, `impor_rincian`, `salin` | Impor dan salin data |
-| `ekspor_sipd`, `cocokkan_sipd` | Membaca ekspor SIPD dan mencocokkannya |
+| `ekspor_sipd`, `cocokkan_sipd`, `ambil_sipd` | Membaca ekspor SIPD, mencocokkannya, dan mengambil isinya ke rencana |
 | `ancer_ancer`, `tempel_gaji`, `prakiraan_maju` | Alat bantu penyusunan |
 | `anggaran_kas`, `banding_kas` | Anggaran kas dan perbandingannya |
 | `realisasi`, `realisasi_fisik`, `bidang`, `laporan_realisasi`, `pdf` | Realisasi dan laporan |
