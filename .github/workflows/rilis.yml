@@ -1,9 +1,13 @@
 name: Paket
 
-# Tag v* membuat draf rilis. Pull request yang menyentuh berkas di bawah hanya membuat dan menguji paketnya.
+# Pull request yang menyentuh berkas di bawah membuat dan menguji paketnya. Begitu digabung, draf
+# rilisnya disiapkan bila versi itu belum punya tag. Tag dibuat GitHub saat draf diterbitkan.
 on:
   push:
-    tags: ["v*"]
+    branches: [main, dev, refactor/arsitektur-anggaran]
+    paths:
+      - src-tauri/tauri.conf.json
+      - docs/rilis/**
   pull_request:
     paths:
       - .github/workflows/rilis.yml
@@ -24,19 +28,30 @@ concurrency:
 jobs:
   versi:
     runs-on: ubuntu-latest
+    outputs:
+      versi: ${{ steps.baca.outputs.versi }}
+      buat: ${{ steps.baca.outputs.buat }}
     steps:
       - uses: actions/checkout@v7
       - name: Nomor versi sama di semua berkas
+        id: baca
         run: |
           v=$(jq -r .version src-tauri/tauri.conf.json)
           echo "Versi $v"
           test "$(jq -r .version package.json)" = "$v"
           grep -qx "version = \"$v\"" src-tauri/Cargo.toml
           grep -qx "pkgver=$v" paket/arch/PKGBUILD
-          if [ "$GITHUB_REF_TYPE" = tag ]; then test "$GITHUB_REF_NAME" = "v$v"; fi
+          test -f "docs/rilis/v$v.md"
+          buat=true
+          if [ "$GITHUB_EVENT_NAME" = push ] && [ -n "$(git ls-remote --tags origin "v$v")" ]; then
+            echo "v$v sudah dirilis"
+            buat=false
+          fi
+          printf 'versi=%s\nbuat=%s\n' "$v" "$buat" >> "$GITHUB_OUTPUT"
 
   windows:
     needs: versi
+    if: needs.versi.outputs.buat == 'true'
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -86,6 +101,7 @@ jobs:
 
   arch:
     needs: versi
+    if: needs.versi.outputs.buat == 'true'
     runs-on: ubuntu-latest
     container: archlinux:base-devel
     timeout-minutes: 60
@@ -127,13 +143,14 @@ jobs:
           if-no-files-found: error
 
   rilis:
-    if: github.ref_type == 'tag'
-    needs: [windows, arch]
+    if: github.event_name == 'push'
+    needs: [versi, windows, arch]
     runs-on: ubuntu-latest
     permissions:
       contents: write
     env:
       GH_TOKEN: ${{ github.token }}
+      TAG: v${{ needs.versi.outputs.versi }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -145,5 +162,9 @@ jobs:
           # Tangkapan layar hanya untuk diperiksa di draf, dan dihapus sebelum rilis diterbitkan
           mkdir uji && mv hasil/*.png uji/
           (cd hasil && sha256sum * > SHA256SUMS && cat SHA256SUMS)
-          gh release create "$GITHUB_REF_NAME" hasil/* uji/* --draft --verify-tag --title "Aerarium ${GITHUB_REF_NAME#v}" \
-            --notes-file "docs/rilis/$GITHUB_REF_NAME.md"
+          # Draf lama untuk versi yang sama diganti
+          if [ "$(gh release view "$TAG" --json isDraft --jq .isDraft 2>/dev/null)" = true ]; then
+            gh release delete "$TAG" --yes
+          fi
+          gh release create "$TAG" hasil/* uji/* --draft --target "$GITHUB_SHA" \
+            --title "Aerarium ${TAG#v}" --notes-file "docs/rilis/$TAG.md"
