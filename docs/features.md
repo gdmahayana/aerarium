@@ -109,7 +109,7 @@ Alat bantu hitung yang terpisah dari rincian:
 - Yang tampil hanya rekening gaji di rincian belanja, ditambah rekening lain yang sudah punya isian. Selama rincian gajinya masih kosong, yang tampil rekening gaji dari katalog bawaan
 - Bulan THR diusulkan dari tanggal Idul Fitri tahun anggaran itu dan bisa diganti
 - Realisasi per bulan diketik atau ditempel dari tabel Excel yang memuat kode rekening
-- Cukup berapa bulan: pagu gaji dan TPP, untuk PNS dan PPPK, cukup untuk berapa kali bayar dan mulai bulan apa kurang, beserta tambahan yang diperlukan untuk 11 bulan, 12 bulan, dan 14 kali bayar. Tabelnya bisa disalin ke Excel, dan kekurangannya diperingatkan juga di rincian sub kegiatannya
+- Cukup berapa bulan: pagu gaji dan TPP, untuk PNS dan PPPK, cukup untuk berapa kali bayar dan mulai bulan apa kurang, beserta tambahan yang diperlukan untuk 12 bulan, dan untuk 12 bulan dengan THR dan gaji ke-13. Tabelnya bisa disalin ke Excel, dan kekurangannya diperingatkan juga di rincian sub kegiatannya
 - Penjagaan kredit: realisasi ditambah rencana yang belum dibayar dibandingkan dengan pagu tiap rekening, beserta bulan saat kreditnya habis
 - Hasilnya bisa diisikan ke rincian sub kegiatan gaji setelah diperiksa. Hanya jumlah per rekening, tanpa data pegawai
 - Rincian direkam sebelum dan sesudah diisi. Rekening yang tidak ditempel tidak diubah

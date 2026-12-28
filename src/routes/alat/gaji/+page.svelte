@@ -437,7 +437,7 @@
         </div>
         <div class="aksi jarak"><button class="btn btn-ghost" onclick={salinKecukupan}>Salin untuk Excel</button></div>
         <p class="info catatan">
-          14 kali bayar berarti 12 bulan ditambah THR ({namaBulan(bulanThr(isi))}) dan gaji ke-13 ({namaBulan(isi.g13_bulan)}). Bulan habisnya pagu mengikuti urutan bayar itu. Kalau keduanya tidak dibayar, isi 0 di setelan Rencana setahun.
+          THR dihitung dibayar {namaBulan(bulanThr(isi))} dan gaji ke-13 {namaBulan(isi.g13_bulan)}, dan bulan habisnya pagu mengikuti urutan bayar itu. Kalau keduanya tidak dibayar, isi 0 di setelan Rencana setahun.
           Yang sudah dibayar memakai realisasinya. Cadangan tidak termasuk, dan lebih di satu kelompok tidak mengurangi jumlah tambahan.
           Pagu diambil dari rincian {terisi?.uji_coba ? `uji coba "${terisi.uji_coba}"` : "anggaran utama"} dan digabung per kelompok, jadi antar rekeningnya mungkin perlu digeser.
         </p>
@@ -576,7 +576,7 @@
   tr:last-child td { border-bottom: none; }
   .kanan { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
   .satu-baris { white-space: nowrap; }
-  /* Tujuh kolom, jadi judulnya boleh dua baris */
+  /* Kolomnya banyak, jadi judulnya boleh dua baris */
   .cukup { overflow-x: auto; }
   .cukup th { white-space: normal; vertical-align: bottom; }
   .cukup th, .cukup td { padding: 8px 10px; }

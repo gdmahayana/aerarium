@@ -209,11 +209,10 @@ export function jagaKredit(kode: string, pagu: number, isi: IsianGaji): Penjagaa
   return { realisasi, sisa_kebutuhan, selisih: pagu - realisasi - sisa_kebutuhan, habis };
 }
 
-/** Jumlah bayar yang biasa ditanyakan TAPD */
+/** Pembayaran normal setahun, tanpa dan dengan THR dan gaji ke-13 */
 export const SKENARIO = [
-  { id: "11", label: "11 bulan", bulan: 11, tambahan: false },
-  { id: "12", label: "12 bulan", bulan: 12, tambahan: false },
-  { id: "14", label: "14 kali bayar", bulan: 12, tambahan: true },
+  { label: "12 bulan", tambahan: false },
+  { label: "12 bulan, THR, dan gaji ke-13", tambahan: true },
 ] as const;
 
 export interface Kecukupan {
@@ -238,7 +237,7 @@ export interface Kecukupan {
  * digabung, karena antar rekeningnya bisa digeser. Cadangan tidak dihitung sebagai kebutuhan.
  */
 export function hitungKecukupan(baris: { kode: string; pagu: number }[], isi: IsianGaji): Kecukupan[] {
-  // THR atau gaji ke-13 yang disetel 0% tetap perlu nilainya untuk skenario 14 kali bayar
+  // THR atau gaji ke-13 yang disetel 0% tetap perlu nilainya untuk skenario yang memuatnya
   const penuh = { ...isi };
   for (const k of ["thr_gaji", "thr_tpp", "g13_gaji", "g13_tpp"] as const) if (!angka(isi[k])) penuh[k] = "100";
   const periode = daftarPeriode(isi);
@@ -263,7 +262,7 @@ export function hitungKecukupan(baris: { kode: string; pagu: number }[], isi: Is
     }
     // Yang sudah dibayar selalu dihitung, walaupun di luar skenarionya
     const tambahan = SKENARIO.map(s => periode
-      .filter(p => (/^\d+$/.test(p.id) ? Number(p.id) <= s.bulan : s.tambahan) || dihitung.some(b => nyata(b.kode, p.id) !== null))
+      .filter(p => /^\d+$/.test(p.id) || s.tambahan || dihitung.some(b => nyata(b.kode, p.id) !== null))
       .reduce((n, p) => n + biaya(p.id, penuh), 0) - pagu);
     return [{
       judul: `${tpp ? "TPP" : "Gaji"} ${pegawai === "00001" ? "PNS" : "PPPK"}`, pagu, kali, rencana_kali, sampai, habis, tambahan,
