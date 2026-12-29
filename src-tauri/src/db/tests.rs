@@ -444,3 +444,49 @@ fn penetapan_v16_dipertahankan_dan_bisa_dilengkapi() {
     }).unwrap();
     assert!(lengkap.kurang.is_empty());
 }
+
+/// Database v0.4.x yang dibuka build refactor awal, lalu hanya `rincian_rekening` yang
+/// diperbaiki dengan tangan. Migrasi 10 tercatat tetapi tidak pernah dijalankan.
+fn db_diperbaiki_sebagian() -> Connection {
+    let conn = db_v9();
+    conn.execute_batch("
+        DELETE FROM rincian_item; DELETE FROM rincian_keterangan; DELETE FROM rincian_pengelompokan;
+        DROP TABLE rincian_rekening;
+    ").unwrap();
+    schema::create_tables(&conn).unwrap();
+    conn.execute_batch("
+        INSERT INTO migrasi (versi, deskripsi) VALUES (10, 'x');
+        INSERT INTO anggaran (id, tahun_anggaran_id, tahap) VALUES (7, 1, 'rka');
+        INSERT INTO anggaran_sub_kegiatan (id, anggaran_id, master_sub_kegiatan_id, pagu) VALUES (1, 7, 1, 100);
+    ").unwrap();
+    conn
+}
+
+#[test]
+fn jejak_rekam_lama_disesuaikan_sehingga_tag_bisa_diberikan() {
+    let conn = db_diperbaiki_sebagian();
+    siapkan(&conn, None).unwrap();
+
+    let se = anggaran::buat_surat_edaran(&conn, crate::models::anggaran::BuatSuratEdaranInput {
+        anggaran_id: 7,
+        jenis: "normal".into(),
+        nomor: "SE-9".into(),
+        tanggal: "2026-12-29".into(),
+        catatan: None,
+    }).unwrap();
+    let tag = anggaran::tetapkan(&conn, crate::models::anggaran::TetapkanInput {
+        anggaran_id: 7,
+        jenis: "RKA".into(),
+        rekam_id: None,
+        dasar: crate::models::anggaran::DasarHukum { surat_edaran_id: Some(se.id), ..Default::default() },
+    }).unwrap();
+    assert_eq!(angka(&conn, "SELECT entitas_id FROM jejak_rekam WHERE aksi = 'tetapkan' AND entitas = 'penetapan'"), tag.id);
+
+    // Catatan lama pindah ke anggaran tahunnya
+    assert_eq!(angka(&conn, "SELECT anggaran_id FROM jejak_rekam WHERE entitas = 'dokumen'"), 7);
+    // Tidak ada tabel lain yang masih berbentuk lama
+    let sekarang = bentuk_urut(&conn);
+    for tabel in bentuk_urut(&db_baru()) {
+        assert!(sekarang.contains(&tabel), "{} masih berbentuk lama", tabel.0);
+    }
+}

@@ -2,7 +2,7 @@
 # Di komputer sendiri: makepkg -si
 # AERARIUM_SUMBER dan AERARIUM_REF dipakai GitHub Actions untuk membangun kode yang belum ditag.
 pkgname=aerarium
-pkgver=0.5.0
+pkgver=0.5.1
 pkgrel=1
 pkgdesc="Alat bantu perencanaan anggaran OPD"
 arch=('x86_64')

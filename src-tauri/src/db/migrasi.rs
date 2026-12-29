@@ -43,9 +43,10 @@ pub const DAFTAR: &[Migrasi] = &[
     Migrasi { versi: 35, deskripsi: "Usulan SHS yang terbit dikenali dari impor SHS resmi", jalankan: v35 },
     Migrasi { versi: 36, deskripsi: "Perbedaan kecil yang dianggap sama", jalankan: |_| Ok(()) },
     Migrasi { versi: 37, deskripsi: "Nama dan indikator per tahun", jalankan: |_| Ok(()) },
+    Migrasi { versi: 38, deskripsi: "jejak_rekam yang masih memakai dokumen_id", jalankan: v38 },
 ];
 
-pub const VERSI_TERBARU: i64 = 37;
+pub const VERSI_TERBARU: i64 = 38;
 
 pub fn kolom_ada(conn: &Connection, tabel: &str, kolom: &str) -> Result<bool> {
     conn.query_row(
@@ -634,6 +635,47 @@ fn v35(conn: &Connection) -> Result<()> {
         )?;
     }
     crate::commands::usulan_shs::catat_harga_awal(conn)
+}
+
+/// Build refactor awal mencatat migrasi 10 tanpa menjalankannya. Bila `rincian_rekening`
+/// lalu diperbaiki dengan tangan, `versi_skema` menganggapnya sudah jalan dan jejak_rekam
+/// tertinggal dalam bentuk lama, sehingga tag tidak bisa diberikan.
+fn v38(conn: &Connection) -> Result<()> {
+    if !kolom_ada(conn, "jejak_rekam", "dokumen_id")? || kolom_ada(conn, "jejak_rekam", "anggaran_id")? {
+        return Ok(());
+    }
+    const KOLOM: &str = "entitas, entitas_id, aksi, nilai_lama, nilai_baru, pesan, tingkat, created_at";
+    conn.execute_batch(
+        "CREATE TABLE jejak_rekam_v38 (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            anggaran_id INTEGER NOT NULL,
+            entitas TEXT NOT NULL,
+            entitas_id INTEGER NOT NULL,
+            aksi TEXT NOT NULL,
+            nilai_lama TEXT,
+            nilai_baru TEXT,
+            pesan TEXT,
+            tingkat TEXT NOT NULL DEFAULT 'info'
+                CHECK(tingkat IN ('info','warning','critical')),
+            created_at TEXT DEFAULT CURRENT_TIMESTAMP,
+            FOREIGN KEY (anggaran_id) REFERENCES anggaran(id)
+        );",
+    )?;
+    // Tanpa tabel dokumen, catatan lama tidak bisa dihubungkan ke anggaran. Isinya tetap ada
+    // di cadangan yang dibuat sebelum migrasi.
+    if kolom_ada(conn, "dokumen", "tahun_anggaran_id")? {
+        conn.execute_batch(&format!(
+            "INSERT INTO jejak_rekam_v38 (id, anggaran_id, {KOLOM})
+             SELECT jr.id, a.id, {KOLOM_JR} FROM jejak_rekam jr
+             JOIN dokumen d ON d.id = jr.dokumen_id
+             JOIN anggaran a ON a.tahun_anggaran_id = d.tahun_anggaran_id;",
+            KOLOM_JR = KOLOM.split(", ").map(|k| format!("jr.{k}")).collect::<Vec<_>>().join(", "),
+        ))?;
+    }
+    conn.execute_batch(
+        "DROP TABLE jejak_rekam;
+         ALTER TABLE jejak_rekam_v38 RENAME TO jejak_rekam;",
+    )
 }
 
 fn arsipkan_dokumen(conn: &Connection) -> Result<()> {
