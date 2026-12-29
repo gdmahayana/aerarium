@@ -38,7 +38,7 @@ Aerarium bukan pengganti SIPD. Aplikasi ini adalah ruang kerja perencana di seki
 - Tersimpan di komputer sendiri, tanpa akun dan tanpa server
 - Cadangan manual atau otomatis tiap hari, dan pemulihan yang bisa dibatalkan
 
-Penjelasan tiap fitur, termasuk yang belum ada, dapat dibaca di [docs/features.md](docs/features.md).
+Cara memakainya langkah demi langkah ada di [panduan penggunaan](docs/panduan.md). Penjelasan tiap fitur, termasuk yang belum ada, dapat dibaca di [docs/features.md](docs/features.md).
 
 ## Padanan dengan Git
 
@@ -112,6 +112,7 @@ Hasilnya ada di `src-tauri/target/release/bundle/`.
 
 | Dokumen | Isi |
 |---|---|
+| [Panduan penggunaan](docs/panduan.md) | Langkah memasang dan memakai aplikasi, dengan gambar |
 | [Fitur](docs/features.md) | Cara kerja tiap fitur dan yang belum ada |
 | [Arsitektur](docs/architecture.md) | Prinsip, model anggaran, dan susunan kode |
 | [Database](docs/database.md) | Lokasi data, tabel, dan migrasi |
