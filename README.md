@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/logo/logo-latar-gelap.svg">
+  <img src="docs/logo/logo-latar-terang.svg" alt="Aerarium" height="88">
+</picture>
+
 # Aerarium
 
 > Plan with Confidence. Change with Control.
