@@ -1,4 +1,5 @@
 <script lang="ts">
+  import Lambang from "$lib/components/Lambang.svelte";
   import "../app.css";
   import { toast } from "$lib/stores/toast";
   import Toast from "$lib/components/Toast.svelte";
@@ -154,7 +155,7 @@
 <div style="display:flex; height:100vh; overflow:hidden;">
   <aside class="sidebar" style="width:220px; display:flex; flex-direction:column; flex-shrink:0;">
     <div class="kepala-samping sidebar-header">
-      <strong>Aerarium</strong>
+      <span class="merek"><Lambang /><strong>Aerarium</strong></span>
       {#if tahunList.length > 0}
         <select class="input sidebar-tahun" aria-label="Tahun anggaran aktif" title="Tahun anggaran aktif" value={tahunAktifId ?? ""} onchange={pilihTahun} disabled={gantiTahun}>
           {#if tahunAktifId === null}<option value="">Pilih tahun...</option>{/if}
@@ -202,9 +203,10 @@
 <ProfilOpd onsimpan={() => { versiIsi++; segarkanJalur().catch(console.error); }} />
 
 <style>
-  .kepala-samping { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 16px 12px 12px 20px; }
+  .kepala-samping { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 16px 12px 12px 14px; }
+  .merek { display: flex; align-items: center; gap: 7px; }
   .kepala-samping strong { font-size: 16px; letter-spacing: -0.02em; }
-  .kepala-samping select { width: 88px; flex-shrink: 0; padding: 4px 24px 4px 10px; font-size: 13px; font-weight: 600; }
+  .kepala-samping select { width: 80px; flex-shrink: 0; padding: 4px 24px 4px 10px; font-size: 13px; font-weight: 600; }
   .kaki-samping { padding: 8px; border-top: 1px solid var(--border); font-size: 12px; color: var(--text-3); }
   .umur-cadangan { display: block; padding: 4px 12px 6px; white-space: nowrap; color: var(--text-3); }
   .umur-cadangan[aria-current] { font-weight: 600; }
