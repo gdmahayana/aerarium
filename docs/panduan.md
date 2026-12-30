@@ -1,3 +1,8 @@
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="logo/logo-latar-gelap.svg">
+  <img src="logo/logo-latar-terang.svg" alt="Aerarium" height="72">
+</picture>
+
 # Panduan Penggunaan Aerarium
 
 Aerarium adalah ruang kerja perencana di sekitar SIPD: rincian belanja disusun dan diperiksa di sini, diketik ke SIPD, lalu dicocokkan dengan hasil ekspornya. Panduan ini berlaku untuk versi 0.5.1 dan ditujukan bagi perencana atau operator anggaran. Semua angka pada gambar adalah data contoh.
