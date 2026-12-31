@@ -393,6 +393,14 @@ Tab **Rekap dan laporan** menampilkan fisik dan keuangan per bidang, program, ke
 
 Tekan **Salin** untuk menempelkannya ke format daerah, atau **Buat laporan** untuk menyimpan PDF atau Excel dengan nama penanda tangan. Profil OPD harus sudah terisi, karena namanya tercetak di laporan.
 
+### Mengekspor untuk Displan
+
+1. Di halaman **Anggaran**, tekan **Ekspor untuk Displan**. Tombol ini muncul setelah ada tag DPA.
+2. Periksa isinya: DPA yang berlaku, anggaran kas, dan realisasi keuangan. Pilih bulan realisasinya, atau **Tanpa realisasi**.
+3. Tekan **Simpan berkas**, lalu unggah sendiri berkasnya ke Displan.
+
+Bila ditolak, pesannya menyebut rekening yang belum cocok. Isi berkasnya dijelaskan di [Berkas ekspor untuk Displan](ekspor-displan.md).
+
 ## Mencari kode
 
 Buka **Rujukan Kode**, lalu ketik kode, nama rekening, kelompok barang, atau item SHS. Pilih satu hasil untuk melihat susunan kodenya, rekening atau barang yang terkait, dan sub kegiatan yang memakainya.

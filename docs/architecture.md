@@ -78,6 +78,7 @@ Svelte (src/)  →  perintah Tauri (lib.rs)  →  commands/*.rs  →  SQLite
 | `ekspor_sipd`, `cocokkan_sipd`, `ambil_sipd` | Membaca ekspor SIPD, mencocokkannya, dan mengambil isinya ke rencana |
 | `ancer_ancer`, `tempel_gaji`, `prakiraan_maju` | Alat bantu penyusunan |
 | `anggaran_kas`, `banding_kas` | Anggaran kas dan perbandingannya |
+| `ekspor_displan` | Berkas JSON berisi DPA, anggaran kas, dan realisasi untuk Displan |
 | `realisasi`, `realisasi_fisik`, `bidang`, `laporan_realisasi`, `pdf` | Realisasi dan laporan |
 | `profil` | Profil OPD |
 | `cadangan` | Cadangan dan pemulihan |

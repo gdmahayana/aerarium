@@ -22,6 +22,7 @@ pub mod impor_rincian;
 pub mod ruang_kerja;
 pub mod banding_kas;
 pub mod bandingkan;
+pub mod ekspor_displan;
 pub mod ekspor_sipd;
 pub mod referensi_sipd;
 pub mod cocokkan_sipd;

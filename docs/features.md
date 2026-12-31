@@ -17,6 +17,7 @@ angka penting (pagu, rincian belanja, sisa pagu), dan riwayat.
 - Posisi adalah langkah terjauh menurut tahap yang dipilih dan tag resmi; centang berarti tagnya punya dasar hukum lengkap
 - Klik satu langkah untuk membaca artinya, pindah ke sana, atau mengelola tagnya. Surat Edaran ada di langkah RKA
 - Riwayat menggabungkan rekam, tag, dan pergeseran dari anggaran utama dan uji coba yang sedang dikerjakan
+- **Ekspor untuk Displan**, setelah ada tag DPA: satu [berkas JSON](ekspor-displan.md) berisi pagu DPA, DPPA, atau pergeseran yang berlaku, anggaran kas 12 bulan, dan realisasi satu bulan, sampai rekening
 
 ### Tag resmi
 
