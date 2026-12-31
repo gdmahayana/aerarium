@@ -854,6 +854,11 @@ fn export_anggaran_kas(anggaran_id: i64, output_path: String) -> Result<(), Stri
 }
 
 #[tauri::command]
+fn export_displan(anggaran_id: i64, bulan: Option<usize>, output_path: String) -> Result<(), String> {
+    baca(|conn| commands::ekspor_displan::ekspor(conn, anggaran_id, bulan, &output_path))
+}
+
+#[tauri::command]
 fn unggah_realisasi(anggaran_id: i64, paths: Vec<String>) -> Result<Vec<usize>, String> {
     let conn = db::init_db().map_err(|e| e.to_string())?;
     commands::realisasi::unggah(&conn, anggaran_id, &paths)
@@ -1345,6 +1350,7 @@ pub fn run() {
             sesuaikan_anggaran_kas,
             catat_anggaran_kas,
             export_anggaran_kas,
+            export_displan,
             periksa_nominal_gaji,
             terapkan_nominal_gaji,
             unggah_realisasi,

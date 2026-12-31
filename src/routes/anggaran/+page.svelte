@@ -6,6 +6,7 @@
   import { segarkanUjiCobaAktif, type Rekam, type RuangKerja } from "$lib/stores/ruang-kerja";
   import { adalahPergeseran, type JenisTag, type Penetapan, type SuratEdaran } from "$lib/tag";
   import BeriTag from "$lib/components/BeriTag.svelte";
+  import EksporDisplan from "$lib/components/EksporDisplan.svelte";
   import CatatPergeseran from "$lib/components/CatatPergeseran.svelte";
   import LangkahBerikutnya from "$lib/components/LangkahBerikutnya.svelte";
   import PosisiAnggaran from "$lib/components/PosisiAnggaran.svelte";
@@ -20,6 +21,9 @@
   let penetapan = $state<Penetapan[]>([]);
   let loading = $state(true);
   let formTag = $state<{ jenis?: JenisTag; rekam?: Rekam; ubah?: Penetapan } | null>(null);
+
+  let keDisplan = $state(false);
+  let adaDpa = $derived(penetapan.some(p => p.jenis !== "RKA" && p.jenis !== "APBD"));
 
   /** Isi yang sedang dikerjakan: uji coba yang aktif atau anggaran utama */
   let isi = $derived(ruang?.uji_coba.find(u => u.id === ruang!.uji_coba_aktif_id)?.ringkasan ?? ruang?.utama);
@@ -52,6 +56,7 @@
 
 <div class="page-header">
   <h2>Anggaran {tahunAktif?.tahun ?? ""}</h2>
+  {#if adaDpa}<button class="btn btn-ghost" onclick={() => keDisplan = true}>Ekspor untuk Displan</button>{/if}
 </div>
 
 {#if loading}
@@ -90,6 +95,7 @@
 
   <RiwayatAnggaran {ruang} {penetapan} onberitag={(rekam) => formTag = { rekam }} />
 
+  {#if keDisplan}<EksporDisplan anggaranId={anggaran.id} {penetapan} onclose={() => keDisplan = false} />{/if}
   {#if formTag?.ubah && adalahPergeseran(formTag.ubah)}
     <CatatPergeseran anggaranId={anggaran.id} ubah={formTag.ubah} onclose={() => formTag = null} onselesai={selesaiTag} />
   {:else if formTag}
@@ -101,6 +107,7 @@
 {/if}
 
 <style>
+  .page-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
   .info { font-size: 13px; color: var(--text-2); }
   .angka { display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; margin-bottom: 16px; }
   .angka .card { display: flex; flex-direction: column; padding: 14px 16px; font-size: 12px; color: var(--text-2); }
